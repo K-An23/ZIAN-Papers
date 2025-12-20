@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主题管理 - 学术论文动态分析平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 20px 40px rgba(0, 212, 255, 0.2);
+        }
+        
+        .text-gradient {
+            background: linear-gradient(135deg, #00d4ff, #ff6b35);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .nav-link:hover {
+            color: #00d4ff;
+        }
+        
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: #00d4ff;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            margin-right: 8px;
+            animation: pulse 2s infinite;
+        }
+        
+        .theme-card {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .theme-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            transition: left 0.5s;
+        }
+        
+        .theme-card:hover::before {
+            left: 100%;
+        }
+        
+        .edit-panel {
+            transform: translateX(100%);
+            transition: transform 0.3s ease;
+        }
+        
+        .edit-panel.active {
+            transform: translateX(0);
+        }
+        
+        .trend-up {
+            color: #10b981;
+        }
+        
+        .trend-down {
+            color: #ef4444;
+        }
+        
+        .trend-stable {
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-8">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-6">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">会议论文集</a>
+                        <a href="index.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">仪表盘</a>
+                        <a href="themes.html" class="nav-link active text-white hover:text-blue-400 px-3 py-2">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">论文检索</a>
+                        <a href="config.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center text-sm text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常运行</span>
+                    </div>
+                    <button onclick="location.reload()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+                        刷新数据
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+    <main class="pt-20 pb-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <!-- 页面标题 -->
+            <section class="mb-8 fade-in-up">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h1 class="text-4xl font-bold text-white mb-2">主题管理</h1>
+                        <p class="text-xl text-gray-300">管理学术主题分类，编辑主题信息，查看详细分析</p>
+                    </div>
+                    <div class="flex space-x-3">
+                        <button onclick="themeUtils.createNewTheme()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+                            ➕ 新建主题
+                        </button>
+                        <button onclick="themeUtils.batchOperations()" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+                            📦 批量操作
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题统计概览 -->
+            <section class="mb-8 fade-in-up">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-gray-400 text-sm">总主题数</p>
+                                <p id="stat-theme-count" class="text-3xl font-bold text-white">0</p>
+                            </div>
+                            <div class="text-4xl">📂</div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-gray-400 text-sm">标注论文总数</p>
+                                <p id="stat-paper-count" class="text-3xl font-bold text-purple-400">0</p>
+                            </div>
+                            <div class="text-4xl">📄</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题筛选和搜索 -->
+            <section class="mb-8 fade-in-up">
+                <div class="glass-card rounded-xl p-6">
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between space-y-4 md:space-y-0">
+                        <div class="flex items-center space-x-4">
+                            <div class="relative">
+                                <input 
+                                    type="text" 
+                                    id="theme-search" 
+                                    placeholder="搜索主题..." 
+                                    class="pl-10 pr-4 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none w-64"
+                                >
+                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <span class="text-gray-400">🔍</span>
+                                </div>
+                            </div>
+                            <select id="theme-filter" class="px-4 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                <option value="all">所有状态</option>
+                                <option value="hot">热门主题</option>
+                                <option value="growing">增长中</option>
+                                <option value="stable">稳定</option>
+                                <option value="declining">下降</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <span class="text-gray-400 text-sm">排序：</span>
+                            <select id="theme-sort" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-sm">
+                                <option value="count">按论文数量</option>
+                                <option value="growth">按增长率</option>
+                                <option value="name">按名称</option>
+                                <option value="trend">按趋势</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题网格 -->
+            <section class="mb-8 fade-in-up">
+                <div id="themes-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <!-- 加载状态 -->
+                    <div class="col-span-full text-center py-12">
+                        <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mb-4"></div>
+                        <div class="text-gray-400">正在加载主题...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题详情模态框 -->
+            <div id="theme-detail-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+                <div class="bg-gray-800 rounded-lg p-8 max-w-6xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 id="modal-title" class="text-2xl font-bold text-white"></h2>
+                        <button onclick="themeUtils.closeDetailModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <div id="modal-content">
+                        <!-- 详情内容将通过JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 编辑侧边栏 -->
+            <div id="edit-sidebar" class="fixed right-0 top-0 h-full w-96 bg-gray-800 shadow-2xl z-50 edit-panel">
+                <div class="p-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-xl font-bold text-white">编辑主题</h3>
+                        <button onclick="themeUtils.closeEditPanel()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <div id="edit-form">
+                        <!-- 编辑表单将通过JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 主题关系图 -->
+            <section class="mb-8 fade-in-up">
+                <div class="glass-card rounded-xl p-6">
+                    <h2 class="text-2xl font-bold text-white mb-6 flex items-center">
+                        <span class="mr-3">🔗</span>
+                        主题关联分析
+                    </h2>
+                    <div class="chart-container">
+                        <div id="theme-relation-chart" style="height: 500px;"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center">
+                <p class="text-gray-400">© 2025 学术论文动态分析平台. 实时追踪AI领域最新研究进展.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript -->
+    <script src="main.js"></script>
+    <script>
+        // 主题管理专用功能 - 覆盖 main.js 中的定义
+        window.themeUtils = {
+            // 当前编辑的主题ID
+            currentEditId: null,
+            allThemes: [],
+            totalPapers: 0,
+
+            // 初始化主题页面
+            async initThemesPage() {
+                try {
+                    await this.loadThemesFromServer();
+                    this.renderThemesGrid();
+                    this.updateStats();
+                    this.initThemeRelationChart();
+                    this.initFilters();
+                    this.initAnimations();
+                } catch (e) {
+                    console.error('初始化失败:', e);
+                    // 显示错误信息
+                    const grid = document.getElementById('themes-grid');
+                    if (grid) {
+                        grid.innerHTML = `
+                            <div class="text-center py-12 col-span-full">
+                                <div class="text-6xl mb-4">❌</div>
+                                <div class="text-red-400 mb-2">加载失败</div>
+                                <div class="text-gray-500 text-sm">${e.message}</div>
+                                <div class="text-gray-600 text-xs mt-2">请确保后端服务正在运行 (localhost:5000)</div>
+                            </div>`;
+                    }
+                }
+            },
+
+            // 更新统计数据
+            updateStats() {
+                const themeCountEl = document.getElementById('stat-theme-count');
+                const paperCountEl = document.getElementById('stat-paper-count');
+                
+                if (themeCountEl) {
+                    themeCountEl.textContent = this.allThemes.length;
+                }
+                if (paperCountEl) {
+                    paperCountEl.textContent = this.totalPapers || 0;
+                }
+            },
+
+            // 从服务器加载主题
+            async loadThemesFromServer() {
+                const base = 'http://localhost:5000';
+                console.log('正在加载主题...', `${base}/api/themes`);
+                
+                const response = await fetch(`${base}/api/themes`);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                console.log('主题数据:', data);
+                
+                if (data.success && data.themes) {
+                    this.allThemes = data.themes.map((theme, idx) => ({
+                        id: idx + 1,
+                        name: theme.name,
+                        icon: '📌',
+                        description: `共 ${theme.count} 篇论文`,
+                        count: theme.count,
+                        color: `hsl(${idx * 50}, 70%, 50%)`
+                    }));
+                    this.totalPapers = data.total_papers || 0;
+                    console.log('解析后的主题:', this.allThemes);
+                } else {
+                    console.warn('返回数据格式不正确:', data);
+                    this.allThemes = [];
+                    this.totalPapers = 0;
+                }
+            },
+
+            // 渲染主题网格
+            renderThemesGrid(themes = this.allThemes) {
+                const grid = document.getElementById('themes-grid');
+                if (!grid) {
+                    console.error('找不到 themes-grid 元素');
+                    return;
+                }
+
+                if (!themes.length) {
+                    grid.innerHTML = `
+                        <div class="text-center py-12 col-span-full">
+                            <div class="text-6xl mb-4">📭</div>
+                            <div class="text-gray-400 mb-2">暂无主题数据</div>
+                            <div class="text-gray-500 text-sm">请先在论文列表中为论文添加主题标签</div>
+                        </div>`;
+                    return;
+                }
+
+                console.log('渲染主题卡片:', themes.length, '个');
+
+                const html = themes.map(theme => `
+                    <div class="glass-card rounded-xl p-6 hover-card theme-card cursor-pointer" data-theme-id="${theme.id}" onclick="window.themeUtils.viewThemeDetail('${theme.name.replace(/'/g, "\\'")}')">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="text-4xl">${theme.icon}</div>
+                            <div class="text-2xl font-bold text-blue-400">${theme.count}</div>
+                        </div>
+                        
+                        <h3 class="text-xl font-bold text-white mb-2">${theme.name}</h3>
+                        <p class="text-gray-400 text-sm mb-4">${theme.description}</p>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-1">
+                                <div class="w-3 h-3 rounded-full" style="background-color: ${theme.color}"></div>
+                                <span class="text-xs text-gray-400">点击查看详情</span>
+                            </div>
+                            <span class="text-xs text-gray-500">→</span>
+                        </div>
+                    </div>
+                `).join('');
+
+                grid.innerHTML = html;
+            },
+
+            // 查看主题详情
+            viewThemeDetail(themeName) {
+                window.location.href = `theme_detail.html?theme=${encodeURIComponent(themeName)}`;
+            },
+
+            // 初始化主题关系图
+            initThemeRelationChart() {
+                const chartContainer = document.getElementById('theme-relation-chart');
+                if (!chartContainer) return;
+
+                const chart = echarts.init(chartContainer);
+                
+                const nodes = this.allThemes.map(theme => ({
+                    id: theme.id,
+                    name: theme.name,
+                    value: Math.random() * 100 + 50,
+                    symbolSize: Math.random() * 30 + 20,
+                    itemStyle: { color: theme.color }
+                }));
+
+                const links = [];
+                for (let i = 0; i < nodes.length - 1; i++) {
+                    for (let j = i + 1; j < nodes.length; j++) {
+                        if (Math.random() > 0.6) {
+                            links.push({
+                                source: nodes[i].id,
+                                target: nodes[j].id,
+                                value: Math.random() * 0.8 + 0.2
+                            });
+                        }
+                    }
+                }
+
+                const option = {
+                    backgroundColor: 'transparent',
+                    tooltip: {
+                        backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                        borderColor: '#00d4ff',
+                        textStyle: { color: '#fff' }
+                    },
+                    series: [{
+                        type: 'graph',
+                        layout: 'force',
+                        data: nodes,
+                        links: links,
+                        roam: true,
+                        force: {
+                            repulsion: 1000,
+                            gravity: 0.1,
+                            edgeLength: 150
+                        },
+                        label: {
+                            show: true,
+                            position: 'bottom',
+                            color: '#fff',
+                            fontSize: 12
+                        },
+                        lineStyle: {
+                            color: 'rgba(0, 212, 255, 0.3)',
+                            width: 2,
+                            curveness: 0.1
+                        },
+                        emphasis: {
+                            focus: 'adjacency',
+                            lineStyle: {
+                                color: '#00d4ff',
+                                width: 4
+                            }
+                        }
+                    }]
+                };
+
+                chart.setOption(option);
+            },
+
+            // 初始化筛选器
+            initFilters() {
+                const searchInput = document.getElementById('theme-search');
+                if (searchInput) {
+                    searchInput.addEventListener('input', () => this.applyFilters());
+                }
+                
+                const filterSelect = document.getElementById('theme-filter');
+                if (filterSelect) {
+                    filterSelect.addEventListener('change', () => this.applyFilters());
+                }
+                
+                const sortSelect = document.getElementById('theme-sort');
+                if (sortSelect) {
+                    sortSelect.addEventListener('change', () => this.applyFilters());
+                }
+            },
+
+            // 应用筛选和排序
+            applyFilters() {
+                const searchInput = document.getElementById('theme-search');
+                const searchTerm = searchInput ? searchInput.value.toLowerCase() : '';
+
+                let filteredThemes = this.allThemes.filter(theme => {
+                    return theme.name.toLowerCase().includes(searchTerm);
+                });
+
+                this.renderThemesGrid(filteredThemes);
+            },
+
+            // 初始化动画
+            initAnimations() {
+                anime({
+                    targets: '.fade-in-up',
+                    translateY: [50, 0],
+                    opacity: [0, 1],
+                    duration: 800,
+                    delay: anime.stagger(100),
+                    easing: 'easeOutQuart'
+                });
+            },
+
+            // 其他操作函数
+            createNewTheme() {
+                alert('新建主题功能开发中...');
+            },
+
+            batchOperations() {
+                alert('批量操作功能开发中...');
+            }
+        };
+
+        // 页面加载完成后初始化
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function() {
+                window.themeUtils.initThemesPage();
+            });
+        } else {
+            window.themeUtils.initThemesPage();
+        }
+    </script>
+</body>
+</html>

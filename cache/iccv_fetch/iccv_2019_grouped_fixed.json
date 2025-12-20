@@ -1,0 +1,36 @@
+[
+  {
+    "primary_area": "Deep Learning",
+    "year": 2019,
+    "title": "FaceForensics++: Learning to Detect Manipulated Facial Images.",
+    "authors": [
+      "Andreas Rössler",
+      "Davide Cozzolino",
+      "Luisa Verdoliva",
+      "Christian Riess",
+      "Justus Thies",
+      "Matthias Nießner"
+    ],
+    "url": "https://doi.org/10.1109/ICCV.2019.00009",
+    "abstract": "The rapid progress in synthetic image generation and manipulation has now come to a point where it raises significant concerns for the implications towards society. At best, this leads to a loss of trust in digital content, but could potentially cause further harm by spreading false information or fake news. This paper examines the realism of state-of-the-art image manipulations, and how difficult it is to detect them, either automatically or by humans. To standardize the evaluation of detection methods, we propose an automated benchmark for facial manipulation detection. In particular, the benchmark is based on Deep-Fakes, Face2Face, FaceSwap and NeuralTextures as prominent representatives for facial manipulations at random compression level and size. The benchmark is publicly available and contains a hidden test set as well as a database of over 1.8 million manipulated images. This dataset is over an order of magnitude larger than comparable, publicly available, forgery datasets. Based on this data, we performed a thorough analysis of data-driven forgery detectors. We show that the use of additional domain-specific knowledge improves forgery detection to unprecedented accuracy, even in the presence of strong compression, and clearly outperforms human observers.",
+    "pdf_url": "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9010912",
+    "id": "Poster_1_1_FaceForensics_Learning_to_Detect_Manipulated_Facial_Images"
+  },
+  {
+    "primary_area": "Deep Learning",
+    "year": 2019,
+    "title": "DeepVCP: An End-to-End Deep Neural Network for Point Cloud Registration.",
+    "authors": [
+      "Weixin Lu",
+      "Guowei Wan",
+      "Yao Zhou",
+      "Xiangyu Fu",
+      "Pengfei Yuan",
+      "Shiyu Song"
+    ],
+    "url": "https://doi.org/10.1109/ICCV.2019.00010",
+    "abstract": "We present DeepVCP - a novel end-to-end learning-based 3D point cloud registration framework that achieves comparable registration accuracy to prior state-of-the-art geometric methods. Different from other keypoint based methods where a RANSAC procedure is usually needed, we implement the use of various deep neural network structures to establish an end-to-end trainable network. Our keypoint detector is trained through this end-to-end structure and enables the system to avoid the interference of dynamic objects, leverages the help of sufficiently salient features on stationary objects, and as a result, achieves high robustness. Rather than searching the corresponding points among existing points, the key contribution is that we innovatively generate them based on learned matching probabilities among a group of candidates, which can boost the registration accuracy. We comprehensively validate the effectiveness of our approach using both the KITTI dataset and the Apollo-SouthBay dataset. Results demonstrate that our method achieves comparable registration accuracy and runtime efficiency to the state-of-the-art geometry-based methods, but with higher robustness to inaccurate initial poses. Detailed ablation and visualization analysis are included to further illustrate the behavior and insights of our network. The low registration error and high robustness of our method make it attractive to the substantial applications relying on the point cloud registration task.",
+    "pdf_url": "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9009450",
+    "id": "Poster_1_1_DeepVCP_An_End_to_End_Deep_Neural_Network_for_Point_Cloud_Registration"
+  }
+]

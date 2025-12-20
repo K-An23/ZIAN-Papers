@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统配置 - 学术论文动态分析平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 40px rgba(0, 212, 255, 0.2);
+        }
+        
+        .text-gradient {
+            background: linear-gradient(135deg, #00d4ff, #ff6b35);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .nav-link:hover {
+            color: #00d4ff;
+        }
+        
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: #00d4ff;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            margin-right: 8px;
+            animation: pulse 2s infinite;
+        }
+        
+        .config-tab {
+            transition: all 0.3s ease;
+            border-bottom: 2px solid transparent;
+        }
+        
+        .config-tab.active {
+            background: rgba(0, 212, 255, 0.1);
+            border-bottom-color: #00d4ff;
+            color: #00d4ff;
+        }
+        
+        .config-tab:hover {
+            background: rgba(0, 212, 255, 0.05);
+        }
+        
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+        }
+        
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #4b5563;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background-color: #00d4ff;
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        
+        .log-entry {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        
+        .log-info { color: #6b7280; }
+        .log-success { color: #10b981; }
+        .log-warning { color: #f59e0b; }
+        .log-error { color: #ef4444; }
+        
+        .progress-bar {
+            height: 6px;
+            background: #374151;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00d4ff, #0ea5e9);
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-8">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-6">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">会议论文集</a>
+                        <a href="index.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">仪表盘</a>
+                        <a href="themes.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-3 py-2">论文检索</a>
+                        <a href="config.html" class="nav-link active text-white hover:text-blue-400 px-3 py-2">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center text-sm text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常运行</span>
+                    </div>
+                    <button onclick="configUtils.saveAllSettings()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+                        保存配置
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+    <main class="pt-20 pb-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <!-- 页面标题 -->
+            <section class="mb-8 fade-in-up">
+                <h1 class="text-4xl font-bold text-white mb-2">系统配置</h1>
+                <p class="text-xl text-gray-300">管理数据采集任务、API设置、系统监控和用户偏好</p>
+            </section>
+
+            <!-- 配置标签页 -->
+            <section class="mb-8 fade-in-up">
+                <div class="glass-card rounded-xl overflow-hidden">
+                    <div class="flex flex-wrap bg-gray-800">
+                        <button onclick="configUtils.switchTab('crawler')" class="config-tab active flex-1 px-6 py-4 text-white font-medium text-center" id="tab-crawler">
+                            🕷️ 数据采集
+                        </button>
+                        <button onclick="configUtils.switchTab('api')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-api">
+                            🔌 API配置
+                        </button>
+                        <button onclick="configUtils.switchTab('system')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-system">
+                            📊 系统监控
+                        </button>
+                        <button onclick="configUtils.switchTab('user')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-user">
+                            👤 用户设置
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 数据采集配置 -->
+            <section id="config-crawler" class="config-content fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- 定时任务设置 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">⏰</span>
+                            定时任务设置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">每日抓取时间</label>
+                                <div class="grid grid-cols-3 gap-3">
+                                    <select id="crawl-hour" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                        <option value="0">00</option>
+                                        <option value="1">01</option>
+                                        <option value="2">02</option>
+                                        <option value="3">03</option>
+                                        <option value="4">04</option>
+                                        <option value="5">05</option>
+                                        <option value="6" selected>06</option>
+                                        <option value="7">07</option>
+                                        <option value="8">08</option>
+                                        <option value="9">09</option>
+                                        <option value="10">10</option>
+                                        <option value="11">11</option>
+                                        <option value="12">12</option>
+                                        <option value="13">13</option>
+                                        <option value="14">14</option>
+                                        <option value="15">15</option>
+                                        <option value="16">16</option>
+                                        <option value="17">17</option>
+                                        <option value="18">18</option>
+                                        <option value="19">19</option>
+                                        <option value="20">20</option>
+                                        <option value="21">21</option>
+                                        <option value="22">22</option>
+                                        <option value="23">23</option>
+                                    </select>
+                                    <span class="text-gray-400 flex items-center justify-center">:</span>
+                                    <select id="crawl-minute" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                        <option value="0" selected>00</option>
+                                        <option value="15">15</option>
+                                        <option value="30">30</option>
+                                        <option value="45">45</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">每日最大抓取数量</label>
+                                <div class="flex items-center space-x-4">
+                                    <input 
+                                        type="range" 
+                                        id="max-papers" 
+                                        min="50" 
+                                        max="500" 
+                                        value="200" 
+                                        class="flex-1"
+                                        oninput="document.getElementById('max-papers-value').textContent = this.value"
+                                    >
+                                    <span id="max-papers-value" class="text-white font-medium w-12">200</span>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">关键词列表</label>
+                                <div class="space-y-2">
+                                    <div class="flex items-center space-x-2">
+                                        <input type="text" id="new-keyword" placeholder="输入新关键词..." class="flex-1 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                        <button onclick="configUtils.addKeyword()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                                            添加
+                                        </button>
+                                    </div>
+                                    <div id="keywords-list" class="flex flex-wrap gap-2">
+                                        <span class="px-3 py-1 bg-blue-600 text-white text-sm rounded-full flex items-center">
+                                            Transformer <button onclick="configUtils.removeKeyword(this)" class="ml-2 text-blue-200 hover:text-white">×</button>
+                                        </span>
+                                        <span class="px-3 py-1 bg-blue-600 text-white text-sm rounded-full flex items-center">
+                                            LLM <button onclick="configUtils.removeKeyword(this)" class="ml-2 text-blue-200 hover:text-white">×</button>
+                                        </span>
+                                        <span class="px-3 py-1 bg-blue-600 text-white text-sm rounded-full flex items-center">
+                                            Attention <button onclick="configUtils.removeKeyword(this)" class="ml-2 text-blue-200 hover:text-white">×</button>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between pt-4 border-t border-gray-600">
+                                <div>
+                                    <h4 class="text-white font-medium">启用自动抓取</h4>
+                                    <p class="text-gray-400 text-sm">按计划自动执行论文抓取任务</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="auto-crawl" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 数据源配置 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">🌐</span>
+                            数据源配置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div class="space-y-4">
+                                <div class="flex items-center justify-between p-4 bg-gray-700 rounded-lg">
+                                    <div class="flex items-center space-x-3">
+                                        <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+                                        <div>
+                                            <h4 class="text-white font-medium">arXiv.org</h4>
+                                            <p class="text-gray-400 text-sm">主要论文源</p>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div class="text-green-400 text-sm">连接正常</div>
+                                        <div class="text-gray-400 text-sm">延迟: 245ms</div>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex items-center justify-between p-4 bg-gray-700 rounded-lg">
+                                    <div class="flex items-center space-x-3">
+                                        <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+                                        <div>
+                                            <h4 class="text-white font-medium">Semantic Scholar</h4>
+                                            <p class="text-gray-400 text-sm">引用分析源</p>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div class="text-green-400 text-sm">连接正常</div>
+                                        <div class="text-gray-400 text-sm">延迟: 189ms</div>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex items-center justify-between p-4 bg-gray-700 rounded-lg">
+                                    <div class="flex items-center space-x-3">
+                                        <div class="w-3 h-3 bg-yellow-500 rounded-full"></div>
+                                        <div>
+                                            <h4 class="text-white font-medium">PubMed</h4>
+                                            <p class="text-gray-400 text-sm">生物医学论文</p>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div class="text-yellow-400 text-sm">连接缓慢</div>
+                                        <div class="text-gray-400 text-sm">延迟: 892ms</div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="pt-4 border-t border-gray-600">
+                                <div class="flex items-center justify-between mb-4">
+                                    <div>
+                                        <h4 class="text-white font-medium">请求速率限制</h4>
+                                        <p class="text-gray-400 text-sm">防止API调用过于频繁</p>
+                                    </div>
+                                    <div class="flex items-center space-x-4">
+                                        <input 
+                                            type="number" 
+                                            id="rate-limit" 
+                                            value="10" 
+                                            min="1" 
+                                            max="100" 
+                                            class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center"
+                                        >
+                                        <span class="text-gray-400 text-sm">请求/分钟</span>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <h4 class="text-white font-medium">代理设置</h4>
+                                        <p class="text-gray-400 text-sm">网络代理配置</p>
+                                    </div>
+                                    <button onclick="configUtils.showProxySettings()" class="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-lg font-medium transition-colors">
+                                        配置
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- API配置 -->
+            <section id="config-api" class="config-content hidden fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">🔑</span>
+                            API密钥管理
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">OpenAI API Key</label>
+                                <div class="flex items-center space-x-3">
+                                    <input 
+                                        type="password" 
+                                        id="openai-key" 
+                                        placeholder="sk-..." 
+                                        class="flex-1 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                    >
+                                    <button onclick="configUtils.testAPIKey('openai')" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors">
+                                        测试
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">Semantic Scholar API Key</label>
+                                <div class="flex items-center space-x-3">
+                                    <input 
+                                        type="password" 
+                                        id="semantic-key" 
+                                        placeholder="输入API密钥..." 
+                                        class="flex-1 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                    >
+                                    <button onclick="configUtils.testAPIKey('semantic')" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors">
+                                        测试
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">自定义API端点</label>
+                                <input 
+                                    type="url" 
+                                    id="custom-api" 
+                                    placeholder="https://api.example.com" 
+                                    class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                >
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">📊</span>
+                            API使用情况
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div>
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-white font-medium">OpenAI API</span>
+                                    <span class="text-gray-400 text-sm">1,234 / 10,000</span>
+                                </div>
+                                <div class="progress-bar">
+                                    <div class="progress-fill" style="width: 12.34%"></div>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-white font-medium">Semantic Scholar API</span>
+                                    <span class="text-gray-400 text-sm">8,956 / 100,000</span>
+                                </div>
+                                <div class="progress-bar">
+                                    <div class="progress-fill" style="width: 8.96%"></div>
+                                </div>
+                            </div>
+                            
+                            <div class="pt-4 border-t border-gray-600">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div class="text-center">
+                                        <div class="text-2xl font-bold text-blue-400">245</div>
+                                        <div class="text-gray-400 text-sm">今日调用</div>
+                                    </div>
+                                    <div class="text-center">
+                                        <div class="text-2xl font-bold text-green-400">98.5%</div>
+                                        <div class="text-gray-400 text-sm">成功率</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 系统监控 -->
+            <section id="config-system" class="config-content hidden fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- 系统状态 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">💻</span>
+                            系统状态
+                        </h3>
+                        
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">CPU使用率</h4>
+                                    <p class="text-gray-400 text-sm">过去5分钟平均</p>
+                                </div>
+                                <div class="text-2xl font-bold text-blue-400">23%</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">内存使用</h4>
+                                    <p class="text-gray-400 text-sm">当前内存占用</p>
+                                </div>
+                                <div class="text-2xl font-bold text-green-400">4.2GB</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">磁盘空间</h4>
+                                    <p class="text-gray-400 text-sm">数据库存储</p>
+                                </div>
+                                <div class="text-2xl font-bold text-yellow-400">67%</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">网络I/O</h4>
+                                    <p class="text-gray-400 text-sm">实时传输速率</p>
+                                </div>
+                                <div class="text-lg font-bold text-purple-400">2.3MB/s</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 实时日志 -->
+                    <div class="lg:col-span-2 glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">📋</span>
+                            实时日志
+                        </h3>
+                        
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between mb-4">
+                                <div class="flex items-center space-x-3">
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-info" checked class="rounded">
+                                        <span class="text-gray-300 text-sm">信息</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-success" checked class="rounded">
+                                        <span class="text-gray-300 text-sm">成功</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-warning" checked class="rounded">
+                                        <span class="text-gray-300 text-sm">警告</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-error" checked class="rounded">
+                                        <span class="text-gray-300 text-sm">错误</span>
+                                    </label>
+                                </div>
+                                <button onclick="configUtils.clearLogs()" class="px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white rounded text-sm transition-colors">
+                                    清空日志
+                                </button>
+                            </div>
+                            
+                            <div id="log-container" class="bg-gray-900 rounded-lg p-4 h-64 overflow-y-auto font-mono text-sm">
+                                <div class="log-entry log-info">[2025-11-22 14:30:15] 系统启动完成</div>
+                                <div class="log-entry log-success">[2025-11-22 14:30:20] 数据库连接成功</div>
+                                <div class="log-entry log-info">[2025-11-22 14:30:25] 开始执行定时抓取任务</div>
+                                <div class="log-entry log-success">[2025-11-22 14:31:45] 成功抓取127篇论文</div>
+                                <div class="log-entry log-info">[2025-11-22 14:32:10] 开始主题分类分析</div>
+                                <div class="log-entry log-success">[2025-11-22 14:32:30] 主题分类完成</div>
+                                <div class="log-entry log-warning">[2025-11-22 14:33:15] API请求频率接近限制</div>
+                                <div class="log-entry log-info">[2025-11-22 14:35:00] 执行数据备份任务</div>
+                                <div class="log-entry log-success">[2025-11-22 14:35:45] 数据备份完成</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 用户设置 -->
+            <section id="config-user" class="config-content hidden fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">⚙️</span>
+                            界面设置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">深色模式</h4>
+                                    <p class="text-gray-400 text-sm">使用深色主题界面</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="dark-mode" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">自动刷新</h4>
+                                    <p class="text-gray-400 text-sm">定时刷新仪表盘数据</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="auto-refresh" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">动画效果</h4>
+                                    <p class="text-gray-400 text-sm">启用页面动画和过渡效果</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="animations" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">语言设置</label>
+                                <select id="language" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="zh-CN" selected>简体中文</option>
+                                    <option value="en-US">English</option>
+                                    <option value="ja-JP">日本語</option>
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">每页显示数量</label>
+                                <select id="items-per-page" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="10">10条/页</option>
+                                    <option value="20" selected>20条/页</option>
+                                    <option value="50">50条/页</option>
+                                    <option value="100">100条/页</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">🔔</span>
+                            通知设置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">邮件通知</h4>
+                                    <p class="text-gray-400 text-sm">接收系统更新和报告</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="email-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">浏览器通知</h4>
+                                    <p class="text-gray-400 text-sm">桌面推送通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="browser-notifications">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">任务完成通知</h4>
+                                    <p class="text-gray-400 text-sm">抓取任务完成时通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="task-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">错误警报</h4>
+                                    <p class="text-gray-400 text-sm">系统错误时发送通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="error-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">通知邮箱</label>
+                                <input 
+                                    type="email" 
+                                    id="notification-email" 
+                                    placeholder="your@email.com" 
+                                    class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                >
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">报告频率</label>
+                                <select id="report-frequency" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="daily">每日报告</option>
+                                    <option value="weekly" selected>每周报告</option>
+                                    <option value="monthly">每月报告</option>
+                                    <option value="never">从不发送</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center">
+                <p class="text-gray-400">© 2025 学术论文动态分析平台. 实时追踪AI领域最新研究进展.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript -->
+    <script src="main.js"></script>
+    <script>
+        // 配置管理功能
+        const configUtils = {
+            // 当前激活的标签页
+            currentTab: 'crawler',
+
+            // 初始化配置页面
+            initConfigPage() {
+                this.startLogStreaming();
+                this.initAnimations();
+            },
+
+            // 切换标签页
+            switchTab(tabName) {
+                // 更新标签页按钮状态
+                document.querySelectorAll('.config-tab').forEach(tab => {
+                    tab.classList.remove('active');
+                    tab.classList.add('text-gray-300');
+                    tab.classList.remove('text-white');
+                });
+                
+                const activeTab = document.getElementById(`tab-${tabName}`);
+                activeTab.classList.add('active');
+                activeTab.classList.remove('text-gray-300');
+                activeTab.classList.add('text-white');
+
+                // 显示对应内容
+                document.querySelectorAll('.config-content').forEach(content => {
+                    content.classList.add('hidden');
+                });
+                
+                document.getElementById(`config-${tabName}`).classList.remove('hidden');
+                
+                this.currentTab = tabName;
+            },
+
+            // 添加关键词
+            addKeyword() {
+                const input = document.getElementById('new-keyword');
+                const keyword = input.value.trim();
+                
+                if (!keyword) return;
+                
+                const keywordsList = document.getElementById('keywords-list');
+                const span = document.createElement('span');
+                span.className = 'px-3 py-1 bg-blue-600 text-white text-sm rounded-full flex items-center';
+                span.innerHTML = `${keyword} <button onclick="configUtils.removeKeyword(this)" class="ml-2 text-blue-200 hover:text-white">×</button>`;
+                
+                keywordsList.appendChild(span);
+                input.value = '';
+            },
+
+            // 删除关键词
+            removeKeyword(button) {
+                button.parentElement.remove();
+            },
+
+            // 测试API密钥
+            testAPIKey(service) {
+                const keyInput = document.getElementById(`${service}-key`);
+                const key = keyInput.value.trim();
+                
+                if (!key) {
+                    utils.showNotification('请输入API密钥', 'warning');
+                    return;
+                }
+                
+                utils.showNotification(`正在测试${service} API连接...`, 'info');
+                
+                // 模拟API测试
+                setTimeout(() => {
+                    const success = Math.random() > 0.3; // 70%成功率
+                    if (success) {
+                        utils.showNotification(`${service} API连接成功！`, 'success');
+                    } else {
+                        utils.showNotification(`${service} API连接失败，请检查密钥`, 'error');
+                    }
+                }, 2000);
+            },
+
+            // 显示代理设置
+            showProxySettings() {
+                utils.showNotification('代理设置功能开发中...', 'info');
+            },
+
+            // 清空日志
+            clearLogs() {
+                const container = document.getElementById('log-container');
+                container.innerHTML = '<div class="log-entry log-info">[2025-11-22 15:00:00] 日志已清空</div>';
+                utils.showNotification('日志已清空', 'success');
+            },
+
+            // 开始日志流
+            startLogStreaming() {
+                const container = document.getElementById('log-container');
+                const logTypes = ['info', 'success', 'warning', 'error'];
+                const logMessages = [
+                    '数据处理完成',
+                    'API调用成功',
+                    '网络连接超时',
+                    '数据库查询错误',
+                    '缓存更新完成',
+                    '用户登录验证',
+                    '文件写入成功',
+                    '内存使用警告'
+                ];
+
+                // 每10秒添加一条新日志
+                setInterval(() => {
+                    if (this.currentTab === 'system') {
+                        const type = logTypes[Math.floor(Math.random() * logTypes.length)];
+                        const message = logMessages[Math.floor(Math.random() * logMessages.length)];
+                        const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+                        
+                        const logEntry = document.createElement('div');
+                        logEntry.className = `log-entry log-${type}`;
+                        logEntry.textContent = `[${now}] ${message}`;
+                        
+                        container.appendChild(logEntry);
+                        
+                        // 保持最多50条日志
+                        if (container.children.length > 50) {
+                            container.removeChild(container.firstChild);
+                        }
+                        
+                        // 自动滚动到底部
+                        container.scrollTop = container.scrollHeight;
+                    }
+                }, 10000);
+            },
+
+            // 保存所有设置
+            saveAllSettings() {
+                const settings = {
+                    // 数据采集设置
+                    crawlHour: document.getElementById('crawl-hour').value,
+                    crawlMinute: document.getElementById('crawl-minute').value,
+                    maxPapers: document.getElementById('max-papers').value,
+                    autoCrawl: document.getElementById('auto-crawl').checked,
+                    
+                    // API设置
+                    rateLimit: document.getElementById('rate-limit').value,
+                    openaiKey: document.getElementById('openai-key').value,
+                    semanticKey: document.getElementById('semantic-key').value,
+                    
+                    // 界面设置
+                    darkMode: document.getElementById('dark-mode').checked,
+                    autoRefresh: document.getElementById('auto-refresh').checked,
+                    animations: document.getElementById('animations').checked,
+                    language: document.getElementById('language').value,
+                    itemsPerPage: document.getElementById('items-per-page').value,
+                    
+                    // 通知设置
+                    emailNotifications: document.getElementById('email-notifications').checked,
+                    browserNotifications: document.getElementById('browser-notifications').checked,
+                    taskNotifications: document.getElementById('task-notifications').checked,
+                    errorNotifications: document.getElementById('error-notifications').checked,
+                    notificationEmail: document.getElementById('notification-email').value,
+                    reportFrequency: document.getElementById('report-frequency').value
+                };
+
+                // 模拟保存过程
+                utils.showNotification('正在保存配置...', 'info');
+                
+                setTimeout(() => {
+                    localStorage.setItem('academic_platform_config', JSON.stringify(settings));
+                    utils.showNotification('配置保存成功！', 'success');
+                }, 1500);
+            },
+
+            // 加载设置
+            loadSettings() {
+                const saved = localStorage.getItem('academic_platform_config');
+                if (!saved) return;
+
+                try {
+                    const settings = JSON.parse(saved);
+                    
+                    // 应用保存的设置
+                    Object.entries(settings).forEach(([key, value]) => {
+                        const element = document.getElementById(key.replace(/([A-Z])/g, '-$1').toLowerCase());
+                        if (element) {
+                            if (element.type === 'checkbox') {
+                                element.checked = value;
+                            } else {
+                                element.value = value;
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.error('Failed to load settings:', e);
+                }
+            },
+
+            // 初始化动画
+            initAnimations() {
+                anime({
+                    targets: '.fade-in-up',
+                    translateY: [50, 0],
+                    opacity: [0, 1],
+                    duration: 800,
+                    delay: anime.stagger(100),
+                    easing: 'easeOutQuart'
+                });
+            }
+        };
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            configUtils.initConfigPage();
+            configUtils.loadSettings();
+        });
+    </script>
+</body>
+</html>

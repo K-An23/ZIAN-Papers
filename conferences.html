@@ -1,0 +1,1457 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>会议论文集 - 学术论文动态分析平台</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- KaTeX 数学公式渲染 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body{font-family:'Inter',sans-serif;background:linear-gradient(135deg,#1a1d29 0%,#2d3748 100%);min-height:100vh}
+    .glass-card{background:rgba(255,255,255,0.05);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.1)}
+    .hover-card{transition:all .3s ease}
+    .hover-card:hover{transform:translateY(-4px);box-shadow:0 20px 40px rgba(0,212,255,.2)}
+    .text-gradient{background:linear-gradient(135deg,#00d4ff,#ff6b35);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+    .nav-link{position:relative;transition:all .3s ease}.nav-link:hover{color:#00d4ff}
+    .nav-link.active::after{content:'';position:absolute;bottom:-2px;left:0;width:100%;height:2px;background:#00d4ff}
+    .status-indicator{display:inline-block;width:8px;height:8px;background:#00ff00;border-radius:50%;margin-right:8px;animation:pulse 2s infinite}
+    /* 弹窗隐藏时禁用点击事件 - 使用特定类名避免与 Tailwind 冲突 */
+    .modal-hidden{pointer-events:none !important; display:none !important}
+    /* Markdown 样式 */
+    .markdown-body h1,.markdown-body h2,.markdown-body h3{color:#fff;margin-top:1em;margin-bottom:0.5em;font-weight:600}
+    .markdown-body h1{font-size:1.5em}.markdown-body h2{font-size:1.3em}.markdown-body h3{font-size:1.1em}
+    .markdown-body p{margin-bottom:0.8em;line-height:1.7}
+    .markdown-body ul,.markdown-body ol{margin-left:1.5em;margin-bottom:0.8em}
+    .markdown-body li{margin-bottom:0.3em}
+    .markdown-body code{background:rgba(255,255,255,0.1);padding:0.2em 0.4em;border-radius:4px;font-size:0.9em}
+    .markdown-body pre{background:rgba(0,0,0,0.3);padding:1em;border-radius:8px;overflow-x:auto;margin-bottom:1em}
+    .markdown-body blockquote{border-left:3px solid #00d4ff;padding-left:1em;margin-left:0;color:#a0aec0}
+    .markdown-body strong{color:#00d4ff}
+    .markdown-body a{color:#00d4ff;text-decoration:underline}
+    /* 主题标签样式 - 限制最大宽度 */
+    .theme-badge{
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: inline-block;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="text-white">
+<!-- 导航栏（与你现有完全一致） -->
+<nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex items-center justify-between h-16">
+      <div class="flex items-center space-x-8">
+        <div class="text-2xl font-bold text-gradient">📊 学术动态分析平台</div>
+        <div class="hidden md:flex space-x-6">
+          <a href="conferences.html" class="nav-link active text-white px-3 py-2">会议论文集</a>
+          <a href="index.html"   class="nav-link text-gray-300 px-3 py-2">仪表盘</a>
+          <a href="themes.html"  class="nav-link text-gray-300 px-3 py-2">主题管理</a>
+          <a href="search.html"  class="nav-link text-gray-300 px-3 py-2">论文检索</a>
+          <a href="config.html" class="nav-link text-gray-300 px-3 py-2">系统配置</a>
+        </div>
+      </div>
+      <div class="flex items-center space-x-4">
+        <div class="flex items-center text-sm text-gray-300"><span class="status-indicator"></span>系统正常运行</div>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<!-- 主体 -->
+<main class="pt-20 pb-8">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <!-- 页面标题 -->
+    <section class="mb-8 fade-in-up">
+      <h1 class="text-4xl font-bold text-white mb-2">会议论文集</h1>
+      <p class="text-xl text-gray-300">按会议 → 年份 → 分页浏览论文</p>
+    </section>
+
+    <!-- 第①层：会议选择 -->
+    <section class="mb-6 fade-in-up">
+      <div class="glass-card rounded-xl p-4">
+        <h2 class="text-lg font-semibold mb-4 text-white">选择会议</h2>
+        <div id="conference-tabs" class="flex flex-wrap gap-3"></div>
+      </div>
+    </section>
+
+    <!-- 新增：搜索区域 -->
+    <section class="mb-6 fade-in-up">
+      <div class="glass-card rounded-xl p-4">
+        <h2 class="text-lg font-semibold mb-4 text-white">🔍 论文检索</h2>
+        <div class="flex flex-col md:flex-row gap-3">
+          <input id="search-input" type="text" 
+                 placeholder="输入关键词（多个用分号隔开，如：diffusion;transformer）"
+                 class="flex-1 px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+          <button onclick="doSearch()" 
+                  class="px-6 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium">
+            搜索
+          </button>
+          <button onclick="clearSearch()" 
+                  class="px-6 py-2 rounded-lg bg-gray-600 hover:bg-gray-500 text-white font-medium">
+            清除
+          </button>
+        </div>
+        <p class="text-gray-400 text-sm mt-2">提示：搜索将在标题和摘要中进行模糊匹配，多个关键词用分号(;)分隔表示"与"关系（必须同时包含）</p>
+      </div>
+    </section>
+
+    <!-- 第②层：年份胶囊 -->
+    <section class="mb-6 fade-in-up">
+      <div class="glass-card rounded-xl p-4">
+        <h2 class="text-lg font-semibold mb-4 text-white">选择年份</h2>
+        <div id="year-pills" class="flex flex-wrap gap-3"></div>
+      </div>
+    </section>
+
+    <!-- 第③层：论文分页区块 -->
+    <section class="fade-in-up">
+      <div class="glass-card rounded-xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-4">
+            <h2 id="section-title" class="text-lg font-semibold text-white">请先选择会议与年份</h2>
+            <button id="batch-summarize-btn" onclick="startBatchSummarize()" 
+                    class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm hidden">
+              🤖 一键总结
+            </button>
+          </div>
+          <div id="pagination" class="flex items-center space-x-2 text-sm"></div>
+        </div>
+
+        <!-- 总结进度条区域 -->
+        <div id="summarize-progress" class="hidden mb-4 glass-card rounded-lg p-4 border border-purple-500">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-white font-medium">📊 批量总结进度</span>
+            <div class="flex items-center gap-3">
+              <span id="progress-count" class="text-purple-400">0/0</span>
+              <button id="cancel-summarize-btn" onclick="cancelBatchSummarize()"
+                      class="px-3 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">
+                ⏹ 取消
+              </button>
+            </div>
+          </div>
+          <div class="w-full bg-gray-700 rounded-full h-3 mb-2">
+            <div id="progress-bar" class="bg-purple-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div id="progress-status" class="text-sm text-gray-300">准备中...</div>
+        </div>
+
+        <!-- 论文卡片容器 -->
+        <div id="papers-container" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"></div>
+
+        <!-- 加载提示 -->
+        <div id="loading" class="hidden text-center py-10 text-gray-400">加载中...</div>
+      </div>
+    </section>
+  </div>
+
+<!-- 确认弹窗 -->
+<div id="confirm-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md text-white" onclick="event.stopPropagation()">
+    <h3 class="text-xl font-bold mb-4">⚠️ 确认操作</h3>
+    <p id="confirm-message" class="text-gray-300 mb-6"></p>
+    <div class="flex gap-3 justify-end">
+      <button onclick="closeConfirmModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button id="confirm-btn" onclick="confirmBatchSummarize()"
+              class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white">继续</button>
+    </div>
+  </div>
+</div>
+
+<!-- 总结内容弹窗 -->
+<div id="summary-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">📝 论文总结</h3>
+      <button onclick="closeSummaryModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <h4 id="summary-title" class="text-lg font-semibold text-blue-400 mb-4"></h4>
+    
+    <!-- 查看模式：Markdown 渲染 -->
+    <div id="summary-view-mode">
+      <div id="summary-content" class="markdown-body text-gray-200 leading-relaxed"></div>
+    </div>
+    
+    <!-- 编辑模式：文本框 -->
+    <div id="summary-edit-mode" class="hidden">
+      <textarea id="summary-editor" 
+                class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                placeholder="在此编辑总结内容（支持 Markdown 格式）"></textarea>
+    </div>
+    
+    <div class="flex flex-wrap gap-3 mt-6 justify-between">
+      <div class="flex gap-2">
+        <button id="btn-regenerate" onclick="regenerateSummary()"
+                class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🔄 重新总结</button>
+        <button id="btn-edit" onclick="toggleEditMode()"
+                class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">✏️ 编辑</button>
+        <button id="btn-save" onclick="saveSummary()"
+                class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">💾 保存</button>
+        <button id="btn-cancel-edit" onclick="cancelEdit()"
+                class="px-4 py-2 rounded bg-gray-600 hover:bg-gray-500 text-white text-sm hidden">取消编辑</button>
+        <button id="btn-delete" onclick="deleteSummary()"
+                class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm">🗑️ 删除</button>
+      </div>
+      <button onclick="closeSummaryModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 论文详情弹窗 -->
+<div id="detail-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-3xl max-h-[90vh] overflow-y-auto text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 id="modal-title" class="text-xl font-bold"></h3>
+      <button onclick="closeModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <p class="text-sm text-gray-300 mb-2">作者：<span id="modal-authors"></span></p>
+    <p class="text-sm text-gray-300 mb-4">年份：<span id="modal-year"></span></p>
+    <p class="text-gray-200 mb-6 whitespace-pre-line" id="modal-abstract"></p>
+    <div class="flex gap-3">
+      <a id="modal-pdf" href="#" target="_blank"
+         class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white">打开 PDF</a>
+      <button onclick="closeModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 主题编辑弹窗 -->
+<div id="theme-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md w-full text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">🏷️ 编辑主题标签</h3>
+      <button onclick="closeThemeModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <!-- 从现有主题选择 -->
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">从现有主题选择</label>
+      <select id="theme-select" onchange="onThemeSelectChange()"
+              class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white focus:outline-none focus:border-blue-500">
+        <option value="">-- 请选择或自定义 --</option>
+      </select>
+    </div>
+    <!-- 或自定义输入 -->
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">或自定义主题</label>
+      <input id="theme-input" type="text" 
+             placeholder="输入新主题标签，如：图像生成、语言模型..."
+             class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      <p class="text-xs text-gray-500 mt-1">提示：输入自定义主题时，下拉框会自动清空</p>
+    </div>
+    <div class="flex gap-3 justify-end">
+      <button onclick="clearThemeInput()" 
+              class="px-4 py-2 rounded bg-red-700 hover:bg-red-600 text-white">清空主题</button>
+      <button onclick="closeThemeModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="saveTheme()"
+              class="px-4 py-2 rounded bg-yellow-600 hover:bg-yellow-500 text-white">保存</button>
+    </div>
+  </div>
+</div>
+</main>
+
+<!-- 页脚 -->
+<footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+  <div class="max-w-7xl mx-auto px-4 text-center text-gray-400">
+    © 2025 学术论文动态分析平台
+  </div>
+</footer>
+
+<script src="main.js"></script>
+<script>
+/********************************************************************
+ *  ① 配置区：后续只需在这里横向扩展更多会议
+ *******************************************************************/
+const CONF_CONFIG = {
+  all:    { name: '🌐 全部', years: [], dbFile: 'all', isAll: true },  // 新增"全部"选项
+  iclr:   { name: 'ICLR',   years: [2019,2020,2021,2022,2023, 2024, 2025], dbFile: 'iclr.db' },
+  neurips:{ name: 'NeurIPS',years: [2021,2022,2023,2024,2025], dbFile: 'neurips.db' },
+  icml:   { name: 'ICML',   years: [2023, 2024, 2025], dbFile: 'icml.db' },
+  aaai:   { name: 'AAAI',   years: [2019,2020,2021,2022,2023, 2024, 2025], dbFile: 'aaai.db' },
+  cvpr:   { name: 'CVPR',   years: [2021,2022,2023,2024,2025], dbFile: 'cvpr.db' },
+  iccv:   { name: 'ICCV',   years: [2019,2021,2023,2025], dbFile: 'iccv.db' },
+  eccv:   { name: 'ECCV',   years: [2018,2020,2022,2024], dbFile: 'eccv.db' },
+  colm:   { name: 'COLM',   years: [2024, 2025], dbFile: 'colm.db' },
+  acl:    { name: 'ACL',    years: [2020,2021,2022,2023, 2024, 2025], dbFile: 'acl.db' },
+  arxiv:  { name: '📄 arXiv', years: [2020,2021,2022,2023,2024,2025], dbFile: 'arxiv.db', isArxiv: true },
+};
+
+let activeConf = 'iclr';   // 默认先显示 ICLR
+let activeYear = null;
+let page = 1;
+const PAGE_SIZE = 9;
+let searchKeywords = '';  // 新增：搜索关键词
+
+/********************************************************************
+ *  搜索功能
+ *******************************************************************/
+function doSearch() {
+  const input = document.getElementById('search-input').value.trim();
+  if (!input) {
+    alert('请输入搜索关键词');
+    return;
+  }
+  searchKeywords = input;
+  page = 1;
+  loadPapers();
+}
+
+function clearSearch() {
+  document.getElementById('search-input').value = '';
+  searchKeywords = '';
+  page = 1;
+  loadPapers();
+}
+
+// 回车触发搜索
+document.addEventListener('DOMContentLoaded', () => {
+  renderConferences();
+  anime({targets:'.fade-in-up',translateY:[50,0],opacity:[0,1],duration:800,delay:anime.stagger(100),easing:'easeOutQuart'});
+  
+  // 回车搜索
+  document.getElementById('search-input').addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') doSearch();
+  });
+});
+
+/********************************************************************
+ *  ① 渲染会议标签
+ *******************************************************************/
+function renderConferences() {
+  const box = document.getElementById('conference-tabs');
+  box.innerHTML = '';
+  Object.keys(CONF_CONFIG).forEach(k => {
+    const btn = document.createElement('button');
+    btn.className = 'px-4 py-2 rounded-full border border-transparent text-sm hover:border-blue-500 focus:outline-none';
+    btn.textContent = CONF_CONFIG[k].name;
+    btn.dataset.conf = k;
+    btn.onclick = () => selectConf(k, btn);
+    box.appendChild(btn);
+  });
+  // box.querySelector('button').click(); // 默认选中第一个
+  // 默认选中 ICLR（第二个）
+  box.querySelectorAll('button')[1].click();
+}
+
+function selectConf(conf, btn) {
+  document.querySelectorAll('#conference-tabs button').forEach(b => b.classList.remove('bg-blue-600', 'text-white'));
+  btn.classList.add('bg-blue-600', 'text-white');
+  activeConf = conf;
+  renderYears();
+  // clearPapers();
+    // 如果是"全部"，直接加载
+  if (CONF_CONFIG[conf].isAll) {
+    activeYear = null;
+    page = 1;
+    loadPapers();
+  } else {
+    clearPapers();
+  }
+}
+
+/********************************************************************
+ *  ② 渲染年份胶囊
+ *******************************************************************/
+function renderYears() {
+  const box = document.getElementById('year-pills');
+  box.innerHTML = '';
+//   CONF_CONFIG[activeConf].years.forEach(y => {
+//     const pill = document.createElement('button');
+//     pill.className = 'px-3 py-1 rounded-full text-sm border border-gray-600 hover:border-blue-500 focus:outline-none';
+//     pill.textContent = y;
+//     pill.onclick = () => selectYear(y, pill);
+//     box.appendChild(pill);
+//   });
+//   box.querySelector('button:last-child').click(); // 默认最新年份
+// }
+
+// function selectYear(year, pill) {
+//   document.querySelectorAll('#year-pills button').forEach(b => b.classList.remove('bg-blue-600', 'text-white'));
+//   pill.classList.add('bg-blue-600', 'text-white');
+//   activeYear = year;
+//   page = 1;
+//   loadPapers();
+  const years = CONF_CONFIG[activeConf].years;
+    if (!years.length) {
+      box.innerHTML = '<span class="text-gray-400 text-sm">该选项无需选择年份</span>';
+      return;
+    }
+    
+    years.forEach(y => {
+      const pill = document.createElement('button');
+      pill.className = 'px-3 py-1 rounded-full text-sm border border-gray-600 hover:border-blue-500 focus:outline-none';
+      pill.textContent = y;
+      pill.onclick = () => selectYear(y, pill);
+      box.appendChild(pill);
+    });
+    box.querySelector('button:last-child').click();
+  }
+
+  function selectYear(year, pill) {
+    document.querySelectorAll('#year-pills button').forEach(b => b.classList.remove('bg-blue-600', 'text-white'));
+    pill.classList.add('bg-blue-600', 'text-white');
+    activeYear = year;
+    page = 1;
+    loadPapers();
+}
+
+/********************************************************************
+ *  ③ Ajax 分页加载论文（复用你已有的 /api/papers）
+ *******************************************************************/
+async function loadPapers() {
+  const container = document.getElementById('papers-container');
+  const loading   = document.getElementById('loading');
+  const title     = document.getElementById('section-title');
+  
+  if (loading) loading.classList.remove('hidden');
+  if (container) container.innerHTML = '';
+
+  const base = 'http://localhost:5000';
+  
+  // 构建 URL
+  let url = `${base}/api/papers?conf=${activeConf}&page=${page}&size=${PAGE_SIZE}`;
+  if (activeYear) url += `&year=${activeYear}`;
+  if (searchKeywords) url += `&keywords=${encodeURIComponent(searchKeywords)}`;
+  
+  console.log('Fetching:', url);  // 调试用
+  
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    console.log('Data:', data);  // 调试用
+    
+    // 存储总论文数，供批量总结使用
+    window.currentTotalPapers = data.total;
+    
+    renderPapers(data.papers);
+    renderPagination(data.total);
+    
+    // 更新标题
+    let titleText = '';
+    if (CONF_CONFIG[activeConf].isAll) {
+      titleText = `全部论文（${data.total}篇）`;
+    } else {
+      titleText = `${CONF_CONFIG[activeConf].name} ${activeYear || ''} 论文集（${data.total}篇）`;
+    }
+    if (searchKeywords) {
+      titleText += ` - 搜索: "${searchKeywords}"`;
+    }
+    if (title) title.textContent = titleText;
+    
+  } catch (e) {
+    console.error('加载失败:', e);
+    if (title) title.textContent = '加载失败，请检查后端是否启动';
+  } finally {
+    if (loading) loading.classList.add('hidden');
+  }
+}
+function showDetailById(paperId) {
+  const p = window.papersData[paperId];
+  if (!p) {
+    console.error('Paper not found:', paperId);
+    return;
+  }
+  showDetail(p);
+}
+
+function showDetail(p) {
+  // p 已经是对象
+  document.getElementById('modal-title').textContent    = p.title;
+  document.getElementById('modal-authors').textContent  = p.authors;
+  document.getElementById('modal-year').textContent     = p.year;
+  document.getElementById('modal-abstract').textContent = p.abstract;
+  document.getElementById('modal-pdf').href             = p.pdf_url;
+  document.getElementById('detail-modal').style.display = 'flex';
+}
+
+function closeModal() {
+  document.getElementById('detail-modal').style.display = 'none';
+}
+
+// 当前查看的论文信息（用于总结弹窗操作）
+let currentSummaryPaper = null;
+let isEditMode = false;
+
+// 渲染 Markdown + 数学公式（保护公式不被 Markdown 破坏）
+function renderMarkdownWithMath(text) {
+  if (!text) return '';
+  
+  // 保存数学公式，避免被 Markdown 解析器破坏
+  const mathPlaceholders = [];
+  let placeholderIndex = 0;
+  
+  // 先保护块级公式 $$...$$
+  text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match, formula) => {
+    const placeholder = `%%MATH_BLOCK_${placeholderIndex++}%%`;
+    mathPlaceholders.push({ placeholder, formula: formula.trim(), display: true });
+    return placeholder;
+  });
+  
+  // 再保护行内公式 $...$（排除货币符号等情况）
+  text = text.replace(/\$([^\$\n]+?)\$/g, (match, formula) => {
+    // 跳过看起来像货币的情况
+    if (/^\d/.test(formula.trim())) return match;
+    const placeholder = `%%MATH_INLINE_${placeholderIndex++}%%`;
+    mathPlaceholders.push({ placeholder, formula: formula.trim(), display: false });
+    return placeholder;
+  });
+  
+  // 用 marked 解析 Markdown
+  let html = marked.parse(text);
+  
+  // 恢复数学公式并用 KaTeX 渲染
+  mathPlaceholders.forEach(({ placeholder, formula, display }) => {
+    try {
+      const rendered = katex.renderToString(formula, {
+        displayMode: display,
+        throwOnError: false,
+        trust: true
+      });
+      html = html.replace(placeholder, rendered);
+    } catch (e) {
+      // 渲染失败则显示原公式
+      html = html.replace(placeholder, display ? `$$${formula}$$` : `$${formula}$`);
+    }
+  });
+  
+  return html;
+}
+
+function showSummary(paperId, title, summary, conf) {
+  currentSummaryPaper = { id: paperId, title, summary, conf };
+  document.getElementById('summary-title').textContent = title;
+  // 使用自定义函数渲染 Markdown + 数学公式
+  const contentEl = document.getElementById('summary-content');
+  contentEl.innerHTML = renderMarkdownWithMath(summary || '');
+  document.getElementById('summary-editor').value = summary || '';
+  
+  // 重置为查看模式
+  isEditMode = false;
+  document.getElementById('summary-view-mode').classList.remove('hidden');
+  document.getElementById('summary-edit-mode').classList.add('hidden');
+  document.getElementById('btn-edit').classList.remove('hidden');
+  document.getElementById('btn-save').classList.add('hidden');
+  document.getElementById('btn-cancel-edit').classList.add('hidden');
+  document.getElementById('btn-delete').classList.remove('hidden');  // 正常时显示删除按钮
+  
+  document.getElementById('summary-modal').style.display = 'flex';
+}
+
+// 通过 paperId 从全局对象获取数据并显示总结
+function showSummaryById(paperId, conf) {
+  const p = window.papersData[paperId];
+  if (!p) {
+    console.error('Paper not found:', paperId);
+    return;
+  }
+  const summary = window.paperSummaries[paperId] || p.summary || '';
+  showSummary(paperId, p.title, summary, conf);
+}
+
+function closeSummaryModal() {
+  document.getElementById('summary-modal').style.display = 'none';
+  currentSummaryPaper = null;
+  isEditMode = false;
+}
+
+function toggleEditMode() {
+  isEditMode = true;
+  document.getElementById('summary-view-mode').classList.add('hidden');
+  document.getElementById('summary-edit-mode').classList.remove('hidden');
+  document.getElementById('btn-edit').classList.add('hidden');
+  document.getElementById('btn-save').classList.remove('hidden');
+  document.getElementById('btn-cancel-edit').classList.remove('hidden');
+}
+
+function cancelEdit() {
+  isEditMode = false;
+  document.getElementById('summary-editor').value = currentSummaryPaper.summary || '';
+  document.getElementById('summary-view-mode').classList.remove('hidden');
+  document.getElementById('summary-edit-mode').classList.add('hidden');
+  document.getElementById('btn-edit').classList.remove('hidden');
+  document.getElementById('btn-save').classList.add('hidden');
+  document.getElementById('btn-cancel-edit').classList.add('hidden');
+}
+
+async function saveSummary() {
+  if (!currentSummaryPaper) return;
+  
+  const newSummary = document.getElementById('summary-editor').value;
+  const base = 'http://localhost:5000';
+  
+  try {
+    const response = await fetch(`${base}/api/update_summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentSummaryPaper.id,
+        conf: currentSummaryPaper.conf,
+        summary: newSummary
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      currentSummaryPaper.summary = newSummary;
+      const contentEl = document.getElementById('summary-content');
+      contentEl.innerHTML = renderMarkdownWithMath(newSummary);
+      cancelEdit();
+      
+      // 清除失败标记（如果有）
+      if (window.paperFailed && window.paperFailed[currentSummaryPaper.id]) {
+        delete window.paperFailed[currentSummaryPaper.id];
+      }
+      
+      // 更新页面上的卡片（会变成"已总结"）
+      updateCardSummaryStatus(currentSummaryPaper.id, newSummary);
+      alert('保存成功！');
+    } else {
+      alert('保存失败：' + result.message);
+    }
+  } catch (e) {
+    alert('保存失败：' + e.message);
+  }
+}
+
+async function deleteSummary() {
+  if (!currentSummaryPaper) return;
+  if (!confirm('确定要删除这篇论文的总结吗？')) return;
+  
+  const base = 'http://localhost:5000';
+  
+  try {
+    const response = await fetch(`${base}/api/delete_summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentSummaryPaper.id,
+        conf: currentSummaryPaper.conf
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      // 更新页面上的卡片，移除总结标签
+      updateCardSummaryStatus(currentSummaryPaper.id, '');
+      closeSummaryModal();
+      alert('删除成功！');
+    } else {
+      alert('删除失败：' + result.message);
+    }
+  } catch (e) {
+    alert('删除失败：' + e.message);
+  }
+}
+
+async function regenerateSummary() {
+  if (!currentSummaryPaper) return;
+  if (!confirm('确定要重新生成这篇论文的总结吗？这将覆盖现有内容。')) return;
+  
+  const base = 'http://localhost:5000';
+  const paper = currentSummaryPaper;
+  
+  // 需要获取 pdf_url，从页面卡片中找
+  const card = document.querySelector(`[data-paper-id="${paper.id}"]`);
+  const pdfUrl = card ? card.dataset.pdfUrl : null;
+  
+  if (!pdfUrl) {
+    alert('无法获取论文PDF链接');
+    return;
+  }
+  
+  document.getElementById('btn-regenerate').disabled = true;
+  document.getElementById('btn-regenerate').textContent = '⏳ 生成中...';
+  
+  try {
+    const response = await fetch(`${base}/api/summarize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pdf_url: pdfUrl,
+        title: paper.title,
+        paper_id: paper.id,
+        conf: paper.conf
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      currentSummaryPaper.summary = result.summary;
+      const contentEl = document.getElementById('summary-content');
+      contentEl.innerHTML = renderMarkdownWithMath(result.summary);
+      document.getElementById('summary-editor').value = result.summary;
+      updateCardSummaryStatus(paper.id, result.summary);
+      alert('重新生成成功！');
+    } else {
+      alert('重新生成失败：' + result.message);
+    }
+  } catch (e) {
+    alert('重新生成失败：' + e.message);
+  } finally {
+    document.getElementById('btn-regenerate').disabled = false;
+    document.getElementById('btn-regenerate').textContent = '🔄 重新总结';
+  }
+}
+
+// 更新卡片上的总结状态
+function updateCardSummaryStatus(paperId, summary) {
+  const card = document.querySelector(`[data-paper-id="${paperId}"]`);
+  if (!card) return;
+  
+  const badgeContainer = card.querySelector('.summary-badge-container');
+  if (!badgeContainer) return;
+  
+  // 使用 !! 强制转换为布尔值
+  const hasSummary = !!(summary && summary.trim());
+  card.dataset.hasSummary = hasSummary;
+  
+  if (hasSummary) {
+    const conf = card.dataset.conf || activeConf;
+    badgeContainer.innerHTML = `<button onclick="event.stopPropagation(); showSummaryById('${paperId}', '${conf}')" 
+              class="px-2 py-1 bg-green-600 text-white text-xs rounded-full hover:bg-green-500">✅ 已总结</button>`;
+    // 存储总结内容
+    window.paperSummaries = window.paperSummaries || {};
+    window.paperSummaries[paperId] = summary;
+    
+    // 同时显示主题标签（如果之前没有）
+    const themeBadgeContainer = card.querySelector('.theme-badge-container');
+    if (themeBadgeContainer && !themeBadgeContainer.innerHTML.trim()) {
+      window.paperThemes = window.paperThemes || {};
+      const currentTheme = window.paperThemes[paperId] || '';
+      const safeTheme = (currentTheme || '未编辑').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      themeBadgeContainer.innerHTML = `<button onclick="event.stopPropagation(); editTheme('${paperId}', '${conf}')"
+                class="theme-badge px-2 py-1 ${currentTheme ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-gray-600 hover:bg-gray-500'} text-white text-xs rounded-full">
+          🏷️ ${safeTheme}
+        </button>`;
+    }
+  } else {
+    badgeContainer.innerHTML = '';
+    // 移除主题标签
+    const themeBadgeContainer = card.querySelector('.theme-badge-container');
+    if (themeBadgeContainer) themeBadgeContainer.innerHTML = '';
+  }
+}
+
+// 更新卡片上的失败状态（同时保存到数据库）
+async function updateCardFailedStatus(paperId, errorMsg, paperConf) {
+  // 将错误信息当作 summary 内容存储，方便用户编辑
+  // 添加 [SUMMARY_FAILED] 标记，确保检测可靠
+  const errorSummary = `[SUMMARY_FAILED]\n❌ **总结失败**\n\n${errorMsg}\n\n---\n*您可以编辑此内容或点击"重新总结"按钮重试*`;
+  window.paperSummaries = window.paperSummaries || {};
+  window.paperSummaries[paperId] = errorSummary;
+  
+  // 标记为失败状态
+  window.paperFailed = window.paperFailed || {};
+  window.paperFailed[paperId] = true;
+  
+  // 确定会议名称（优先使用传入的参数）
+  const conf = paperConf || activeConf;
+  
+  // 保存到数据库，这样刷新后仍能看到失败状态（无论卡片是否在当前页面）
+  try {
+    const base = 'http://localhost:5000';
+    await fetch(`${base}/api/update_summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: paperId,
+        conf: conf,
+        summary: errorSummary
+      })
+    });
+  } catch (e) {
+    console.error('保存失败状态到数据库失败:', e);
+  }
+  
+  // 如果卡片在当前页面，更新 UI
+  const card = document.querySelector(`[data-paper-id="${paperId}"]`);
+  if (!card) return;  // 卡片不在当前页面，但已保存到数据库
+  
+  const badgeContainer = card.querySelector('.summary-badge-container');
+  if (!badgeContainer) return;
+  
+  // 显示失败标签，点击后打开普通的总结弹窗
+  badgeContainer.innerHTML = `<button onclick="event.stopPropagation(); showSummaryById('${paperId}', '${conf}')" 
+            class="px-2 py-1 bg-red-600 text-white text-xs rounded-full hover:bg-red-500">❌ 总结失败</button>`;
+  
+  // 同时显示主题标签（未编辑状态）
+  const themeBadgeContainer = card.querySelector('.theme-badge-container');
+  if (themeBadgeContainer) {
+    window.paperThemes = window.paperThemes || {};
+    window.paperThemes[paperId] = '';
+    themeBadgeContainer.innerHTML = `<button onclick="event.stopPropagation(); editTheme('${paperId}', '${conf}')" 
+              class="theme-badge px-2 py-1 bg-gray-600 hover:bg-gray-500 text-white text-xs rounded-full">
+        🏷️ 未编辑
+      </button>`;
+  }
+}
+
+/********************************************************************
+ *  主题标签编辑功能
+ *******************************************************************/
+let currentThemePaper = null;
+let allThemes = []; // 缓存所有主题列表
+
+// 获取所有主题列表
+async function fetchAllThemes() {
+  try {
+    const response = await fetch('http://localhost:5000/api/themes');
+    const data = await response.json();
+    if (data.success) {
+      allThemes = data.themes.map(t => t.name);
+    }
+  } catch (e) {
+    console.log('获取主题列表失败:', e);
+  }
+}
+
+// 初始化时获取主题列表
+fetchAllThemes();
+
+function editTheme(paperId, conf) {
+  currentThemePaper = { id: paperId, conf: conf };
+  window.paperThemes = window.paperThemes || {};
+  const currentTheme = window.paperThemes[paperId] || '';
+  
+  // 填充下拉选择框
+  const select = document.getElementById('theme-select');
+  select.innerHTML = '<option value="">-- 请选择或自定义 --</option>';
+  for (const theme of allThemes) {
+    const selected = theme === currentTheme ? 'selected' : '';
+    select.innerHTML += `<option value="${theme}" ${selected}>${theme}</option>`;
+  }
+  
+  // 如果当前主题不在列表中但有值，填入自定义输入框
+  if (currentTheme && !allThemes.includes(currentTheme)) {
+    document.getElementById('theme-input').value = currentTheme;
+    select.value = '';
+  } else {
+    document.getElementById('theme-input').value = '';
+    select.value = currentTheme;
+  }
+  
+  document.getElementById('theme-modal').style.display = 'flex';
+}
+
+// 下拉选择变化时清空自定义输入
+function onThemeSelectChange() {
+  const select = document.getElementById('theme-select');
+  if (select.value) {
+    document.getElementById('theme-input').value = '';
+  }
+}
+
+// 自定义输入时监听
+document.addEventListener('DOMContentLoaded', function() {
+  const themeInput = document.getElementById('theme-input');
+  if (themeInput) {
+    themeInput.addEventListener('input', function() {
+      if (this.value.trim()) {
+        document.getElementById('theme-select').value = '';
+      }
+    });
+  }
+});
+
+// 清空主题
+function clearThemeInput() {
+  document.getElementById('theme-select').value = '';
+  document.getElementById('theme-input').value = '';
+}
+
+function closeThemeModal() {
+  document.getElementById('theme-modal').style.display = 'none';
+  currentThemePaper = null;
+}
+
+async function saveTheme() {
+  if (!currentThemePaper) return;
+  
+  // 优先使用自定义输入，其次使用下拉选择
+  const customInput = document.getElementById('theme-input').value.trim();
+  const selectValue = document.getElementById('theme-select').value;
+  const newTheme = customInput || selectValue;
+  
+  const base = 'http://localhost:5000';
+  
+  try {
+    const response = await fetch(`${base}/api/update_theme`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentThemePaper.id,
+        conf: currentThemePaper.conf,
+        theme: newTheme
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      // 更新全局存储
+      window.paperThemes = window.paperThemes || {};
+      window.paperThemes[currentThemePaper.id] = newTheme;
+      
+      // 如果是新主题，添加到 allThemes 缓存中
+      if (newTheme && !allThemes.includes(newTheme)) {
+        allThemes.push(newTheme);
+        allThemes.sort();
+      }
+      
+      // 更新卡片上的主题标签
+      updateCardThemeStatus(currentThemePaper.id, newTheme);
+      
+      closeThemeModal();
+      
+      // 检查是否是新主题，弹出确认框
+      if (result.is_new_theme && newTheme) {
+        showNewThemeCrawlConfirm(newTheme);
+      }
+    } else {
+      alert('保存失败：' + result.message);
+    }
+  } catch (e) {
+    alert('保存失败：' + e.message);
+  }
+}
+
+// 显示新主题爬取确认弹窗
+function showNewThemeCrawlConfirm(theme) {
+  // 创建确认弹窗
+  const modal = document.createElement('div');
+  modal.id = 'crawl-confirm-modal';
+  modal.className = 'fixed inset-0 z-[60] flex items-center justify-center';
+  modal.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-60" onclick="closeNewThemeModal()"></div>
+    <div class="relative bg-gray-800 rounded-xl p-6 max-w-md mx-4 border border-gray-600 shadow-xl">
+      <div class="text-center">
+        <div class="text-5xl mb-4">🆕</div>
+        <h3 class="text-xl font-bold text-white mb-2">检测到新主题</h3>
+        <p class="text-gray-300 mb-4">
+          主题 "<span class="text-cyan-400 font-semibold">${theme}</span>" 是新添加的主题。
+        </p>
+        <p class="text-gray-400 text-sm mb-6">
+          是否立即从 arXiv 爬取 2020-${new Date().getFullYear()} 年的相关论文？<br>
+          <span class="text-yellow-400">（这可能需要几分钟时间）</span>
+        </p>
+        <div class="flex justify-center space-x-4">
+          <button onclick="closeNewThemeModal()" 
+                  class="px-6 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg transition-colors">
+            稍后再说
+          </button>
+          <button onclick="triggerThemeCrawl('${theme.replace(/'/g, "\\'")}')" 
+                  class="px-6 py-2 bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white rounded-lg transition-colors">
+            🚀 立即爬取
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+
+function closeNewThemeModal() {
+  const modal = document.getElementById('crawl-confirm-modal');
+  if (modal) modal.remove();
+}
+
+async function triggerThemeCrawl(theme) {
+  const base = 'http://localhost:5000';
+  closeNewThemeModal();
+  
+  try {
+    const response = await fetch(`${base}/api/crawler/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'history',
+        theme: theme
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      // 显示成功提示
+      showCrawlStartedNotification(theme);
+    } else {
+      alert('触发爬取失败：' + result.message);
+    }
+  } catch (e) {
+    alert('触发爬取失败：' + e.message);
+  }
+}
+
+function showCrawlStartedNotification(theme) {
+  const notification = document.createElement('div');
+  notification.className = 'fixed bottom-6 right-6 z-50 bg-gradient-to-r from-green-600 to-cyan-600 text-white px-6 py-4 rounded-xl shadow-lg';
+  notification.innerHTML = `
+    <div class="flex items-center space-x-3">
+      <div class="animate-spin text-2xl">🔄</div>
+      <div>
+        <p class="font-semibold">已开始爬取</p>
+        <p class="text-sm text-green-100">主题 "${theme}" 的历史论文正在后台爬取中</p>
+        <p class="text-xs text-green-200 mt-1">可在仪表盘页面查看进度</p>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(notification);
+  
+  // 5秒后自动消失
+  setTimeout(() => notification.remove(), 5000);
+}
+
+function updateCardThemeStatus(paperId, theme) {
+  const card = document.querySelector(`[data-paper-id="${paperId}"]`);
+  if (!card) return;
+  
+  const themeBadgeContainer = card.querySelector('.theme-badge-container');
+  if (!themeBadgeContainer) return;
+  
+  const conf = card.dataset.conf || activeConf;
+  const safeTheme = (theme || '未编辑').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  themeBadgeContainer.innerHTML = `<button onclick="event.stopPropagation(); editTheme('${paperId}', '${conf}')" 
+            class="theme-badge px-2 py-1 ${theme ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-gray-600 hover:bg-gray-500'} text-white text-xs rounded-full">
+      🏷️ ${safeTheme}
+    </button>`;
+}
+
+function renderPapers(list) {
+  const box = document.getElementById('papers-container');
+  // 显示一键总结按钮
+  const btn = document.getElementById('batch-summarize-btn');
+  if (list.length > 0) {
+    btn.classList.remove('hidden');
+  } else {
+    btn.classList.add('hidden');
+  }
+  
+  // 初始化总结存储
+  window.paperSummaries = {};
+  // 存储论文数据用于点击显示详情
+  window.papersData = {};
+  // 初始化主题存储
+  window.paperThemes = {};
+  // 初始化失败标记
+  window.paperFailed = {};
+
+  if (!list.length) {
+    box.innerHTML = '<div class="text-center py-12 text-gray-400">暂无数据</div>';
+    return;
+  }
+
+  box.innerHTML = list.map((p, idx) => {
+    // 使用 !! 强制转换为布尔值，避免将整个 summary 内容放入 HTML 属性
+    const hasSummary = !!(p.summary && p.summary.trim());
+    const paperConf = p.conf || activeConf;
+    
+    // 检测是否是失败状态（检查多种可能的格式）
+    const isFailed = hasSummary && (
+      p.summary.includes('**总结失败**') || 
+      p.summary.trim().startsWith('❌') ||
+      p.summary.includes('[SUMMARY_FAILED]')
+    );
+    if (isFailed) {
+      window.paperFailed[p.id] = true;
+    }
+    
+    // 完整转义标题，避免破坏 HTML 和 JS
+    const escapedTitle = (p.title || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/\n/g, ' ')
+      .replace(/\r/g, '');
+    
+    // 存储论文数据到全局对象
+    window.papersData[p.id] = p;
+    
+    // 存储总结内容到全局对象
+    if (hasSummary) {
+      window.paperSummaries[p.id] = p.summary;
+    }
+    
+    // 总结标签 - 根据是否失败显示不同样式
+    let summaryBadge = '';
+    if (hasSummary) {
+      if (isFailed) {
+        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperConf}')" 
+                class="px-2 py-1 bg-red-600 text-white text-xs rounded-full hover:bg-red-500">❌ 总结失败</button>`;
+      } else {
+        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperConf}')" 
+                class="px-2 py-1 bg-green-600 text-white text-xs rounded-full hover:bg-green-500">✅ 已总结</button>`;
+      }
+    }
+    
+    // 主题标签（仅在已总结时显示）
+    const currentTheme = p.theme || '';
+    const safeTheme = (currentTheme || '未编辑').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const themeBadge = hasSummary
+      ? `<button onclick="event.stopPropagation(); editTheme('${p.id}', '${paperConf}')"
+                class="theme-badge px-2 py-1 ${currentTheme ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-gray-600 hover:bg-gray-500'} text-white text-xs rounded-full">
+          🏷️ ${safeTheme}
+        </button>`
+      : '';
+    
+    // 存储主题到全局对象
+    if (hasSummary) {
+      window.paperThemes = window.paperThemes || {};
+      window.paperThemes[p.id] = currentTheme;
+    }
+    
+    // 安全转义摘要和作者
+    const safeAbstract = (p.abstract || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const safeAuthors = (p.authors || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    
+    return `
+    <div class="search-result-item glass-card rounded-xl p-5 hover-card cursor-pointer" 
+         id="paper-card-${idx}"
+         data-paper-id="${p.id}"
+         data-pdf-url="${p.pdf_url || ''}"
+         data-conf="${paperConf}"
+         data-title="${escapedTitle}"
+         data-has-summary="${hasSummary}"
+         onclick="showDetailById('${p.id}')">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-1 bg-blue-600 text-white text-xs rounded-full">${p.year}</span>
+          <span class="summary-badge-container">${summaryBadge}</span>
+          <span class="theme-badge-container">${themeBadge}</span>
+        </div>
+        <span class="text-gray-400 text-xs">引用: ${p.citations || 0}</span>
+      </div>
+      <h3 class="text-white font-semibold mb-2 line-clamp-2">${escapedTitle}</h3>
+      <p class="text-gray-300 text-sm mb-3 line-clamp-3">${safeAbstract}</p>
+      <div class="flex items-center justify-between text-sm">
+        <span class="text-gray-400 truncate">${safeAuthors}</span>
+        <a href="${p.pdf_url}" target="_blank" class="text-green-400 hover:text-green-300" onclick="event.stopPropagation()">📄 PDF</a>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderPagination(total) {
+  const pages = Math.ceil(total / PAGE_SIZE);
+  const MAX_BTN = 7;               // 最多同时出现 7 个数字按钮
+  let html = '';
+
+  if (pages <= 1) return;          // 只有 1 页就不显示
+
+  // 上一页
+  if (page > 1) {
+    html += `<button onclick="changePage(page-1)" class="px-3 py-1 rounded bg-gray-700 hover:bg-blue-600">上一页</button>`;
+  }
+
+  // 计算起始 / 结束页码
+  let start = Math.max(1, page - Math.floor(MAX_BTN / 2));
+  let end   = Math.min(pages, start + MAX_BTN - 1);
+  if (end - start < MAX_BTN) start = Math.max(1, end - MAX_BTN + 1);
+
+  // 首页 + 省略号
+  if (start > 1) {
+    html += `<button onclick="changePage(1)" class="px-3 py-1 rounded ${1===page?'bg-blue-600':'bg-gray-700 hover:bg-blue-600'}">1</button>`;
+    if (start > 2) html += `<span class="px-2">…</span>`;
+  }
+
+  // 中间页码
+  for (let i = start; i <= end; i++) {
+    html += `<button onclick="changePage(${i})" class="px-3 py-1 rounded ${i===page?'bg-blue-600':'bg-gray-700 hover:bg-blue-600'}">${i}</button>`;
+  }
+
+  // 省略号 + 末页
+  if (end < pages) {
+    if (end < pages - 1) html += `<span class="px-2">…</span>`;
+    html += `<button onclick="changePage(${pages})" class="px-3 py-1 rounded ${pages===page?'bg-blue-600':'bg-gray-700 hover:bg-blue-600'}">${pages}</button>`;
+  }
+
+  // 下一页
+  if (page < pages) {
+    html += `<button onclick="changePage(page+1)" class="px-3 py-1 rounded bg-gray-700 hover:bg-blue-600">下一页</button>`;
+  }
+
+  document.getElementById('pagination').innerHTML = html;
+}
+
+function changePage(p) { page = p; loadPapers(); }
+function clearPapers() {
+  document.getElementById('papers-container').innerHTML = '';
+  document.getElementById('section-title').textContent = '请先选择会议与年份';
+  document.getElementById('pagination').innerHTML = '';
+}
+
+/********************************************************************
+ *  批量总结功能
+ *******************************************************************/
+let isSummarizing = false;
+let isCancelled = false;
+
+function cancelBatchSummarize() {
+  if (isSummarizing) {
+    isCancelled = true;
+    document.getElementById('cancel-summarize-btn').disabled = true;
+    document.getElementById('cancel-summarize-btn').textContent = '取消中...';
+    updateProgress(0, 0, '⏳ 正在取消，请稍候...');
+  }
+}
+
+async function startBatchSummarize() {
+  const totalPapers = window.currentTotalPapers || 0;
+  if (!totalPapers) {
+    alert('当前没有可总结的论文');
+    return;
+  }
+  
+  if (totalPapers > 100) {
+    // 显示确认弹窗
+    document.getElementById('confirm-message').textContent = 
+      `当前共有 ${totalPapers} 篇论文，超过100篇可能导致处理较慢，是否继续？`;
+    document.getElementById('confirm-modal').style.display = 'flex';
+  } else {
+    // 直接开始总结
+    await doBatchSummarize();
+  }
+}
+
+function closeConfirmModal() {
+  document.getElementById('confirm-modal').style.display = 'none';
+}
+
+async function confirmBatchSummarize() {
+  closeConfirmModal();
+  await doBatchSummarize();
+}
+
+async function fetchAllPapers() {
+  // 获取所有论文（使用一个足够大的 size）
+  const base = 'http://localhost:5000';
+  const totalPapers = window.currentTotalPapers || 0;
+  
+  let url = `${base}/api/papers?conf=${activeConf}&page=1&size=${totalPapers}`;
+  if (activeYear) url += `&year=${activeYear}`;
+  if (searchKeywords) url += `&keywords=${encodeURIComponent(searchKeywords)}`;
+  
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return data.papers;
+  } catch (e) {
+    console.error('获取所有论文失败:', e);
+    return [];
+  }
+}
+
+async function doBatchSummarize() {
+  if (isSummarizing) return;
+  
+  isSummarizing = true;
+  isCancelled = false;  // 重置取消状态
+  
+  const btn = document.getElementById('batch-summarize-btn');
+  const cancelBtn = document.getElementById('cancel-summarize-btn');
+  btn.disabled = true;
+  btn.classList.add('opacity-50', 'cursor-not-allowed');
+  btn.textContent = '⏳ 获取论文列表...';
+  
+  // 重置取消按钮状态
+  cancelBtn.disabled = false;
+  cancelBtn.textContent = '⏹ 取消';
+  
+  // 显示进度条
+  const progressDiv = document.getElementById('summarize-progress');
+  progressDiv.classList.remove('hidden');
+  updateProgress(0, 1, '正在获取所有论文列表...');
+  
+  // 先获取所有论文
+  const allPapers = await fetchAllPapers();
+  if (!allPapers.length) {
+    alert('获取论文列表失败');
+    resetSummarizeState();
+    return;
+  }
+  
+  // 过滤掉已总结的论文（但保留"总结失败"的论文，需要重新总结）
+  const papers = allPapers.filter(p => {
+    if (!p.summary || !p.summary.trim()) return true;  // 无总结，需要处理
+    // 检查是否是失败状态（需要重新总结）
+    const summary = p.summary.trim();
+    if (summary.includes('**总结失败**') || summary.startsWith('❌')) return true;
+    return false;  // 已成功总结，跳过
+  });
+  const skippedCount = allPapers.length - papers.length;
+  
+  if (!papers.length) {
+    updateProgress(allPapers.length, allPapers.length, `✅ 所有 ${allPapers.length} 篇论文均已总结，无需处理`);
+    resetSummarizeState();
+    setTimeout(() => progressDiv.classList.add('hidden'), 3000);
+    return;
+  }
+  
+  // 检查是否在获取列表时被取消
+  if (isCancelled) {
+    updateProgress(0, papers.length, '⚠️ 已取消');
+    resetSummarizeState();
+    return;
+  }
+  
+  btn.textContent = '⏳ 总结中...';
+  
+  const total = papers.length;
+  let completed = 0;
+  let successCount = 0;
+  let failCount = 0;
+  
+  if (skippedCount > 0) {
+    updateProgress(0, total, `跳过 ${skippedCount} 篇已总结论文，开始处理剩余 ${total} 篇...`);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  
+  const base = 'http://localhost:5000';
+  
+  // 获取当前会议（用于写入数据库）
+  const currentConf = activeConf === 'all' ? null : activeConf;
+  
+  for (let i = 0; i < papers.length; i++) {
+    // 检查是否被取消
+    if (isCancelled) {
+      updateProgress(completed, total, `⚠️ 已取消，完成 ${completed}/${total}，成功 ${successCount}，失败 ${failCount}`);
+      break;
+    }
+    
+    const paper = papers[i];
+    // 获取论文所属会议（优先使用paper.conf，适用于"全部"模式）
+    const paperConf = paper.conf ? paper.conf.toLowerCase() : currentConf;
+    
+    // 更新进度
+    updateProgress(completed, total, `正在处理论文 ${i + 1}/${total}: ${paper.title.substring(0, 40)}...`);
+    
+    try {
+      // 调用后端API进行总结
+      const response = await fetch(`${base}/api/summarize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pdf_url: paper.pdf_url,
+          title: paper.title,
+          paper_id: paper.id,
+          conf: paperConf
+        })
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        // 总结成功
+        successCount++;
+        updateProgress(completed, total, `✅ 论文 ${i + 1} 总结成功`);
+        
+        // 存储总结结果
+        paper.summary = result.summary;
+        
+        // 实时更新卡片上的总结状态
+        updateCardSummaryStatus(paper.id, result.summary);
+      } else {
+        // 总结失败
+        failCount++;
+        let failMsg = result.message || '未知错误';
+        let displayMsg = '';
+        if (result.step === 'download') {
+          displayMsg = `下载失败: ${failMsg}`;
+          updateProgress(completed, total, `❌ 论文 ${i + 1} 下载失败: ${failMsg}`);
+        } else if (result.step === 'upload') {
+          displayMsg = `上传失败: ${failMsg}`;
+          updateProgress(completed, total, `❌ 论文 ${i + 1} 上传失败: ${failMsg}`);
+        } else {
+          displayMsg = `总结失败: ${failMsg}`;
+          updateProgress(completed, total, `❌ 论文 ${i + 1} 总结失败: ${failMsg}`);
+        }
+        // 更新卡片显示失败状态
+        updateCardFailedStatus(paper.id, displayMsg, paperConf);
+      }
+    } catch (error) {
+      failCount++;
+      const errorMsg = `请求异常: ${error.message}`;
+      updateProgress(completed, total, `❌ 论文 ${i + 1} ${errorMsg}`);
+      // 更新卡片显示失败状态
+      updateCardFailedStatus(paper.id, errorMsg, paperConf);
+    }
+    
+    completed++;
+    
+    // 小延迟避免请求过快
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  
+  // 完成
+  if (!isCancelled) {
+    let msg = `🎉 全部完成！成功 ${successCount} 篇，失败 ${failCount} 篇`;
+    if (skippedCount > 0) msg += `，跳过 ${skippedCount} 篇`;
+    updateProgress(total, total, msg);
+    
+    // 不再需要刷新页面，因为卡片已实时更新
+    // 如果需要刷新（比如处理了非当前页的论文），可以取消注释下面这行
+    // loadPapers();
+  }
+  
+  resetSummarizeState();
+  
+  // 5秒后隐藏进度条
+  setTimeout(() => {
+    document.getElementById('summarize-progress').classList.add('hidden');
+  }, 5000);
+}
+
+function resetSummarizeState() {
+  isSummarizing = false;
+  const btn = document.getElementById('batch-summarize-btn');
+  btn.disabled = false;
+  btn.classList.remove('opacity-50', 'cursor-not-allowed');
+  btn.textContent = '🤖 一键总结';
+}
+
+function updateProgress(current, total, status) {
+  const percent = total > 0 ? Math.round((current / total) * 100) : 0;
+  document.getElementById('progress-bar').style.width = `${percent}%`;
+  document.getElementById('progress-count').textContent = `${current}/${total}`;
+  document.getElementById('progress-status').textContent = status;
+}
+
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+{
+  "date": "2025-12-20",
+  "tasks": [
+    {
+      "theme": "VLM Adversarial",
+      "keywords": "VLM;Adversarial",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:18"
+    },
+    {
+      "theme": "LLM Unlearning",
+      "keywords": "LLM;Unlearning",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:24"
+    },
+    {
+      "theme": "Defense: VLM Jailbreak",
+      "keywords": "Defense;VLM;Jailbreak",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:30"
+    },
+    {
+      "theme": "Defense: VLM Adversarial",
+      "keywords": "Defense;VLM;Adversarial",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:41"
+    },
+    {
+      "theme": "VLM MIAs",
+      "keywords": "VLM;MIAs",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:46"
+    },
+    {
+      "theme": "VLM Agent Jailbreak",
+      "keywords": "VLM;Agent;Jailbreak",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:52"
+    },
+    {
+      "theme": "VLM Jailbreak",
+      "keywords": "VLM;Jailbreak",
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2025-12-20",
+      "time": "02:00:58"
+    }
+  ],
+  "total_added": 0,
+  "last_update": "2025-12-20 02:01:00"
+}

@@ -1,0 +1,47 @@
+{
+  "themes": {
+    "VLM jailbreak": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-19",
+      "keywords": "VLM;jailbreak"
+    },
+    "VLM Agent Jailbreak": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "VLM;Agent;Jailbreak"
+    },
+    "VLM Adversarial": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "VLM;Adversarial"
+    },
+    "VLM Jailbreak": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "VLM;Jailbreak"
+    },
+    "Defense: VLM Adversarial": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "Defense;VLM;Adversarial"
+    },
+    "Defense: VLM Jailbreak": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "Defense;VLM;Jailbreak"
+    },
+    "VLM MIAs": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "VLM;MIAs"
+    },
+    "LLM Unlearning": {
+      "history_done": true,
+      "last_crawl_date": "2025-12-21",
+      "keywords": "LLM;Unlearning"
+    }
+  },
+  "last_daily_crawl": "2025-12-20",
+  "total_crawled": 247,
+  "last_daily_crawl_time": "2025-12-20 02:01:03"
+}
