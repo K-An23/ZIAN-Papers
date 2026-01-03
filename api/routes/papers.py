@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 import os
 from services.papers_service import query_papers, update_paper_summary, update_paper_theme, get_all_themes_with_count, get_papers_by_theme
+from services.theme_keywords_service import get_keywords_for_theme, set_keywords_for_theme
 from services.arxiv_service import search_arxiv, save_papers_to_db, init_arxiv_db, start_crawl_task, get_task_status, get_all_tasks
 from utils.download_pdf import download_pdf
 from utils.papers_conclusion import upload_file, run_workflow
@@ -169,12 +170,21 @@ def update_theme():
     # 再保存到数据库
     success = update_paper_theme(conf, paper_id, theme)
     if success:
-        return jsonify({
-            "success": True, 
+        resp = {
+            "success": True,
             "message": "更新成功",
             "is_new_theme": is_new_theme,
             "theme": theme
-        })
+        }
+        # 如果是新主题，返回一个默认的关键词建议数组，前端可在弹窗中预填
+        if is_new_theme:
+            try:
+                # 使用主题名作为默认短语预填（前端会让用户编辑/拆分）
+                resp["default_keywords"] = [theme]
+            except Exception:
+                resp["default_keywords"] = [theme]
+
+        return jsonify(resp)
     else:
         return jsonify({"success": False, "message": "更新失败"})
 
@@ -187,6 +197,13 @@ def get_themes():
     """
     try:
         themes_with_count = get_all_themes_with_count()
+        # 为每个主题附加持久化的关键词列表（如果有）
+        for t in themes_with_count:
+            try:
+                kw = get_keywords_for_theme(t.get("name"))
+                t["keywords"] = kw or []
+            except:
+                t["keywords"] = []
         total_papers = sum(t["count"] for t in themes_with_count)
         return jsonify({
             "success": True, 
@@ -195,6 +212,70 @@ def get_themes():
         })
     except Exception as e:
         return jsonify({"success": False, "message": f"获取主题失败: {str(e)}"})
+
+
+@bp.post("/theme/keywords")
+def update_theme_keywords():
+    """设置或清除某个主题的持久化关键词
+    请求体: {"theme": "主题名称", "keywords": "关键词字符串（遵循 ; AND , OR 规则）"}
+    """
+    data = request.get_json() or {}
+    theme = data.get("theme")
+    keywords = data.get("keywords")
+
+    if not theme:
+        return jsonify({"success": False, "message": "缺少 theme 参数"})
+
+    # keywords 可为字符串（单短语），数组（短语列表），或已格式化的组列表
+    try:
+        if isinstance(keywords, str):
+            # 单短语，转为单元素列表
+            kws = [keywords]
+        elif isinstance(keywords, list):
+            kws = keywords
+        else:
+            kws = None
+
+        set_keywords_for_theme(theme, kws)
+        stored = get_keywords_for_theme(theme) or []
+        return jsonify({"success": True, "message": "保存成功", "theme": theme, "keywords": stored})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"保存失败: {str(e)}"})
+
+
+@bp.post("/theme/keywords_and_trigger")
+def update_theme_keywords_and_trigger():
+    """保存某主题的持久化关键词并立即触发该主题的历史爬取（异步）。
+    请求体: {"theme": "主题名称", "keywords": [...]}"""
+    data = request.get_json() or {}
+    theme = data.get("theme")
+    keywords = data.get("keywords")
+
+    if not theme:
+        return jsonify({"success": False, "message": "缺少 theme 参数"})
+
+    try:
+        if isinstance(keywords, str):
+            kws = [keywords]
+        elif isinstance(keywords, list):
+            kws = keywords
+        else:
+            kws = None
+
+        # 保存到持久化文件
+        set_keywords_for_theme(theme, kws)
+        stored = get_keywords_for_theme(theme) or []
+
+        # 尝试触发调度器的历史爬取
+        from services.crawl_scheduler import get_scheduler
+        scheduler = get_scheduler()
+        if scheduler:
+            scheduler.trigger_history_crawl(theme)
+            return jsonify({"success": True, "message": "已保存关键词并触发历史爬取", "theme": theme, "keywords": stored})
+        else:
+            return jsonify({"success": True, "message": "已保存关键词，但调度器未初始化，未触发爬取", "theme": theme, "keywords": stored})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"保存或触发失败: {str(e)}"})
 
 @bp.get("/theme_papers")
 def get_theme_papers():
@@ -558,3 +639,50 @@ def crawler_themes_status():
             "last_daily_crawl": scheduler.status.get("last_daily_crawl")
         })
     return jsonify({"success": False, "message": "调度器未初始化"})
+
+
+@bp.get('/crawler/schedule')
+def crawler_get_schedule():
+    """获取当前每日抓取时间配置（格式 HH:MM）"""
+    from services.crawl_scheduler import get_scheduler
+    scheduler = get_scheduler()
+    if not scheduler:
+        return jsonify({"success": False, "message": "调度器未初始化"})
+    try:
+        t = scheduler.get_schedule()
+        parts = t.split(":") if t and isinstance(t, str) and ":" in t else [None, None]
+        return jsonify({"success": True, "time": t, "hour": int(parts[0]) if parts[0] else None, "minute": int(parts[1]) if parts[1] else None})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"获取失败: {str(e)}"})
+
+
+@bp.post('/crawler/schedule')
+def crawler_set_schedule():
+    """设置每日抓取时间，接受 {"time":"HH:MM"} 或 {"hour":H, "minute":M} """
+    from services.crawl_scheduler import get_scheduler
+    scheduler = get_scheduler()
+    if not scheduler:
+        return jsonify({"success": False, "message": "调度器未初始化"})
+
+    data = request.get_json() or {}
+    time_str = data.get('time')
+    hour = data.get('hour')
+    minute = data.get('minute')
+
+    try:
+        if time_str and isinstance(time_str, str) and ':' in time_str:
+            h_str, m_str = time_str.split(':')[:2]
+            hour = int(h_str)
+            minute = int(m_str)
+        elif hour is None or minute is None:
+            return jsonify({"success": False, "message": "缺少 time 或 hour/minute 参数"})
+
+        print(f"[API] 请求设置爬取时间为: {hour}:{minute}, 调度器存在: {scheduler is not None}")
+        ok = scheduler.set_schedule(int(hour), int(minute))
+        if ok:
+            print(f"[API] 已设置每日爬取时间为: {int(hour):02d}:{int(minute):02d}")
+            return jsonify({"success": True, "time": f"{int(hour):02d}:{int(minute):02d}"})
+        else:
+            return jsonify({"success": False, "message": "无效的时间参数"})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"设置失败: {str(e)}"})

@@ -581,7 +581,22 @@
                 return;
             }
 
-            const jsonData = JSON.stringify(allPapers, null, 2);
+            // 为每个条目增加 published_date 字段：优先使用原始的 published_date（仅当是完整日期 YYYY-MM-DD），否则用 year
+            const exportList = allPapers.map(p => {
+                const item = Object.assign({}, p);
+                const pd = item.published_date;
+                const year = item.year || null;
+                // 如果 published_date 是一个完整日期（形如 2024-01-23），则保留；否则使用 year
+                const isFullDate = typeof pd === 'string' && /^\d{4}-\d{2}-\d{2}/.test(pd.trim());
+                if (isFullDate) {
+                    item.published_date = pd.trim();
+                } else {
+                    item.published_date = year;
+                }
+                return item;
+            });
+
+            const jsonData = JSON.stringify(exportList, null, 2);
             const blob = new Blob([jsonData], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');

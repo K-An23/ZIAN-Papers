@@ -349,7 +349,8 @@
                         icon: '📌',
                         description: `共 ${theme.count} 篇论文`,
                         count: theme.count,
-                        color: `hsl(${idx * 50}, 70%, 50%)`
+                        color: `hsl(${idx * 50}, 70%, 50%)`,
+                        keywords: theme.keywords || []
                     }));
                     this.totalPapers = data.total_papers || 0;
                     console.log('解析后的主题:', this.allThemes);
@@ -396,6 +397,10 @@
                                 <span class="text-xs text-gray-400">点击查看详情</span>
                             </div>
                             <span class="text-xs text-gray-500">→</span>
+                        </div>
+                        <div class="mt-3 flex items-center justify-between">
+                            <div class="text-xs text-gray-400">关键词: <span class="text-sm text-gray-200">${(Array.isArray(theme.keywords)? theme.keywords.join('; ') : (theme.keywords||'')).slice(0,50)}</span></div>
+                            <button onclick="event.stopPropagation(); window.themeUtils.openEditPanel('${theme.name.replace(/'/g, "\\'")}')" class="text-xs text-blue-400 hover:underline">编辑关键词</button>
                         </div>
                     </div>
                 `).join('');
@@ -527,6 +532,111 @@
 
             batchOperations() {
                 alert('批量操作功能开发中...');
+            },
+
+            openEditPanel(themeName) {
+                const panel = document.getElementById('edit-sidebar');
+                const form = document.getElementById('edit-form');
+                if (!panel || !form) return;
+                panel.classList.add('active');
+
+                // 查找现有关键词组
+                const theme = this.allThemes.find(t => t.name === themeName) || { keywords: [] };
+                const groups = Array.isArray(theme.keywords) ? theme.keywords.slice() : [];
+
+                const groupsHtml = groups.map((g, i) => `
+                    <div class="mb-2 flex items-center" data-idx="${i}">
+                        <input type="text" class="group-input flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" value="${(g||'').replace(/"/g,'&quot;')}">
+                        <button class="remove-group bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded">删除</button>
+                    </div>
+                `).join('');
+
+                form.innerHTML = `
+                    <div class="mb-4">
+                        <label class="block text-sm text-gray-300 mb-2">主题名称</label>
+                        <div class="text-white font-semibold">${themeName}</div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="block text-sm text-gray-300 mb-2">搜索词组（输入短语，后端会按空格切分并去标点）</label>
+                        <div id="groups-container">${groupsHtml}</div>
+                        <div class="mt-2 flex items-center">
+                            <input id="new-group-input" type="text" class="flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" placeholder="例如: VLLM Jailbreak">
+                            <button id="add-group-btn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg">＋ 添加</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button id="save-theme-keywords" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">保存</button>
+                        <button onclick="window.themeUtils.closeEditPanel()" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg">取消</button>
+                    </div>
+                `;
+
+                // 绑定添加/删除/保存事件
+                const addBtn = document.getElementById('add-group-btn');
+                const newInput = document.getElementById('new-group-input');
+                const container = document.getElementById('groups-container');
+
+                addBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const val = newInput.value.trim();
+                    if (!val) return;
+                    const idx = container.children.length;
+                    const div = document.createElement('div');
+                    div.className = 'mb-2 flex items-center';
+                    div.innerHTML = `<input type="text" class="group-input flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" value="${val.replace(/"/g,'&quot;')}"><button class="remove-group bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded">删除</button>`;
+                    container.appendChild(div);
+                    newInput.value = '';
+                    div.querySelector('.remove-group').addEventListener('click', () => div.remove());
+                });
+
+                // 删除按钮绑定
+                container.querySelectorAll('.remove-group').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.target.closest('div').remove();
+                    });
+                });
+
+                const saveBtn = document.getElementById('save-theme-keywords');
+                saveBtn.addEventListener('click', async () => {
+                    // 收集所有组
+                    const inputs = Array.from(container.querySelectorAll('.group-input'));
+                    const vals = inputs.map(i => i.value.trim()).filter(v => v);
+                    await window.themeUtils.saveThemeKeywords(themeName, vals);
+                });
+            },
+
+            closeEditPanel() {
+                const panel = document.getElementById('edit-sidebar');
+                if (!panel) return;
+                panel.classList.remove('active');
+                const form = document.getElementById('edit-form');
+                if (form) form.innerHTML = '';
+            },
+
+            async saveThemeKeywords(themeName, keywords) {
+                try {
+                    const base = 'http://localhost:5000';
+                    const resp = await fetch(`${base}/api/theme/keywords`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ theme: themeName, keywords: keywords })
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        // 更新本地缓存并刷新列表
+                        const idx = this.allThemes.findIndex(t => t.name === themeName);
+                        if (idx !== -1) {
+                            this.allThemes[idx].keywords = keywords || '';
+                        }
+                        this.renderThemesGrid();
+                        this.closeEditPanel();
+                        alert('保存成功');
+                    } else {
+                        alert('保存失败: ' + (data.message || '未知错误'));
+                    }
+                } catch (e) {
+                    console.error(e);
+                    alert('保存失败: ' + e.message);
+                }
             }
         };
 
@@ -538,6 +648,29 @@
         } else {
             window.themeUtils.initThemesPage();
         }
+
+        // 当其他页面更新了主题关键词时（通过 localStorage 通知），重新加载主题数据以同步卡片显示
+        window.addEventListener('storage', (e) => {
+            try {
+                if (e.key === 'themes_update_payload' && e.newValue) {
+                    const payload = JSON.parse(e.newValue);
+                    console.log('[themes] 收到 payload，更新本地卡片:', payload);
+                    const idx = window.themeUtils.allThemes.findIndex(t => t.name === payload.theme);
+                    if (idx !== -1) {
+                        window.themeUtils.allThemes[idx].keywords = payload.keywords || [];
+                        window.themeUtils.renderThemesGrid();
+                        return;
+                    }
+                }
+            } catch(err) {
+                console.error('[themes] 处理 payload 失败', err);
+            }
+
+            if (e.key === 'themes_update_ts') {
+                console.log('[themes] 收到 themes_update_ts 通知，重新加载主题数据');
+                window.themeUtils.loadThemesFromServer().then(() => window.themeUtils.renderThemesGrid()).catch(err => console.error(err));
+            }
+        });
     </script>
 </body>
 </html>

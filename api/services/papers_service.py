@@ -16,14 +16,45 @@ def query_papers(conf, year, page, size, keywords):
             where_clause = " AND ".join(where_parts) + kw_sql
             params.update(kw_params)
             with engine.connect() as conn:
-                rows = conn.execute(text(f"""
+                # 检查当前数据库的 papers 表是否包含 published_date 列
+                try:
+                    cols = [row[1] for row in conn.execute(text("PRAGMA table_info(papers)")).fetchall()]
+                except Exception:
+                    cols = []
+
+                if 'published_date' in cols:
+                    sql_text = f"""
+                    SELECT id, title, authors, abstract, pdf_url, year, summary, theme, published_date
+                    FROM papers
+                    WHERE {where_clause}
+                    ORDER BY year DESC, id
+                    """
+                else:
+                    sql_text = f"""
                     SELECT id, title, authors, abstract, pdf_url, year, summary, theme
                     FROM papers
                     WHERE {where_clause}
                     ORDER BY year DESC, id
-                """), params).fetchall()
+                    """
+
+                try:
+                    rows = conn.execute(text(sql_text), params).fetchall()
+                except Exception as e:
+                    # 兼容：如果某些数据库缺少 published_date 列，降级为不包含该列的查询
+                    msg = str(e)
+                    if 'no such column' in msg or 'no such column: published_date' in msg:
+                        fallback_sql = f"""
+                        SELECT id, title, authors, abstract, pdf_url, year, summary, theme
+                        FROM papers
+                        WHERE {where_clause}
+                        ORDER BY year DESC, id
+                        """
+                        rows = conn.execute(text(fallback_sql), params).fetchall()
+                    else:
+                        raise
                 for r in rows:
-                    d = dict(r._mapping); d["conf"] = db_name.upper()
+                    d = dict(r._mapping)
+                    d["conf"] = db_name.upper()
                     all_papers.append(d)
         all_papers.sort(key=lambda x: (-x["year"], x["id"]))
         total = len(all_papers)
@@ -36,7 +67,23 @@ def query_papers(conf, year, page, size, keywords):
     where_clause = " AND ".join(where_parts) + kw_sql
     params.update(kw_params)
 
-    sql = text(f"""
+    # 对单个数据库也先检查表结构，决定是否查询 published_date
+    with engine.connect() as _conn:
+        try:
+            cols = [row[1] for row in _conn.execute(text("PRAGMA table_info(papers)")).fetchall()]
+        except Exception:
+            cols = []
+
+    if 'published_date' in cols:
+        sql = text(f"""
+        SELECT id, title, authors, abstract, pdf_url, year, summary, theme, published_date
+        FROM papers
+        WHERE {where_clause}
+        ORDER BY year DESC, id
+        LIMIT :size OFFSET :offset
+    """)
+    else:
+        sql = text(f"""
         SELECT id, title, authors, abstract, pdf_url, year, summary, theme
         FROM papers
         WHERE {where_clause}
@@ -46,7 +93,32 @@ def query_papers(conf, year, page, size, keywords):
     count_sql = text(f"SELECT COUNT(*) FROM papers WHERE {where_clause}")
     count_params = {k:v for k,v in params.items() if k not in ("size","offset")}
     with engine.connect() as conn:
-        rows = conn.execute(sql, params).fetchall()
+        try:
+            rows = conn.execute(sql, params).fetchall()
+        except Exception as e:
+            msg = str(e)
+            if 'no such column' in msg or 'no such column: published_date' in msg:
+                # 回退到不包含 published_date 的查询
+                if isinstance(sql, text):
+                    # rebuild without published_date
+                    fallback_sql = text(f"""
+                    SELECT id, title, authors, abstract, pdf_url, year, summary, theme
+                    FROM papers
+                    WHERE {where_clause}
+                    ORDER BY year DESC, id
+                    LIMIT :size OFFSET :offset
+                """)
+                else:
+                    fallback_sql = text(f"""
+                    SELECT id, title, authors, abstract, pdf_url, year, summary, theme
+                    FROM papers
+                    WHERE {where_clause}
+                    ORDER BY year DESC, id
+                    LIMIT :size OFFSET :offset
+                """)
+                rows = conn.execute(fallback_sql, params).fetchall()
+            else:
+                raise
         total = conn.execute(count_sql, count_params).scalar()
     return total, [dict(r._mapping) for r in rows]
 
@@ -154,20 +226,46 @@ def get_papers_by_theme(theme: str):
     try:
         for db_name, engine in engines.items():
             with engine.connect() as conn:
-                rows = conn.execute(
-                    text("""
-                        SELECT id, title, authors, abstract, pdf_url, year, summary, theme
-                        FROM papers
-                        WHERE theme = :theme
-                        ORDER BY year DESC, id
-                    """),
-                    {"theme": theme}
-                ).fetchall()
-                
-                for r in rows:
-                    d = dict(r._mapping)
-                    d["conf"] = db_name.upper()
-                    all_papers.append(d)
+                        try:
+                            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(papers)")).fetchall()]
+                        except Exception:
+                            cols = []
+
+                        if 'published_date' in cols:
+                            q = text("""
+                                SELECT id, title, authors, abstract, pdf_url, year, summary, theme, published_date
+                                FROM papers
+                                WHERE theme = :theme
+                                ORDER BY year DESC, id
+                            """)
+                        else:
+                            q = text("""
+                                SELECT id, title, authors, abstract, pdf_url, year, summary, theme
+                                FROM papers
+                                WHERE theme = :theme
+                                ORDER BY year DESC, id
+                            """)
+
+                        try:
+                            rows = conn.execute(q, {"theme": theme}).fetchall()
+                        except Exception as e:
+                            msg = str(e)
+                            if 'no such column' in msg or 'no such column: published_date' in msg:
+                                # 回退到不包含 published_date 的查询
+                                fallback_q = text("""
+                                SELECT id, title, authors, abstract, pdf_url, year, summary, theme
+                                FROM papers
+                                WHERE theme = :theme
+                                ORDER BY year DESC, id
+                                """)
+                                rows = conn.execute(fallback_q, {"theme": theme}).fetchall()
+                            else:
+                                raise
+
+                        for r in rows:
+                            d = dict(r._mapping)
+                            d["conf"] = db_name.upper()
+                            all_papers.append(d)
     except Exception as e:
         print(f"获取主题论文失败: {e}")
     

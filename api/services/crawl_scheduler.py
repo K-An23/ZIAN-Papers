@@ -20,7 +20,7 @@ STATUS_FILE = Path(__file__).parent / "../../db/crawl_status.json"
 TODAY_STATS_FILE = Path(__file__).parent / "../../db/today_stats.json"
 
 # 定时爬取时间（24小时制）
-DAILY_CRAWL_HOUR = 2  # 凌晨2点
+DAILY_CRAWL_HOUR = 2  # 默认 凌晨2点
 DAILY_CRAWL_MINUTE = 0
 
 
@@ -138,6 +138,42 @@ class CrawlScheduler:
         cleaned = re.sub(r'[^\w\s]', '', theme)
         words = cleaned.split()
         return ";".join(words)
+
+    def _get_effective_keywords(self, theme: str):
+        """获取用于爬取/搜索的最终关键词组列表：
+        返回 List[str]，每项为一组（组内使用分号表示 AND），组与组之间为 OR
+        优先级：持久化的主题关键词 -> status 中保存的 keywords -> 由主题生成的关键词
+        """
+        try:
+            from services.theme_keywords_service import get_keywords_for_theme
+        except Exception:
+            get_keywords_for_theme = None
+
+        # 1. 持久化存储中的关键词
+        if get_keywords_for_theme:
+            try:
+                stored = get_keywords_for_theme(theme)
+                if stored:
+                    # stored 应为 List[str]
+                    return [str(x) for x in stored]
+            except Exception:
+                pass
+
+        # 2. status 文件中已有的 keywords
+        try:
+            s = self.status.get("themes", {}).get(theme, {})
+            if s and s.get("keywords"):
+                v = s.get("keywords")
+                # 如果是字符串，转为单元素列表；如果是列表，确保字符串化
+                if isinstance(v, list):
+                    return [str(x) for x in v]
+                else:
+                    return [str(v)]
+        except Exception:
+            pass
+
+        # 3. 回退到根据主题生成的关键词
+        return [self._theme_to_keywords(theme)]
     
     def _get_db_themes(self) -> Set[str]:
         """从所有数据库获取所有主题"""
@@ -324,19 +360,22 @@ class CrawlScheduler:
             # 只有数据库中实际存在该主题时，才会被添加到 known_themes
             self._sync_known_themes_from_db()
             
-            # 只有当有论文被添加时，才在 status 中标记为完成
+            # 无论是否有新增论文，都在 status 中记录该主题的关键词与最后爬取日期，
+            # 因为用户可能明确建立了该主题并提供了关键词，不应被历史爬取结果所覆盖。
+            with self.lock:
+                self.status["themes"][theme] = {
+                    "history_done": True,
+                    "last_crawl_date": datetime.now().strftime("%Y-%m-%d"),
+                    "keywords": keywords,
+                    "added": total_added
+                }
+                self.status["total_crawled"] = self.status.get("total_crawled", 0) + total_added
+                self._save_status()
+
             if total_added > 0:
-                with self.lock:
-                    self.status["themes"][theme] = {
-                        "history_done": True,
-                        "last_crawl_date": datetime.now().strftime("%Y-%m-%d"),
-                        "keywords": keywords
-                    }
-                    self.status["total_crawled"] = self.status.get("total_crawled", 0) + total_added
-                    self._save_status()
                 print(f"[Scheduler] 主题 '{theme}' 历史爬取完成，共新增 {total_added} 篇")
             else:
-                print(f"[Scheduler] 主题 '{theme}' 历史爬取完成，但没有找到任何论文（可能是输入错误）")
+                print(f"[Scheduler] 主题 '{theme}' 历史爬取完成，但没有找到任何论文（可能是输入错误），已保存主题与关键词")
             
             # 更新今日统计 - 完成时设置最终数据并清除 current_task（原子操作）
             self._update_task_stat_completed(theme, total_added, clear_current_task=True)
@@ -410,7 +449,7 @@ class CrawlScheduler:
             if not self.running:
                 break
             
-            keywords = self._theme_to_keywords(theme)
+            keywords = self._get_effective_keywords(theme)
             print(f"[Scheduler] 发现新主题: {theme} (关键词: {keywords})")
             
             # 异步触发历史爬取，不阻塞调度器
@@ -428,9 +467,31 @@ class CrawlScheduler:
         """执行每日定时爬取"""
         today = datetime.now().strftime("%Y-%m-%d")
         
-        # 检查今天是否已经爬取过
-        if self.status.get("last_daily_crawl") == today:
-            return
+        # 检查今天是否已经按照当前调度时间爬取过
+        scheduled = None
+        try:
+            scheduled = self.status.get("daily_crawl_time")
+        except Exception:
+            scheduled = None
+
+        last_run_ts = self.status.get("last_daily_crawl_time")
+        if last_run_ts and scheduled:
+            try:
+                # last_run_ts 格式: "YYYY-MM-DD HH:MM:SS"，比较日期和时:分
+                parts = last_run_ts.split()
+                if len(parts) >= 2:
+                    last_date = parts[0]
+                    last_time = parts[1]
+                    last_hm = ":".join(last_time.split(":")[:2])
+                    if last_date == today and last_hm == str(scheduled):
+                        # 已在今天按该调度时间执行过，跳过
+                        return
+            except Exception:
+                pass
+        else:
+            # 如果没有 last_run 或没有 scheduled 字段，保留原有基于 last_daily_crawl 的逻辑
+            if self.status.get("last_daily_crawl") == today:
+                return
         
         print(f"[Scheduler] 开始每日定时爬取 ({today})")
         
@@ -443,7 +504,7 @@ class CrawlScheduler:
             if not theme_status.get("history_done"):
                 continue
             
-            keywords = theme_status.get("keywords") or self._theme_to_keywords(theme)
+            keywords = self._get_effective_keywords(theme)
             
             # 补漏：检查缺失日期
             last_crawl = theme_status.get("last_crawl_date")
@@ -477,7 +538,44 @@ class CrawlScheduler:
     def _is_crawl_time(self) -> bool:
         """检查是否到达定时爬取时间"""
         now = datetime.now()
+        # 优先使用 status 中配置的 daily_crawl_time（格式 "HH:MM"）
+        try:
+            configured = self.status.get("daily_crawl_time")
+            if configured:
+                parts = str(configured).split(":")
+                if len(parts) == 2:
+                    h = int(parts[0])
+                    m = int(parts[1])
+                    return now.hour == h and now.minute == m
+        except Exception:
+            pass
+
         return now.hour == DAILY_CRAWL_HOUR and now.minute == DAILY_CRAWL_MINUTE
+
+    def get_schedule(self):
+        """返回当前的每日抓取时间字符串 'HH:MM'，优先返回 status 配置"""
+        try:
+            configured = self.status.get("daily_crawl_time")
+            if configured:
+                return str(configured)
+        except Exception:
+            pass
+        return f"{DAILY_CRAWL_HOUR:02d}:{DAILY_CRAWL_MINUTE:02d}"
+
+    def set_schedule(self, hour: int, minute: int):
+        """设置每日抓取时间并持久化到 status"""
+        try:
+            hh = int(hour)
+            mm = int(minute)
+            if hh < 0 or hh > 23 or mm < 0 or mm > 59:
+                return False
+            with self.lock:
+                self.status["daily_crawl_time"] = f"{hh:02d}:{mm:02d}"
+                self._save_status()
+            print(f"[Scheduler] 设置每日抓取时间为: {hh:02d}:{mm:02d}")
+            return True
+        except Exception:
+            return False
     
     def _scheduler_loop(self):
         """调度器主循环"""
@@ -547,7 +645,7 @@ class CrawlScheduler:
             for theme in themes:
                 # 只标记数据库中实际存在的主题
                 if theme.lower() in db_themes_lower:
-                    keywords = self._theme_to_keywords(theme)
+                    keywords = self._get_effective_keywords(theme)
                     self.status["themes"][theme] = {
                         "history_done": True,
                         "last_crawl_date": datetime.now().strftime("%Y-%m-%d"),
@@ -565,7 +663,7 @@ class CrawlScheduler:
     
     def trigger_history_crawl(self, theme: str):
         """手动触发某主题的历史爬取"""
-        keywords = self._theme_to_keywords(theme)
+        keywords = self._get_effective_keywords(theme)
         # 注意：不在这里添加到 known_themes
         # 只有当爬取完成且数据库中确实存在该主题时，才会被添加
         threading.Thread(

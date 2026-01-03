@@ -7,41 +7,223 @@
     },
     "VLM Agent Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "VLM;Agent;Jailbreak"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLLM Agent Jailbreak",
+        "MLLM Agent Jailbreak",
+        "LVLM Agent Jailbreak",
+        "GUI Agent Jailbreak"
+      ]
     },
     "VLM Adversarial": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "VLM;Adversarial"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLLMs;Adversarial",
+        "LVLMs;Adversarial",
+        "MLLMs;Adversarial",
+        "VLMs;Adversarial",
+        "Multimodal;Adversarial",
+        "VLLMs",
+        "LVLMs",
+        "MLLMs",
+        "VLLM",
+        "LVLM",
+        "MLLM",
+        "VLM",
+        "VLMs"
+      ]
     },
     "VLM Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "VLM;Jailbreak"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLLM Jailbreak",
+        "LVLM Jailbreak",
+        "MLLM Jailbreak"
+      ]
     },
     "Defense: VLM Adversarial": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "Defense;VLM;Adversarial"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Defense: VLLM Adversarial",
+        "Defense: LVLM Adversarial",
+        "Defense: MLLM Adversarial"
+      ]
     },
     "Defense: VLM Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "Defense;VLM;Jailbreak"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Defense;VLLM;Jailbreak",
+        "Defense;MLLM;Jailbreak",
+        "Defense;LVLM;Jailbreak"
+      ]
     },
     "VLM MIAs": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "VLM;MIAs"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLLM MIAs",
+        "LVLM MIAs",
+        "MLLM MIAs",
+        "MLLM MIA",
+        "LVLM MIA",
+        "VLLM MIA",
+        "VLM MIA"
+      ]
     },
     "LLM Unlearning": {
       "history_done": true,
-      "last_crawl_date": "2025-12-21",
-      "keywords": "LLM;Unlearning"
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "LLM;Unlearning"
+      ]
+    },
+    "VideoLLMs Benchmark": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VideoLLMs;Benchmark"
+      ]
+    },
+    "Text-to-Motion Generation": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "TexttoMotion;Generation"
+      ]
+    },
+    "VLM Explainability": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Explainability"
+      ]
+    },
+    "VLM": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM"
+      ]
+    },
+    "VLM Continual Learning": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Continual;Learning"
+      ]
+    },
+    "Video Generation Model Benchmark": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Video;Generation;Model;Benchmark"
+      ]
+    },
+    "Deepfake Detection": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Deepfake;Detection"
+      ]
+    },
+    "DNN Explainability": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "DNN;Explainability"
+      ]
+    },
+    "Image Generation Model": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Image;Generation;Model"
+      ]
+    },
+    "VLA": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLA"
+      ]
+    },
+    "VLM Watermark": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Watermark"
+      ]
+    },
+    "VLM Compression": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Compression"
+      ]
+    },
+    "VLM Generalization": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Generalization"
+      ]
+    },
+    "VLM PEFT": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;PEFT"
+      ]
+    },
+    "VLM OOD Detection": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;OOD;Detection"
+      ]
+    },
+    "DNN Adversarial": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "DNN;Adversarial"
+      ]
+    },
+    "Safety survey": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Safety;survey"
+      ]
+    },
+    "VLM Poisoning": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Poisoning"
+      ]
+    },
+    "VLM Resource Consumption": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "VLM;Resource;Consumption"
+      ]
+    },
+    "Defense: VLM Backdoor": {
+      "history_done": true,
+      "last_crawl_date": "2026-01-03",
+      "keywords": [
+        "Defense;VLM;Backdoor"
+      ]
     }
   },
-  "last_daily_crawl": "2025-12-20",
-  "total_crawled": 247,
-  "last_daily_crawl_time": "2025-12-20 02:01:03"
+  "last_daily_crawl": "2026-01-01",
+  "total_crawled": 33263,
+  "last_daily_crawl_time": "2026-01-01 10:12:47",
+  "daily_crawl_time": "10:10"
 }

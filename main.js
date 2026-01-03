@@ -789,6 +789,7 @@ const paperUtils = {
                             <button class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700" onclick="utils.showNotification('已添加到收藏', 'success')">
                                 收藏
                             </button>
+                            
                         </div>
                     </div>
                 </div>
@@ -798,6 +799,8 @@ const paperUtils = {
         document.body.appendChild(modal);
     }
 };
+
+
 
 // 报告生成功能
 const reportUtils = {

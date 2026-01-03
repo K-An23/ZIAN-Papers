@@ -1,0 +1,47 @@
+{
+  "Defense: VLM Adversarial": [
+    "Defense: VLLM Adversarial",
+    "Defense: LVLM Adversarial",
+    "Defense: MLLM Adversarial"
+  ],
+  "Defense: VLM Jailbreak": [
+    "Defense;VLLM;Jailbreak",
+    "Defense;MLLM;Jailbreak",
+    "Defense;LVLM;Jailbreak"
+  ],
+  "VLM Adversarial": [
+    "VLLMs;Adversarial",
+    "LVLMs;Adversarial",
+    "MLLMs;Adversarial",
+    "VLMs;Adversarial",
+    "Multimodal;Adversarial",
+    "VLLMs",
+    "LVLMs",
+    "MLLMs",
+    "VLLM",
+    "LVLM",
+    "MLLM",
+    "VLM",
+    "VLMs"
+  ],
+  "VLM Agent Jailbreak": [
+    "VLLM Agent Jailbreak",
+    "MLLM Agent Jailbreak",
+    "LVLM Agent Jailbreak",
+    "GUI Agent Jailbreak"
+  ],
+  "VLM Jailbreak": [
+    "VLLM Jailbreak",
+    "LVLM Jailbreak",
+    "MLLM Jailbreak"
+  ],
+  "VLM MIAs": [
+    "VLLM MIAs",
+    "LVLM MIAs",
+    "MLLM MIAs",
+    "MLLM MIA",
+    "LVLM MIA",
+    "VLLM MIA",
+    "VLM MIA"
+  ]
+}

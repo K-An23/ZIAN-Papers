@@ -81,7 +81,7 @@ task_manager = CrawlTaskManager()
 
 # ============ 关键词解析 ============
 
-def parse_keywords(keywords: str) -> str:
+def parse_keywords(keywords) -> str:
     """
     解析关键词字符串，支持分号(;)表示AND，逗号(,)表示OR
     
@@ -91,32 +91,47 @@ def parse_keywords(keywords: str) -> str:
         "LLM;reasoning,inference" -> ((all:LLM) AND (all:reasoning OR all:inference))
         "transformer attention" -> (all:transformer AND all:attention)  # 空格也表示AND
     """
-    keywords = keywords.strip()
+    # 支持列表（多组 OR）或字符串
     if not keywords:
         return "all:*"
-    
-    if ';' in keywords:
-        and_parts = [p.strip() for p in keywords.split(';') if p.strip()]
-        parsed_parts = []
-        for part in and_parts:
-            if ',' in part:
-                or_terms = [t.strip() for t in part.split(',') if t.strip()]
-                or_query = "+OR+".join([f"all:{t}" for t in or_terms])
-                parsed_parts.append(f"({or_query})")
-            else:
-                words = part.split()
-                if len(words) > 1:
-                    and_query = "+AND+".join([f"all:{w}" for w in words])
-                    parsed_parts.append(f"({and_query})")
+
+    def parse_one(kw: str) -> str:
+        kw = kw.strip()
+        if not kw:
+            return ""
+        if ';' in kw:
+            and_parts = [p.strip() for p in kw.split(';') if p.strip()]
+            parsed_parts = []
+            for part in and_parts:
+                if ',' in part:
+                    or_terms = [t.strip() for t in part.split(',') if t.strip()]
+                    or_query = "+OR+".join([f"all:{t}" for t in or_terms])
+                    parsed_parts.append(f"({or_query})")
                 else:
-                    parsed_parts.append(f"all:{part}")
-        return "+AND+".join(parsed_parts)
-    elif ',' in keywords:
-        or_terms = [t.strip() for t in keywords.split(',') if t.strip()]
-        return "+OR+".join([f"all:{t}" for t in or_terms])
+                    words = part.split()
+                    if len(words) > 1:
+                        and_query = "+AND+".join([f"all:{w}" for w in words])
+                        parsed_parts.append(f"({and_query})")
+                    else:
+                        parsed_parts.append(f"all:{part}")
+            return "+AND+".join(parsed_parts)
+        elif ',' in kw:
+            or_terms = [t.strip() for t in kw.split(',') if t.strip()]
+            return "+OR+".join([f"all:{t}" for t in or_terms])
+        else:
+            words = kw.split()
+            return "+AND+".join([f"all:{w}" for w in words])
+
+    if isinstance(keywords, list):
+        parts = [p for p in (parse_one(str(k)) for k in keywords) if p]
+        if not parts:
+            return "all:*"
+        if len(parts) == 1:
+            return parts[0]
+        # 多组之间 OR
+        return "+OR+".join([f"({p})" for p in parts])
     else:
-        words = keywords.split()
-        return "+AND+".join([f"all:{w}" for w in words])
+        return parse_one(str(keywords))
 
 
 # ============ arXiv API 请求 ============

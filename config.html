@@ -224,40 +224,11 @@
                         <div class="space-y-6">
                             <div>
                                 <label class="block text-white text-sm font-medium mb-2">每日抓取时间</label>
-                                <div class="grid grid-cols-3 gap-3">
-                                    <select id="crawl-hour" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
-                                        <option value="0">00</option>
-                                        <option value="1">01</option>
-                                        <option value="2">02</option>
-                                        <option value="3">03</option>
-                                        <option value="4">04</option>
-                                        <option value="5">05</option>
-                                        <option value="6" selected>06</option>
-                                        <option value="7">07</option>
-                                        <option value="8">08</option>
-                                        <option value="9">09</option>
-                                        <option value="10">10</option>
-                                        <option value="11">11</option>
-                                        <option value="12">12</option>
-                                        <option value="13">13</option>
-                                        <option value="14">14</option>
-                                        <option value="15">15</option>
-                                        <option value="16">16</option>
-                                        <option value="17">17</option>
-                                        <option value="18">18</option>
-                                        <option value="19">19</option>
-                                        <option value="20">20</option>
-                                        <option value="21">21</option>
-                                        <option value="22">22</option>
-                                        <option value="23">23</option>
-                                    </select>
-                                    <span class="text-gray-400 flex items-center justify-center">:</span>
-                                    <select id="crawl-minute" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
-                                        <option value="0" selected>00</option>
-                                        <option value="15">15</option>
-                                        <option value="30">30</option>
-                                        <option value="45">45</option>
-                                    </select>
+                                <div class="flex items-center space-x-2">
+                                    <input id="crawl-hour" type="number" min="0" max="23" placeholder="HH" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <span class="text-gray-400">:</span>
+                                    <input id="crawl-minute" type="number" min="0" max="59" placeholder="MM" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <p class="text-gray-400 text-sm ml-2">24小时制，填写时和分，例如 02 和 00</p>
                                 </div>
                             </div>
                             
@@ -901,13 +872,41 @@
                     reportFrequency: document.getElementById('report-frequency').value
                 };
 
-                // 模拟保存过程
+                // 先保存本地设置
                 utils.showNotification('正在保存配置...', 'info');
-                
-                setTimeout(() => {
+                setTimeout(async () => {
                     localStorage.setItem('academic_platform_config', JSON.stringify(settings));
-                    utils.showNotification('配置保存成功！', 'success');
-                }, 1500);
+
+                    // 同步爬取时间到后端（hour/minute）并根据后端响应决定提示
+                    try {
+                        const h = parseInt(settings.crawlHour);
+                        const m = parseInt(settings.crawlMinute);
+                        if (!isNaN(h) && !isNaN(m)) {
+                            const resp = await fetch('http://localhost:5000/api/crawler/schedule', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ hour: h, minute: m })
+                            });
+                            if (!resp.ok) {
+                                utils.showNotification('无法连接到后端，已保存本地配置', 'warning');
+                            } else {
+                                const data = await resp.json();
+                                if (data.success) {
+                                    utils.showNotification('配置保存并已同步到后端', 'success');
+                                    // 可选：在控制台显示服务器确认（浏览器控制台）
+                                    console.info('服务器已确认调度时间:', data.time);
+                                } else {
+                                    utils.showNotification('已保存本地配置，但后端返回错误: ' + (data.message || ''), 'warning');
+                                }
+                            }
+                        } else {
+                            utils.showNotification('本地配置已保存（未设置调度时间）', 'success');
+                        }
+                    } catch (e) {
+                        console.warn('同步调度时间失败', e);
+                        utils.showNotification('已保存本地配置，但同步到后端失败（请检查后端）', 'warning');
+                    }
+                }, 800);
             },
 
             // 加载设置
@@ -920,7 +919,8 @@
                     
                     // 应用保存的设置
                     Object.entries(settings).forEach(([key, value]) => {
-                        const element = document.getElementById(key.replace(/([A-Z])/g, '-$1').toLowerCase());
+                        const elementId = key.replace(/([A-Z])/g, '-$1').toLowerCase();
+                        const element = document.getElementById(elementId);
                         if (element) {
                             if (element.type === 'checkbox') {
                                 element.checked = value;
@@ -931,6 +931,35 @@
                     });
                 } catch (e) {
                     console.error('Failed to load settings:', e);
+                }
+            },
+
+            async loadScheduleFromServer() {
+                try {
+                    const resp = await fetch('http://localhost:5000/api/crawler/schedule');
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    if (data.success) {
+                        const h = data.hour != null ? data.hour : null;
+                        const m = data.minute != null ? data.minute : null;
+                        const elH = document.getElementById('crawl-hour');
+                        const elM = document.getElementById('crawl-minute');
+                        // 仅当本地没有值时才从服务器填充，避免覆盖刚保存的本地设置
+                        const localH = elH && elH.value && String(elH.value).trim() !== '';
+                        const localM = elM && elM.value && String(elM.value).trim() !== '';
+                        if (!localH && elH && h != null) elH.value = String(h).padStart(2, '0');
+                        if (!localM && elM && m != null) elM.value = String(m).padStart(2, '0');
+                        // fallback: if server returned time string and inputs still empty
+                        if ((h == null || m == null) && data.time) {
+                            const parts = (''+data.time).split(':');
+                            if (parts.length >= 2) {
+                                if (!localH && elH) elH.value = parts[0].padStart(2,'0');
+                                if (!localM && elM) elM.value = parts[1].padStart(2,'0');
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.warn('无法从后端加载调度时间', e);
                 }
             },
 
@@ -951,6 +980,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             configUtils.initConfigPage();
             configUtils.loadSettings();
+            configUtils.loadScheduleFromServer();
         });
     </script>
 </body>

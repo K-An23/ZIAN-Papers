@@ -932,9 +932,10 @@ async function saveTheme() {
       
       closeThemeModal();
       
-      // 检查是否是新主题，弹出确认框
+      // 检查是否是新主题，弹出确认框（并传入后端返回的默认关键词）
       if (result.is_new_theme && newTheme) {
-        showNewThemeCrawlConfirm(newTheme);
+        const defaults = result.default_keywords || [newTheme];
+        showNewThemeCrawlConfirm(newTheme, defaults);
       }
     } else {
       alert('保存失败：' + result.message);
@@ -945,21 +946,39 @@ async function saveTheme() {
 }
 
 // 显示新主题爬取确认弹窗
-function showNewThemeCrawlConfirm(theme) {
+function showNewThemeCrawlConfirm(theme, defaultKeywords) {
   // 创建确认弹窗
   const modal = document.createElement('div');
   modal.id = 'crawl-confirm-modal';
   modal.className = 'fixed inset-0 z-[60] flex items-center justify-center';
   modal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-60" onclick="closeNewThemeModal()"></div>
-    <div class="relative bg-gray-800 rounded-xl p-6 max-w-md mx-4 border border-gray-600 shadow-xl">
+    <div class="relative bg-gray-800 rounded-xl p-6 max-w-lg mx-4 border border-gray-600 shadow-xl">
       <div class="text-center">
         <div class="text-5xl mb-4">🆕</div>
         <h3 class="text-xl font-bold text-white mb-2">检测到新主题</h3>
         <p class="text-gray-300 mb-4">
           主题 "<span class="text-cyan-400 font-semibold">${theme}</span>" 是新添加的主题。
         </p>
-        <p class="text-gray-400 text-sm mb-6">
+        <p class="text-gray-400 text-sm mb-4">
+          你可以在下面添加/编辑用于爬取的关键词短语（每行一组），保存后将用于历史爬取和定时爬取。
+        </p>
+        <div class="mb-4 text-left">
+          <label class="text-sm text-gray-300">短语列表（可增减；每个短语代表一组）</label>
+          <div id="new-groups-container" class="mt-2 space-y-2">
+            ${ (defaultKeywords||[]).map(k => `
+              <div class="flex items-center" data-group>
+                <input type="text" class="group-input flex-1 p-2 rounded bg-gray-700 text-white mr-2" value="${k.replace(/"/g,'&quot;')}">
+                <button class="remove-group px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded">删除</button>
+              </div>
+            `).join('') }
+          </div>
+          <div class="mt-2 flex items-center">
+            <input id="new-group-input" type="text" class="flex-1 p-2 rounded bg-gray-700 text-white mr-2" placeholder="例如: VLLM Jailbreak">
+            <button id="add-new-group-btn" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded">＋ 添加</button>
+          </div>
+        </div>
+        <p class="text-gray-400 text-sm mb-4">
           是否立即从 arXiv 爬取 2020-${new Date().getFullYear()} 年的相关论文？<br>
           <span class="text-yellow-400">（这可能需要几分钟时间）</span>
         </p>
@@ -968,15 +987,38 @@ function showNewThemeCrawlConfirm(theme) {
                   class="px-6 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg transition-colors">
             稍后再说
           </button>
-          <button onclick="triggerThemeCrawl('${theme.replace(/'/g, "\\'")}')" 
+          <button onclick="triggerThemeCrawlWithKeywords('${theme.replace(/'/g, "\\'")}')" 
                   class="px-6 py-2 bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white rounded-lg transition-colors">
-            🚀 立即爬取
+            🚀 保存并立即爬取
           </button>
         </div>
       </div>
     </div>
   `;
   document.body.appendChild(modal);
+  // 绑定添加/删除事件
+  const container = document.getElementById('new-groups-container');
+  const addBtn = document.getElementById('add-new-group-btn');
+  const newInput = document.getElementById('new-group-input');
+
+  if (addBtn) {
+    addBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const val = newInput.value.trim();
+      if (!val) return;
+      const div = document.createElement('div');
+      div.className = 'flex items-center';
+      div.setAttribute('data-group', '');
+      div.innerHTML = `<input type="text" class="group-input flex-1 p-2 rounded bg-gray-700 text-white mr-2" value="${val.replace(/"/g,'&quot;')}"><button class="remove-group px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded">删除</button>`;
+      container.appendChild(div);
+      newInput.value = '';
+      div.querySelector('.remove-group').addEventListener('click', () => div.remove());
+    });
+  }
+
+  container.querySelectorAll('.remove-group').forEach(btn => {
+    btn.addEventListener('click', (e) => e.target.closest('[data-group]').remove());
+  });
 }
 
 function closeNewThemeModal() {
@@ -1007,6 +1049,42 @@ async function triggerThemeCrawl(theme) {
     }
   } catch (e) {
     alert('触发爬取失败：' + e.message);
+  }
+}
+
+// 保存关键词并触发历史爬取（如果未填写关键词则退回到普通触发）
+async function triggerThemeCrawlWithKeywords(theme) {
+  const base = 'http://localhost:5000';
+  const ta = document.getElementById('new-theme-keywords');
+  const txt = ta ? ta.value.trim() : '';
+  const groups = txt ? txt.split(/\r?\n/).map(s => s.trim()).filter(s => s) : [];
+  closeNewThemeModal();
+
+  try {
+    if (groups.length > 0) {
+      const response = await fetch(`${base}/api/theme/keywords_and_trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: theme, keywords: groups })
+      });
+      const result = await response.json();
+      if (result.success) {
+        showCrawlStartedNotification(theme);
+        try {
+          localStorage.setItem('themes_update_ts', Date.now().toString());
+          // 同步写入具体 payload，供 themes 页面即时更新卡片显示
+          const payload = { theme: theme, keywords: groups };
+          localStorage.setItem('themes_update_payload', JSON.stringify(payload));
+        } catch(e) {}
+      } else {
+        alert('保存并触发失败：' + result.message);
+      }
+    } else {
+      // 没有关键词，退回到普通触发
+      await triggerThemeCrawl(theme);
+    }
+  } catch (e) {
+    alert('保存并触发失败：' + e.message);
   }
 }
 
