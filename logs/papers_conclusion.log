@@ -1,3 +1,924 @@
 2026-01-02 00:23:36,270 - ERROR - 文件上传异常 - 文件: C:\Users\ZIAN\Downloads\1610.05820v2.pdf, 错误: [Errno 2] No such file or directory: 'C:\\Users\\ZIAN\\Downloads\\1610.05820v2.pdf'
 2026-01-02 00:24:17,768 - ERROR - 工作流执行失败 - file_id: 61c6252f-ea66-4db4-9193-bb09f67f588d, 状态码: 400, 响应: {"code": "invalid_param", "message": "file is required in input form", "status": 400}
 
+2026-01-03 17:23:55,122 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 17:23:55,122 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 17:25:34,265 - INFO - 127.0.0.1 - - [03/Jan/2026 17:25:34] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-03 17:25:36,388 - INFO - 127.0.0.1 - - [03/Jan/2026 17:25:36] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 17:25:36,714 - INFO - 127.0.0.1 - - [03/Jan/2026 17:25:36] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 17:25:37,895 - INFO - 127.0.0.1 - - [03/Jan/2026 17:25:37] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 17:25:39,956 - INFO - 127.0.0.1 - - [03/Jan/2026 17:25:39] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-03 17:26:07,350 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:07] "OPTIONS /api/theme_summary HTTP/1.1" 200 -
+2026-01-03 17:26:07,658 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:07] "POST /api/theme_summary HTTP/1.1" 200 -
+2026-01-03 17:26:18,652 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:18] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 17:26:18,963 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:18] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 17:26:20,384 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:20] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 17:26:20,483 - INFO - 127.0.0.1 - - [03/Jan/2026 17:26:20] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 17:39:34,857 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:34] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 17:39:35,307 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:35] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 17:39:36,099 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:36] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 17:39:38,145 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:38] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-03 17:39:42,817 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:42] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 17:39:45,022 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:45] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 17:39:47,135 - INFO - 127.0.0.1 - - [03/Jan/2026 17:39:47] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 17:40:08,645 - INFO - 127.0.0.1 - - [03/Jan/2026 17:40:08] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 19:51:45,780 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 19:51:45,780 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 19:51:53,506 - INFO - 127.0.0.1 - - [03/Jan/2026 19:51:53] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 19:51:53,513 - INFO - 127.0.0.1 - - [03/Jan/2026 19:51:53] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 19:51:54,250 - INFO - 127.0.0.1 - - [03/Jan/2026 19:51:54] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 19:52:18,129 - INFO - 127.0.0.1 - - [03/Jan/2026 19:52:18] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 19:52:40,360 - INFO - 127.0.0.1 - - [03/Jan/2026 19:52:40] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 19:53:53,010 - INFO - 127.0.0.1 - - [03/Jan/2026 19:53:53] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 19:54:06,094 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 19:54:07,736 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 19:54:21,300 - INFO - 127.0.0.1 - - [03/Jan/2026 19:54:21] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 19:54:55,171 - INFO - 127.0.0.1 - - [03/Jan/2026 19:54:55] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 19:55:29,752 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:29] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 19:55:31,567 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:31] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 19:55:35,966 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:35] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 19:55:36,118 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:36] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 19:55:37,889 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:37] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 19:55:38,904 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:38] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 19:55:40,092 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:40] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 19:55:40,567 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:40] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 19:55:41,097 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:41] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 19:55:44,528 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:44] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 19:55:44,995 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:44] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 19:55:48,084 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:48] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 19:55:48,233 - INFO - 127.0.0.1 - - [03/Jan/2026 19:55:48] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 19:58:42,683 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 19:58:42,683 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 19:59:32,603 - INFO - 127.0.0.1 - - [03/Jan/2026 19:59:32] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 19:59:33,076 - INFO - 127.0.0.1 - - [03/Jan/2026 19:59:33] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:00:02,514 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:02] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:00:23,507 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:23] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:00:23,520 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:23] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:00:24,268 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:24] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:00:26,074 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:26] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:00:39,461 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:00:41,413 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:00:55,118 - INFO - 127.0.0.1 - - [03/Jan/2026 20:00:55] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:10:06,899 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 20:10:06,899 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 20:10:10,507 - INFO - 127.0.0.1 - - [03/Jan/2026 20:10:10] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:10:10,512 - INFO - 127.0.0.1 - - [03/Jan/2026 20:10:10] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:10:11,283 - INFO - 127.0.0.1 - - [03/Jan/2026 20:10:11] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:10:13,468 - INFO - 127.0.0.1 - - [03/Jan/2026 20:10:13] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:10:33,797 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:10:37,993 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:10:51,697 - INFO - 127.0.0.1 - - [03/Jan/2026 20:10:51] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:12:55,037 - INFO - 127.0.0.1 - - [03/Jan/2026 20:12:55] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:19:51,173 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 20:19:51,173 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 20:20:01,145 - INFO - 127.0.0.1 - - [03/Jan/2026 20:20:01] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:20:01,150 - INFO - 127.0.0.1 - - [03/Jan/2026 20:20:01] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:20:01,902 - INFO - 127.0.0.1 - - [03/Jan/2026 20:20:01] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:20:04,649 - INFO - 127.0.0.1 - - [03/Jan/2026 20:20:04] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:20:25,000 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:20:28,101 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:20:41,718 - INFO - 127.0.0.1 - - [03/Jan/2026 20:20:41] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:24:24,805 - INFO - 127.0.0.1 - - [03/Jan/2026 20:24:24] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:24:24,811 - INFO - 127.0.0.1 - - [03/Jan/2026 20:24:24] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:24:25,559 - INFO - 127.0.0.1 - - [03/Jan/2026 20:24:25] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:24:28,312 - INFO - 127.0.0.1 - - [03/Jan/2026 20:24:28] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:24:43,679 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:24:45,131 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:24:58,613 - INFO - 127.0.0.1 - - [03/Jan/2026 20:24:58] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:31:51,855 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 20:31:51,855 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 20:31:56,613 - INFO - 127.0.0.1 - - [03/Jan/2026 20:31:56] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:31:56,617 - INFO - 127.0.0.1 - - [03/Jan/2026 20:31:56] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:31:57,359 - INFO - 127.0.0.1 - - [03/Jan/2026 20:31:57] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:31:59,632 - INFO - 127.0.0.1 - - [03/Jan/2026 20:31:59] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:32:19,722 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:32:21,757 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:32:35,320 - INFO - 127.0.0.1 - - [03/Jan/2026 20:32:35] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:36:30,573 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 20:36:30,573 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 20:36:32,654 - INFO - 127.0.0.1 - - [03/Jan/2026 20:36:32] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:36:32,659 - INFO - 127.0.0.1 - - [03/Jan/2026 20:36:32] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:36:33,398 - INFO - 127.0.0.1 - - [03/Jan/2026 20:36:33] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:36:34,604 - INFO - 127.0.0.1 - - [03/Jan/2026 20:36:34] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:36:49,800 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:36:52,659 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:37:06,212 - INFO - 127.0.0.1 - - [03/Jan/2026 20:37:06] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:40:42,453 - INFO - 127.0.0.1 - - [03/Jan/2026 20:40:42] "OPTIONS /api/extraction/arxiv/2307.06608v3 HTTP/1.1" 200 -
+2026-01-03 20:40:42,724 - INFO - 127.0.0.1 - - [03/Jan/2026 20:40:42] "POST /api/extraction/arxiv/2307.06608v3 HTTP/1.1" 200 -
+2026-01-03 20:45:12,320 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 20:45:12,320 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 20:45:24,322 - INFO - 127.0.0.1 - - [03/Jan/2026 20:45:24] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:45:24,327 - INFO - 127.0.0.1 - - [03/Jan/2026 20:45:24] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:45:25,079 - INFO - 127.0.0.1 - - [03/Jan/2026 20:45:25] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-03 20:45:27,394 - INFO - 127.0.0.1 - - [03/Jan/2026 20:45:27] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:45:47,754 - INFO - 开始下载: https://arxiv.org/pdf/2307.06608v3
+2026-01-03 20:45:49,225 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2307.06608.pdf
+2026-01-03 20:46:02,802 - INFO - 127.0.0.1 - - [03/Jan/2026 20:46:02] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-03 20:46:27,049 - INFO - 127.0.0.1 - - [03/Jan/2026 20:46:27] "OPTIONS /api/extraction/ARXIV/2307.06608v3 HTTP/1.1" 200 -
+2026-01-03 20:46:27,372 - INFO - 127.0.0.1 - - [03/Jan/2026 20:46:27] "POST /api/extraction/ARXIV/2307.06608v3 HTTP/1.1" 200 -
+2026-01-03 20:47:31,699 - INFO - 127.0.0.1 - - [03/Jan/2026 20:47:31] "OPTIONS /api/extraction/publish HTTP/1.1" 200 -
+2026-01-03 20:47:32,018 - INFO - 127.0.0.1 - - [03/Jan/2026 20:47:32] "POST /api/extraction/publish HTTP/1.1" 200 -
+2026-01-03 20:47:53,556 - INFO - 127.0.0.1 - - [03/Jan/2026 20:47:53] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:48:20,735 - INFO - 127.0.0.1 - - [03/Jan/2026 20:48:20] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:48:47,807 - INFO - 127.0.0.1 - - [03/Jan/2026 20:48:47] "OPTIONS /api/phenomena/002a5883-c006-486f-80de-7a6dc6d85a45 HTTP/1.1" 200 -
+2026-01-03 20:48:48,123 - INFO - 127.0.0.1 - - [03/Jan/2026 20:48:48] "POST /api/phenomena/002a5883-c006-486f-80de-7a6dc6d85a45 HTTP/1.1" 200 -
+2026-01-03 20:48:48,386 - INFO - 127.0.0.1 - - [03/Jan/2026 20:48:48] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:49:55,254 - INFO - 127.0.0.1 - - [03/Jan/2026 20:49:55] "GET /api/phenomena?search=特征 HTTP/1.1" 200 -
+2026-01-03 20:50:00,417 - INFO - 127.0.0.1 - - [03/Jan/2026 20:50:00] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:50:03,476 - INFO - 127.0.0.1 - - [03/Jan/2026 20:50:03] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:50:05,465 - INFO - 127.0.0.1 - - [03/Jan/2026 20:50:05] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:50:42,500 - INFO - 127.0.0.1 - - [03/Jan/2026 20:50:42] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:51:33,771 - INFO - 127.0.0.1 - - [03/Jan/2026 20:51:33] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:51:35,590 - INFO - 127.0.0.1 - - [03/Jan/2026 20:51:35] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:51:36,805 - INFO - 127.0.0.1 - - [03/Jan/2026 20:51:36] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:07,900 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:07] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:52:10,299 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:10] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:52:12,184 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:12] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:52:17,762 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:17] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:18,624 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:18] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:52:18,862 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:18] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:52:19,487 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:19] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:52:19,638 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:19] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:21,120 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:21] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:52:21,387 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:21] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:52:25,810 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:25] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:52:26,130 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:26] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:52:30,026 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:30] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:39,569 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:39] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 20:52:41,505 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:41] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:52:41,646 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:41] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:52,080 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:52] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:52:52,891 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:52] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:52:53,212 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:53] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:52:57,902 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:57] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:52:58,209 - INFO - 127.0.0.1 - - [03/Jan/2026 20:52:58] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:53:02,900 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:02] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:53:03,215 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:03] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:53:05,509 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:05] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:53:05,664 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:05] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:53:07,054 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:07] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:53:07,306 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:07] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:53:08,060 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:08] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:53:21,488 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:21] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 20:53:23,297 - INFO - 127.0.0.1 - - [03/Jan/2026 20:53:23] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:56:27,099 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:27] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:56:27,134 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:27] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:56:27,453 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:27] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:56:28,107 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:28] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:56:28,261 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:28] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:56:30,672 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:30] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:56:30,932 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:30] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:56:31,816 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:31] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:56:31,977 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:31] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:56:32,531 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:32] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:56:32,792 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:32] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:56:35,149 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:35] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:56:35,307 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:35] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:56:36,203 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:36] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:56:36,470 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:36] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:56:39,058 - INFO - 127.0.0.1 - - [03/Jan/2026 20:56:39] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:57:46,232 - INFO - 127.0.0.1 - - [03/Jan/2026 20:57:46] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:57:49,417 - INFO - 127.0.0.1 - - [03/Jan/2026 20:57:49] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 20:59:06,998 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:06] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:59:10,081 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:10] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:59:10,237 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:10] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:59:12,545 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:12] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:12,812 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:12] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:13,757 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:13] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 20:59:13,916 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:13] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:59:14,728 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:14] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:14,996 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:14] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:20,113 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:20] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:20,426 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:20] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:25,123 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:25] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:25,445 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:25] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:30,130 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:30] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:30,450 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:30] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:35,128 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:35] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:35,452 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:35] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:40,117 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:40] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 20:59:40,426 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:40] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 20:59:42,661 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:42] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 20:59:43,974 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:43] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 20:59:46,468 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:46] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 20:59:47,892 - INFO - 127.0.0.1 - - [03/Jan/2026 20:59:47] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:00:08,444 - INFO - 127.0.0.1 - - [03/Jan/2026 21:00:08] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:00:10,317 - INFO - 127.0.0.1 - - [03/Jan/2026 21:00:10] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:00:13,497 - INFO - 127.0.0.1 - - [03/Jan/2026 21:00:13] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:00:14,948 - INFO - 127.0.0.1 - - [03/Jan/2026 21:00:14] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:00:15,191 - INFO - 127.0.0.1 - - [03/Jan/2026 21:00:15] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 21:01:25,422 - INFO - 127.0.0.1 - - [03/Jan/2026 21:01:25] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:01:28,364 - INFO - 127.0.0.1 - - [03/Jan/2026 21:01:28] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:01:30,695 - INFO - 127.0.0.1 - - [03/Jan/2026 21:01:30] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:09:25,917 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 21:09:25,917 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 21:09:29,430 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:29] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:09:33,476 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:33] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:09:33,634 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:33] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:09:34,862 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:34] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:09:35,633 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:35] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:09:39,095 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:39] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:09:43,550 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:43] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:09:45,036 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:45] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:09:48,228 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:48] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:09:50,842 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:50] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:09:51,159 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:51] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:09:55,844 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:55] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:09:56,448 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:56] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:09:56,692 - INFO - 127.0.0.1 - - [03/Jan/2026 21:09:56] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:10:31,368 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:31] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:10:31,688 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:31] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:10:31,996 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:31] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:10:35,993 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:35] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:10:42,659 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:42] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:10:43,431 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:43] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:10:44,633 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:44] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:10:45,090 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:45] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:10:47,148 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:47] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:10:47,459 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:47] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:10:50,597 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:50] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 21:10:52,358 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:52] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:10:53,330 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:53] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 21:10:54,195 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:54] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:10:54,503 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:54] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:10:56,886 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:56] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:10:57,054 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:57] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:10:57,384 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:57] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:10:58,206 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:58] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:10:58,366 - INFO - 127.0.0.1 - - [03/Jan/2026 21:10:58] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:11:05,397 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:05] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 21:11:08,726 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:08] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:11:11,763 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:11] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:11:12,028 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:12] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:11:16,460 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:16] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:11:16,775 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:16] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:11:21,451 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:21] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:11:21,768 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:21] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:11:23,543 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:23] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:11:44,614 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:44] "OPTIONS /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:11:44,886 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:44] "POST /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:11:44,937 - INFO - 127.0.0.1 - - [03/Jan/2026 21:11:44] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:12:16,469 - INFO - 127.0.0.1 - - [03/Jan/2026 21:12:16] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:12:17,562 - INFO - 127.0.0.1 - - [03/Jan/2026 21:12:17] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:12:38,075 - INFO - 127.0.0.1 - - [03/Jan/2026 21:12:38] "OPTIONS /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:12:38,384 - INFO - 127.0.0.1 - - [03/Jan/2026 21:12:38] "POST /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:12:38,651 - INFO - 127.0.0.1 - - [03/Jan/2026 21:12:38] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:13:24,156 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:24] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:13:34,302 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:34] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:13:34,760 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:34] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:13:37,425 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:37] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:13:37,740 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:37] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:13:41,915 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:41] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:13:42,080 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:42] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:13:51,682 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:51] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:13:51,931 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:51] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:13:57,131 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:57] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:13:57,445 - INFO - 127.0.0.1 - - [03/Jan/2026 21:13:57] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:02,130 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:02] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:02,444 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:02] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:07,127 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:07] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:07,437 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:07] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:12,130 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:12] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:12,442 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:12] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:17,138 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:17] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:17,461 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:17] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:22,139 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:22] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:22,447 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:22] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:26,368 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:26] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:14:26,687 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:26] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:14:26,932 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:26] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:14:28,036 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:28] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:14:28,299 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:28] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:14:29,330 - INFO - 127.0.0.1 - - [03/Jan/2026 21:14:29] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:18:44,892 - INFO - 127.0.0.1 - - [03/Jan/2026 21:18:44] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:24:49,506 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 21:24:49,507 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 21:24:52,610 - INFO - 127.0.0.1 - - [03/Jan/2026 21:24:52] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:25:18,787 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:18] "OPTIONS /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-03 21:25:19,096 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:19] "POST /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-03 21:25:19,363 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:19] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:25:26,094 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:26] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:25:31,920 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:31] "GET /api/search-papers?query=sda&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:35,380 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:35] "GET /api/search-papers?query=Tear&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:38,692 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:38] "GET /api/search-papers?query=Cl&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:38,946 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:38] "GET /api/search-papers?query=Clp&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:40,645 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:40] "GET /api/search-papers?query=CLi[p&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:41,941 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:41] "GET /api/search-papers?query=CLip&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:43,844 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:43] "GET /api/search-papers?query=CLIP&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:49,393 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:49] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:49,721 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:49] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:51,329 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:51] "GET /api/search-papers?query=Adversar&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:25:51,763 - INFO - 127.0.0.1 - - [03/Jan/2026 21:25:51] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:26:09,959 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:09] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:26:10,427 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:10] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:26:16,203 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:16] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:16,527 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:16] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:22,140 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:22] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:22,459 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:22] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:27,141 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:27] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:27,452 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:27] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:32,141 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:32] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:32,454 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:32] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:37,141 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:37] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:37,452 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:37] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:42,130 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:42] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:42,442 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:42] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:47,128 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:47] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:47,438 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:47] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:52,135 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:52] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:52,441 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:52] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:26:57,136 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:57] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:26:57,453 - INFO - 127.0.0.1 - - [03/Jan/2026 21:26:57] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:02,136 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:02] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:02,457 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:02] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:07,140 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:07] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:07,454 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:07] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:12,143 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:12] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:12,470 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:12] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:17,129 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:17] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:17,444 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:17] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:22,130 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:22] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:22,445 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:22] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:27,142 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:27] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:27,465 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:27] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:32,135 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:32] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:32,456 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:32] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:37,133 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:37] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:37,445 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:37] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:42,136 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:42] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:42,454 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:42] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:47,137 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:47] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:47,459 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:47] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:52,145 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:52] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:52,468 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:52] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:27:57,137 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:57] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:27:57,459 - INFO - 127.0.0.1 - - [03/Jan/2026 21:27:57] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:02,128 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:02] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:28:02,436 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:02] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:07,142 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:07] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:28:07,451 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:07] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:12,133 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:12] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:28:12,460 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:12] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:40,672 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:40] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:28:40,978 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:40] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:41,248 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:41] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 21:28:41,523 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:41] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 21:28:42,731 - INFO - 127.0.0.1 - - [03/Jan/2026 21:28:42] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:30:26,128 - INFO - 127.0.0.1 - - [03/Jan/2026 21:30:26] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:30:26,581 - INFO - 127.0.0.1 - - [03/Jan/2026 21:30:26] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:32:39,332 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 21:32:39,332 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 21:32:41,502 - INFO - 127.0.0.1 - - [03/Jan/2026 21:32:41] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 21:32:41,972 - INFO - 127.0.0.1 - - [03/Jan/2026 21:32:41] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 21:32:45,218 - INFO - 127.0.0.1 - - [03/Jan/2026 21:32:45] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:33:35,859 - INFO - 127.0.0.1 - - [03/Jan/2026 21:33:35] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:33:41,794 - INFO - 127.0.0.1 - - [03/Jan/2026 21:33:41] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:33:43,085 - INFO - 127.0.0.1 - - [03/Jan/2026 21:33:43] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:33:43,363 - INFO - 127.0.0.1 - - [03/Jan/2026 21:33:43] "GET /api/search-papers?query=Adversa&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:33:44,446 - INFO - 127.0.0.1 - - [03/Jan/2026 21:33:44] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:03,980 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:03] "GET /api/search-papers?query=hign&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:04,720 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:04] "GET /api/search-papers?query=hign\\&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:05,129 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:05] "GET /api/search-papers?query=hig&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:06,060 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:06] "GET /api/search-papers?query=higj&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:06,325 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:06] "GET /api/search-papers?query=hig&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:34:07,078 - INFO - 127.0.0.1 - - [03/Jan/2026 21:34:07] "GET /api/search-papers?query=high&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:36:15,001 - INFO - 127.0.0.1 - - [03/Jan/2026 21:36:15] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:53:34,385 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 21:53:34,385 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 21:53:44,059 - INFO - 127.0.0.1 - - [03/Jan/2026 21:53:44] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 21:53:54,442 - INFO - 127.0.0.1 - - [03/Jan/2026 21:53:54] "GET /api/search-papers?q=Tear&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:54:07,036 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:07] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 21:54:15,539 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:15] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:54:17,140 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:17] "GET /api/search-papers?query=Advew&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:54:18,097 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:18] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:54:19,180 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:19] "GET /api/search-papers?query=Adversa&limit=10 HTTP/1.1" 200 -
+2026-01-03 21:54:19,577 - INFO - 127.0.0.1 - - [03/Jan/2026 21:54:19] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:06:53,664 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 22:06:53,664 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 22:06:57,585 - INFO - 127.0.0.1 - - [03/Jan/2026 22:06:57] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:07:02,715 - INFO - 127.0.0.1 - - [03/Jan/2026 22:07:02] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:07:04,177 - INFO - 127.0.0.1 - - [03/Jan/2026 22:07:04] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:07:05,256 - INFO - 127.0.0.1 - - [03/Jan/2026 22:07:05] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:08:31,445 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 22:08:31,445 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 22:08:34,693 - INFO - 127.0.0.1 - - [03/Jan/2026 22:08:34] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:08:40,718 - INFO - 127.0.0.1 - - [03/Jan/2026 22:08:40] "GET /api/search-papers?query=Adversar&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:08:41,699 - INFO - 127.0.0.1 - - [03/Jan/2026 22:08:41] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:09:43,035 - INFO - 127.0.0.1 - - [03/Jan/2026 22:09:43] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 22:09:43,496 - INFO - 127.0.0.1 - - [03/Jan/2026 22:09:43] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 22:10:28,051 - INFO - 127.0.0.1 - - [03/Jan/2026 22:10:28] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 22:10:28,210 - INFO - 127.0.0.1 - - [03/Jan/2026 22:10:28] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 22:10:29,341 - INFO - 127.0.0.1 - - [03/Jan/2026 22:10:29] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:10:36,357 - INFO - 127.0.0.1 - - [03/Jan/2026 22:10:36] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:10:37,279 - INFO - 127.0.0.1 - - [03/Jan/2026 22:10:37] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:11:26,465 - INFO - 127.0.0.1 - - [03/Jan/2026 22:11:26] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 22:12:28,307 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:28] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-03 22:12:28,885 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:28] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 22:12:29,996 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:29] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:12:32,703 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:32] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 22:12:47,360 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 22:12:47,360 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 22:12:49,418 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:49] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 22:12:51,881 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:51] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:12:56,855 - INFO - 127.0.0.1 - - [03/Jan/2026 22:12:56] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 22:13:42,846 - INFO - 127.0.0.1 - - [03/Jan/2026 22:13:42] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 22:13:51,029 - INFO - 127.0.0.1 - - [03/Jan/2026 22:13:51] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:13:54,863 - INFO - 127.0.0.1 - - [03/Jan/2026 22:13:54] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=5 HTTP/1.1" 200 -
+2026-01-03 22:14:04,944 - INFO - 127.0.0.1 - - [03/Jan/2026 22:14:04] "GET /api/search-papers?query=MF&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:14:05,768 - INFO - 127.0.0.1 - - [03/Jan/2026 22:14:05] "GET /api/search-papers?query=MF-&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:14:06,474 - INFO - 127.0.0.1 - - [03/Jan/2026 22:14:06] "GET /api/search-papers?query=MF-C&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:14:07,103 - INFO - 127.0.0.1 - - [03/Jan/2026 22:14:07] "GET /api/search-papers?query=MF-Cli&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:14:31,541 - INFO - 127.0.0.1 - - [03/Jan/2026 22:14:31] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:16:15,165 - INFO - 127.0.0.1 - - [03/Jan/2026 22:16:15] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 22:16:24,404 - INFO - 127.0.0.1 - - [03/Jan/2026 22:16:24] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:16:25,938 - INFO - 127.0.0.1 - - [03/Jan/2026 22:16:25] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=5 HTTP/1.1" 200 -
+2026-01-03 22:19:24,071 - INFO - 127.0.0.1 - - [03/Jan/2026 22:19:24] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:19:29,704 - INFO - 127.0.0.1 - - [03/Jan/2026 22:19:29] "GET /api/search-papers?query=ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:19:38,865 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 22:19:38,865 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 22:19:40,776 - INFO - 127.0.0.1 - - [03/Jan/2026 22:19:40] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:19:57,888 - INFO - 127.0.0.1 - - [03/Jan/2026 22:19:57] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:19:58,821 - INFO - 127.0.0.1 - - [03/Jan/2026 22:19:58] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:20:33,640 - INFO - 127.0.0.1 - - [03/Jan/2026 22:20:33] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 22:32:38,776 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 22:32:38,777 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 22:33:39,176 - INFO - 127.0.0.1 - - [03/Jan/2026 22:33:39] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 22:34:04,706 - INFO - 127.0.0.1 - - [03/Jan/2026 22:34:04] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:34:07,624 - INFO - 127.0.0.1 - - [03/Jan/2026 22:34:07] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 22:40:55,934 - INFO - 127.0.0.1 - - [03/Jan/2026 22:40:55] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 23:01:54,672 - INFO - 127.0.0.1 - - [03/Jan/2026 23:01:54] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:03:42,561 - INFO - 127.0.0.1 - - [03/Jan/2026 23:03:42] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:03:43,702 - INFO - 127.0.0.1 - - [03/Jan/2026 23:03:43] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:03:52,469 - INFO - 127.0.0.1 - - [03/Jan/2026 23:03:52] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:03:53,349 - INFO - 127.0.0.1 - - [03/Jan/2026 23:03:53] "GET /api/search-papers?query=Advc&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:06:05,587 - INFO - 127.0.0.1 - - [03/Jan/2026 23:06:05] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:06:29,130 - INFO - 127.0.0.1 - - [03/Jan/2026 23:06:29] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:09:56,415 - INFO - 127.0.0.1 - - [03/Jan/2026 23:09:56] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 23:09:56,872 - INFO - 127.0.0.1 - - [03/Jan/2026 23:09:56] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 23:10:04,979 - INFO - 127.0.0.1 - - [03/Jan/2026 23:10:04] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:11:06,073 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:06] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:11:27,040 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:27] "GET /api/search-papers?query=Ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:11:28,074 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:28] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:11:33,938 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:33] "GET /api/search-papers?query=Adversarial&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:11:44,221 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:44] "GET /api/search-papers?query=Are&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:11:57,764 - INFO - 127.0.0.1 - - [03/Jan/2026 23:11:57] "GET /api/search-papers?query=Adver&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:14:06,244 - INFO - 127.0.0.1 - - [03/Jan/2026 23:14:06] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:14:28,138 - INFO - 127.0.0.1 - - [03/Jan/2026 23:14:28] "GET /api/search-papers?query=aD&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:15:38,626 - INFO - 127.0.0.1 - - [03/Jan/2026 23:15:38] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:15:43,165 - INFO - 127.0.0.1 - - [03/Jan/2026 23:15:43] "GET /api/search-papers?query=aD&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:16:02,864 - INFO - 127.0.0.1 - - [03/Jan/2026 23:16:02] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:23:41,971 - INFO - 127.0.0.1 - - [03/Jan/2026 23:23:41] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:23:43,599 - INFO - 127.0.0.1 - - [03/Jan/2026 23:23:43] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:23:56,668 - INFO - 127.0.0.1 - - [03/Jan/2026 23:23:56] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:24:02,462 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:02] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 23:24:02,614 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:02] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 23:24:06,948 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:06] "GET /api/papers?conf=all&page=1&size=9 HTTP/1.1" 200 -
+2026-01-03 23:24:08,863 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:08] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-03 23:24:13,199 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:13] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:24:18,105 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:18] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:24:24,695 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:24] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 23:24:25,034 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:25] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 23:24:25,429 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:25] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 23:24:30,061 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:30] "GET /api/papers?conf=all&page=1&size=9&keywords=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks HTTP/1.1" 200 -
+2026-01-03 23:24:30,633 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:30] "GET /api/papers?conf=all&page=1&size=9 HTTP/1.1" 200 -
+2026-01-03 23:24:33,597 - INFO - 127.0.0.1 - - [03/Jan/2026 23:24:33] "GET /api/papers?conf=all&page=1&size=9&keywords=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks HTTP/1.1" 200 -
+2026-01-03 23:27:20,364 - INFO - 127.0.0.1 - - [03/Jan/2026 23:27:20] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 23:27:20,844 - INFO - 127.0.0.1 - - [03/Jan/2026 23:27:20] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 23:27:22,207 - INFO - 127.0.0.1 - - [03/Jan/2026 23:27:22] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:27:24,318 - INFO - 127.0.0.1 - - [03/Jan/2026 23:27:24] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=20 HTTP/1.1" 200 -
+2026-01-03 23:29:50,172 - INFO - 127.0.0.1 - - [03/Jan/2026 23:29:50] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:29:52,526 - INFO - 127.0.0.1 - - [03/Jan/2026 23:29:52] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:29:58,220 - INFO - 127.0.0.1 - - [03/Jan/2026 23:29:58] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:30:11,740 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 23:30:11,740 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 23:31:09,090 - INFO - 127.0.0.1 - - [03/Jan/2026 23:31:09] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:31:11,469 - INFO - 127.0.0.1 - - [03/Jan/2026 23:31:11] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:31:45,381 - INFO - 127.0.0.1 - - [03/Jan/2026 23:31:45] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:31:56,883 - INFO - 127.0.0.1 - - [03/Jan/2026 23:31:56] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:35:13,279 - INFO - 127.0.0.1 - - [03/Jan/2026 23:35:13] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:35:16,278 - INFO - 127.0.0.1 - - [03/Jan/2026 23:35:16] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:35:41,901 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 23:35:41,901 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 23:35:44,264 - INFO - 127.0.0.1 - - [03/Jan/2026 23:35:44] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:35:47,669 - INFO - 127.0.0.1 - - [03/Jan/2026 23:35:47] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:40:23,900 - INFO - 127.0.0.1 - - [03/Jan/2026 23:40:23] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:40:25,797 - INFO - 127.0.0.1 - - [03/Jan/2026 23:40:25] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:40:37,143 - INFO - 127.0.0.1 - - [03/Jan/2026 23:40:37] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:40:37,474 - INFO - 127.0.0.1 - - [03/Jan/2026 23:40:37] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-03 23:41:14,692 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:14] "GET /api/search-papers?query=Adas&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:41:18,629 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:18] "OPTIONS /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-03 23:41:18,954 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:18] "POST /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-03 23:41:19,208 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:19] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:41:38,243 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:38] "OPTIONS /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-03 23:41:38,578 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:38] "POST /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-03 23:41:38,823 - INFO - 127.0.0.1 - - [03/Jan/2026 23:41:38] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:42:15,138 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:15] "OPTIONS /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:42:15,465 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:15] "POST /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:42:15,718 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:15] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:42:22,846 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:22] "GET /api/search-papers?query=sdaa&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:42:25,524 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:25] "GET /api/search-papers?query=sda&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:42:25,980 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:25] "GET /api/search-papers?query=sd&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:42:36,726 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:36] "GET /api/search-papers?query=ad&limit=10 HTTP/1.1" 200 -
+2026-01-03 23:42:38,395 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:38] "OPTIONS /api/phenomena/3b13aa7c-55b7-45df-8215-67d2fb17a079 HTTP/1.1" 200 -
+2026-01-03 23:42:38,710 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:38] "POST /api/phenomena/3b13aa7c-55b7-45df-8215-67d2fb17a079 HTTP/1.1" 200 -
+2026-01-03 23:42:38,974 - INFO - 127.0.0.1 - - [03/Jan/2026 23:42:38] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:43:06,288 - INFO - 127.0.0.1 - - [03/Jan/2026 23:43:06] "OPTIONS /api/phenomena/merge HTTP/1.1" 200 -
+2026-01-03 23:43:06,611 - INFO - 127.0.0.1 - - [03/Jan/2026 23:43:06] "POST /api/phenomena/merge HTTP/1.1" 200 -
+2026-01-03 23:43:06,879 - INFO - 127.0.0.1 - - [03/Jan/2026 23:43:06] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:54:52,589 - INFO - 127.0.0.1 - - [03/Jan/2026 23:54:52] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:54:59,691 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-03 23:54:59,691 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 23:55:02,719 - INFO - 127.0.0.1 - - [03/Jan/2026 23:55:02] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:57:42,028 - INFO - 127.0.0.1 - - [03/Jan/2026 23:57:42] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-03 23:59:56,954 - INFO - 127.0.0.1 - - [03/Jan/2026 23:59:56] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:00:15,679 - INFO - 127.0.0.1 - - [04/Jan/2026 00:00:15] "OPTIONS /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-04 00:00:15,993 - INFO - 127.0.0.1 - - [04/Jan/2026 00:00:15] "DELETE /api/phenomena/eac25185-fc0e-42aa-8fff-5bb0e167a1e0 HTTP/1.1" 200 -
+2026-01-04 00:00:16,257 - INFO - 127.0.0.1 - - [04/Jan/2026 00:00:16] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:00:20,413 - INFO - 127.0.0.1 - - [04/Jan/2026 00:00:20] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:02:50,447 - INFO - 127.0.0.1 - - [04/Jan/2026 00:02:50] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:09:35,095 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-04 00:09:35,095 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-04 00:09:41,133 - INFO - 127.0.0.1 - - [04/Jan/2026 00:09:41] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:12:02,038 - INFO - 127.0.0.1 - - [04/Jan/2026 00:12:02] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:12:04,809 - INFO - 127.0.0.1 - - [04/Jan/2026 00:12:04] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:14:11,722 - INFO - 127.0.0.1 - - [04/Jan/2026 00:14:11] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:14:14,093 - INFO - 127.0.0.1 - - [04/Jan/2026 00:14:14] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:14:31,657 - INFO - 127.0.0.1 - - [04/Jan/2026 00:14:31] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:14:35,991 - INFO - 127.0.0.1 - - [04/Jan/2026 00:14:35] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:14:56,505 - INFO - 127.0.0.1 - - [04/Jan/2026 00:14:56] "GET /api/search-papers?query=Tear&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:16:08,549 - INFO - 127.0.0.1 - - [04/Jan/2026 00:16:08] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:16:10,540 - INFO - 127.0.0.1 - - [04/Jan/2026 00:16:10] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-04 00:19:18,389 - INFO - 127.0.0.1 - - [04/Jan/2026 00:19:18] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:19:31,555 - INFO - 127.0.0.1 - - [04/Jan/2026 00:19:31] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&exact=true HTTP/1.1" 200 -
+2026-01-04 00:19:48,938 - INFO - 127.0.0.1 - - [04/Jan/2026 00:19:48] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:19:51,626 - INFO - 127.0.0.1 - - [04/Jan/2026 00:19:51] "GET /api/search-papers?query=MF-CLIP:%20Leveraging%20CLIP%20as%20Surrogate%20Models%20for%20No-box%20Adversarial%20Attacks&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:20:11,537 - INFO - 127.0.0.1 - - [04/Jan/2026 00:20:11] "GET /api/search-papers?query=Tear&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:20:20,407 - INFO - 127.0.0.1 - - [04/Jan/2026 00:20:20] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:23:05,548 - INFO - 127.0.0.1 - - [04/Jan/2026 00:23:05] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:26:16,183 - INFO - 127.0.0.1 - - [04/Jan/2026 00:26:16] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:26:36,844 - INFO - 127.0.0.1 - - [04/Jan/2026 00:26:36] "GET /api/search-papers?query=Te&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:26:54,100 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-04 00:26:54,101 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-04 00:26:56,700 - INFO - 127.0.0.1 - - [04/Jan/2026 00:26:56] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:27:04,233 - INFO - 127.0.0.1 - - [04/Jan/2026 00:27:04] "GET /api/search-papers?query=Te&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:29:05,321 - INFO - 127.0.0.1 - - [04/Jan/2026 00:29:05] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:29:13,648 - INFO - 127.0.0.1 - - [04/Jan/2026 00:29:13] "GET /api/search-papers?query=Tear&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:30:54,458 - INFO - 127.0.0.1 - - [04/Jan/2026 00:30:54] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:31:02,809 - INFO - 127.0.0.1 - - [04/Jan/2026 00:31:02] "GET /api/search-papers?query=Te&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:31:46,666 - INFO - 127.0.0.1 - - [04/Jan/2026 00:31:46] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:31:56,102 - INFO - 127.0.0.1 - - [04/Jan/2026 00:31:56] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:32:34,456 - INFO - 127.0.0.1 - - [04/Jan/2026 00:32:34] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:32:37,621 - INFO - 127.0.0.1 - - [04/Jan/2026 00:32:37] "GET /api/search-papers?query=Tear&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:32:41,423 - INFO - 127.0.0.1 - - [04/Jan/2026 00:32:41] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:33:37,074 - INFO - 127.0.0.1 - - [04/Jan/2026 00:33:37] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:34:48,783 - INFO - 127.0.0.1 - - [04/Jan/2026 00:34:48] "GET /api/search-papers?query=te&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:36:36,344 - INFO - 127.0.0.1 - - [04/Jan/2026 00:36:36] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:36:41,124 - INFO - 127.0.0.1 - - [04/Jan/2026 00:36:41] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:38:01,137 - INFO - 127.0.0.1 - - [04/Jan/2026 00:38:01] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:38:05,416 - INFO - 127.0.0.1 - - [04/Jan/2026 00:38:05] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:39:48,076 - INFO - 127.0.0.1 - - [04/Jan/2026 00:39:48] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:39:52,766 - INFO - 127.0.0.1 - - [04/Jan/2026 00:39:52] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:41:01,879 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:01] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:41:06,092 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:06] "GET /api/search-papers?query=Tea&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:41:17,277 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:17] "OPTIONS /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-04 00:41:17,543 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:17] "POST /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-04 00:41:17,589 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:17] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:41:34,561 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:34] "GET /api/search-papers?query=We&limit=10 HTTP/1.1" 200 -
+2026-01-04 00:41:38,796 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:38] "OPTIONS /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:41:39,086 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:39] "POST /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:41:39,110 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:39] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:41:57,694 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:57] "OPTIONS /api/problem-solutions/merge HTTP/1.1" 200 -
+2026-01-04 00:41:58,027 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:58] "POST /api/problem-solutions/merge HTTP/1.1" 200 -
+2026-01-04 00:41:58,261 - INFO - 127.0.0.1 - - [04/Jan/2026 00:41:58] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:42:08,993 - INFO - 127.0.0.1 - - [04/Jan/2026 00:42:08] "GET /api/search-papers?query=How%20Powerful%20are%20Graph%20Neural%20Networks?&limit=1&exact=true HTTP/1.1" 200 -
+2026-01-04 00:42:30,522 - INFO - 127.0.0.1 - - [04/Jan/2026 00:42:30] "OPTIONS /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-04 00:42:30,804 - INFO - 127.0.0.1 - - [04/Jan/2026 00:42:30] "DELETE /api/problem-solutions/69101cb9-1e9f-4446-bb3a-d655109ca2ee HTTP/1.1" 200 -
+2026-01-04 00:42:30,838 - INFO - 127.0.0.1 - - [04/Jan/2026 00:42:30] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:42:39,556 - INFO - 127.0.0.1 - - [04/Jan/2026 00:42:39] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:43:40,083 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:40] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:43:43,596 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:43] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:43:55,768 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:55] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:43:57,595 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:57] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:43:57,921 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:57] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:43:58,355 - INFO - 127.0.0.1 - - [04/Jan/2026 00:43:58] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:44:05,685 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:05] "OPTIONS /api/extraction/publish HTTP/1.1" 200 -
+2026-01-04 00:44:06,059 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:06] "POST /api/extraction/publish HTTP/1.1" 200 -
+2026-01-04 00:44:14,324 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:14] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:44:57,819 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:57] "OPTIONS /api/phenomena/22ad974f-bfc9-43a0-bf2d-475e2e95d598 HTTP/1.1" 200 -
+2026-01-04 00:44:58,085 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:58] "DELETE /api/phenomena/22ad974f-bfc9-43a0-bf2d-475e2e95d598 HTTP/1.1" 200 -
+2026-01-04 00:44:58,128 - INFO - 127.0.0.1 - - [04/Jan/2026 00:44:58] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:45:02,489 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:02] "OPTIONS /api/phenomena/8a1226e7-fa1a-4c93-a244-e3eba76ea1f6 HTTP/1.1" 200 -
+2026-01-04 00:45:02,808 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:02] "DELETE /api/phenomena/8a1226e7-fa1a-4c93-a244-e3eba76ea1f6 HTTP/1.1" 200 -
+2026-01-04 00:45:03,064 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:03] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:45:06,147 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:06] "OPTIONS /api/phenomena/e2785997-9dd7-4909-9c34-87bb9531932e HTTP/1.1" 200 -
+2026-01-04 00:45:06,461 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:06] "DELETE /api/phenomena/e2785997-9dd7-4909-9c34-87bb9531932e HTTP/1.1" 200 -
+2026-01-04 00:45:06,724 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:06] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:45:09,955 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:09] "OPTIONS /api/phenomena/e2636575-3605-4adb-8895-d6a06f7340aa HTTP/1.1" 200 -
+2026-01-04 00:45:10,266 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:10] "DELETE /api/phenomena/e2636575-3605-4adb-8895-d6a06f7340aa HTTP/1.1" 200 -
+2026-01-04 00:45:10,528 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:10] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:45:11,591 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:11] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:14,771 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:14] "OPTIONS /api/problem-solutions/ab9c418b-6698-43c7-82ee-b7838787b967 HTTP/1.1" 200 -
+2026-01-04 00:45:15,052 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:15] "DELETE /api/problem-solutions/ab9c418b-6698-43c7-82ee-b7838787b967 HTTP/1.1" 200 -
+2026-01-04 00:45:15,087 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:15] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:18,346 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:18] "OPTIONS /api/problem-solutions/cec0291e-bbe4-40ad-a11a-383cddb0621a HTTP/1.1" 200 -
+2026-01-04 00:45:18,692 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:18] "DELETE /api/problem-solutions/cec0291e-bbe4-40ad-a11a-383cddb0621a HTTP/1.1" 200 -
+2026-01-04 00:45:18,922 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:18] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:22,342 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:22] "OPTIONS /api/problem-solutions/655ec3aa-1471-4afb-844c-e9e174ed1008 HTTP/1.1" 200 -
+2026-01-04 00:45:22,669 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:22] "DELETE /api/problem-solutions/655ec3aa-1471-4afb-844c-e9e174ed1008 HTTP/1.1" 200 -
+2026-01-04 00:45:22,922 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:22] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:26,298 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:26] "OPTIONS /api/problem-solutions/8d195ba9-1c05-4623-be6e-f5204ec077fc HTTP/1.1" 200 -
+2026-01-04 00:45:26,626 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:26] "DELETE /api/problem-solutions/8d195ba9-1c05-4623-be6e-f5204ec077fc HTTP/1.1" 200 -
+2026-01-04 00:45:26,881 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:26] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:35,523 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:35] "OPTIONS /api/problem-solutions/4f64dce5-2b66-4325-8777-feb859d1b1f9 HTTP/1.1" 200 -
+2026-01-04 00:45:35,841 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:35] "DELETE /api/problem-solutions/4f64dce5-2b66-4325-8777-feb859d1b1f9 HTTP/1.1" 200 -
+2026-01-04 00:45:36,107 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:36] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:39,535 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:39] "OPTIONS /api/problem-solutions/efa8d3e2-2cd9-4cfe-b1c2-75c7bf4928b1 HTTP/1.1" 200 -
+2026-01-04 00:45:39,853 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:39] "DELETE /api/problem-solutions/efa8d3e2-2cd9-4cfe-b1c2-75c7bf4928b1 HTTP/1.1" 200 -
+2026-01-04 00:45:40,108 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:40] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:43,156 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:43] "OPTIONS /api/problem-solutions/43465071-29ee-4812-bdb9-ddf80949742e HTTP/1.1" 200 -
+2026-01-04 00:45:43,468 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:43] "DELETE /api/problem-solutions/43465071-29ee-4812-bdb9-ddf80949742e HTTP/1.1" 200 -
+2026-01-04 00:45:43,725 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:43] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 00:45:52,697 - INFO - 127.0.0.1 - - [04/Jan/2026 00:45:52] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:46:04,133 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:04] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 00:46:16,720 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:16] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:46:18,564 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:18] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:46:18,570 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:18] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:46:19,324 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:19] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:46:31,865 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:31] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 00:46:32,131 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:32] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 00:46:35,243 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:35] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:46:37,221 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:37] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:46:37,241 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:37] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:46:37,977 - INFO - 127.0.0.1 - - [04/Jan/2026 00:46:37] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:01,394 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:01] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:01,399 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:01] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:02,139 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:02] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:05,260 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:05] "GET /api/theme_papers?theme=Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:05,264 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:05] "GET /api/theme-analysis/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:06,025 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:06] "GET /api/theme-metadata-stats/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:07,740 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:07] "GET /api/theme_papers?theme=DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:07,744 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:07] "GET /api/theme-analysis/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:08,500 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:08] "GET /api/theme-metadata-stats/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:10,645 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:10] "GET /api/theme_papers?theme=Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:10,953 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:10] "GET /api/theme-analysis/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:11,097 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:11] "GET /api/theme-metadata-stats/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:13,404 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:13] "GET /api/theme_papers?theme=DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:13,718 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:13] "GET /api/theme-analysis/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:13,829 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:13] "GET /api/theme-metadata-stats/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:16,048 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:16] "GET /api/theme_papers?theme=Defense:%20VLM%20Jailbreak HTTP/1.1" 200 -
+2026-01-04 00:51:16,076 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:16] "GET /api/theme-analysis/Defense:%20VLM%20Jailbreak HTTP/1.1" 200 -
+2026-01-04 00:51:16,824 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:16] "GET /api/theme-metadata-stats/Defense:%20VLM%20Jailbreak HTTP/1.1" 200 -
+2026-01-04 00:51:19,110 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:19] "GET /api/theme_papers?theme=Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:19,114 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:19] "GET /api/theme-analysis/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:19,865 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:19] "GET /api/theme-metadata-stats/Defense:%20VLM%20Backdoor HTTP/1.1" 200 -
+2026-01-04 00:51:22,021 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:22] "GET /api/theme_papers?theme=DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:22,027 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:22] "GET /api/theme-analysis/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:22,768 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:22] "GET /api/theme-metadata-stats/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 00:51:24,954 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:24] "GET /api/theme_papers?theme=LLM%20Unlearning HTTP/1.1" 200 -
+2026-01-04 00:51:24,958 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:24] "GET /api/theme-analysis/LLM%20Unlearning HTTP/1.1" 200 -
+2026-01-04 00:51:25,698 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:25] "GET /api/theme-metadata-stats/LLM%20Unlearning HTTP/1.1" 200 -
+2026-01-04 00:51:27,939 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:27] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:27,945 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:27] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:28,680 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:28] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:32,196 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:32] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:32,201 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:32] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:32,945 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:32] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:36,195 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:36] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:36,200 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:36] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:36,948 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:36] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:40,860 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:40] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:40,865 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:40] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:41,608 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:41] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:45,241 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:45] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:45,246 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:45] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:51:45,984 - INFO - 127.0.0.1 - - [04/Jan/2026 00:51:45] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:06,323 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:06] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:53:08,533 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:08] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:08,840 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:08] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:09,272 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:09] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:12,406 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:12] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:12,724 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:12] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:53:13,169 - INFO - 127.0.0.1 - - [04/Jan/2026 00:53:13] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:54:59,919 - INFO - 127.0.0.1 - - [04/Jan/2026 00:54:59] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:55:02,340 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:02] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:55:02,650 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:02] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:55:03,093 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:03] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:55:07,531 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:07] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:55:07,854 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:07] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:55:08,290 - INFO - 127.0.0.1 - - [04/Jan/2026 00:55:08] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:31,818 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:31] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 00:56:34,979 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:34] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:35,322 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:35] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:35,753 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:35] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:39,911 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:39] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:40,226 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:40] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:40,657 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:40] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:45,847 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:45] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:46,163 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:46] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:46,592 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:46] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 00:56:50,221 - INFO - 127.0.0.1 - - [04/Jan/2026 00:56:50] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:57:19,794 - INFO - 开始下载: https://openaccess.thecvf.com/content/CVPR2025/papers/Hossain_SLADE_Shielding_against_Dual_Exploits_in_Large_Vision-Language_Models_CVPR_2025_paper.pdf
+2026-01-04 00:57:23,857 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\Hossain_SLADE_Shielding_against_Dual_Exploits_in_Large_Vision-Language_Models_CVPR_2025_paper.pdf
+2026-01-04 00:57:38,269 - INFO - 127.0.0.1 - - [04/Jan/2026 00:57:38] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:57:39,311 - INFO - 127.0.0.1 - - [04/Jan/2026 00:57:39] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:57:50,648 - INFO - 开始下载: https://openaccess.thecvf.com/content/ICCV2025/papers/Fang_One_Perturbation_is_Enough_On_Generating_Universal_Adversarial_Perturbations_against_ICCV_2025_paper.pdf
+2026-01-04 00:57:52,611 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\Fang_One_Perturbation_is_Enough_On_Generating_Universal_Adversarial_Perturbations_against_ICCV_2025_paper.pdf
+2026-01-04 00:58:06,529 - INFO - 127.0.0.1 - - [04/Jan/2026 00:58:06] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:58:07,317 - INFO - 127.0.0.1 - - [04/Jan/2026 00:58:07] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:58:22,320 - INFO - 开始下载: https://arxiv.org/pdf/2502.14976v1
+2026-01-04 00:58:25,548 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2502.14976.pdf
+2026-01-04 00:58:44,990 - INFO - 127.0.0.1 - - [04/Jan/2026 00:58:44] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:58:46,308 - INFO - 127.0.0.1 - - [04/Jan/2026 00:58:46] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:59:00,593 - INFO - 开始下载: https://arxiv.org/pdf/2504.01735v1
+2026-01-04 00:59:02,211 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2504.01735.pdf
+2026-01-04 00:59:17,361 - INFO - 127.0.0.1 - - [04/Jan/2026 00:59:17] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:59:18,303 - INFO - 127.0.0.1 - - [04/Jan/2026 00:59:18] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:59:36,341 - INFO - 开始下载: https://arxiv.org/pdf/2504.04858v3
+2026-01-04 00:59:38,902 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2504.04858.pdf
+2026-01-04 00:59:50,237 - INFO - 127.0.0.1 - - [04/Jan/2026 00:59:50] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:59:50,745 - INFO - 127.0.0.1 - - [04/Jan/2026 00:59:50] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 00:59:59,856 - INFO - 开始下载: https://arxiv.org/pdf/2504.14395v1
+2026-01-04 01:00:06,801 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2504.14395.pdf
+2026-01-04 01:00:28,554 - INFO - 127.0.0.1 - - [04/Jan/2026 01:00:28] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:00:29,063 - INFO - 127.0.0.1 - - [04/Jan/2026 01:00:29] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:00:43,380 - INFO - 开始下载: https://arxiv.org/pdf/2506.03933v1
+2026-01-04 01:00:46,707 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2506.03933.pdf
+2026-01-04 01:00:57,815 - INFO - 127.0.0.1 - - [04/Jan/2026 01:00:57] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:00:58,324 - INFO - 127.0.0.1 - - [04/Jan/2026 01:00:58] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:01:11,832 - INFO - 开始下载: https://arxiv.org/pdf/2508.05237v1
+2026-01-04 01:01:14,046 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\2508.05237.pdf
+2026-01-04 01:01:35,269 - INFO - 127.0.0.1 - - [04/Jan/2026 01:01:35] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:01:35,785 - INFO - 127.0.0.1 - - [04/Jan/2026 01:01:35] "OPTIONS /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:01:59,545 - INFO - 开始下载: https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/06118.pdf
+2026-01-04 01:02:02,957 - INFO - 下载成功: d:\Workspace\self_tools\ZIAN_papers\api\utils\..\..\cache\pdf_files\06118.pdf
+2026-01-04 01:02:16,074 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:16] "POST /api/extract/paper HTTP/1.1" 200 -
+2026-01-04 01:02:24,278 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:24] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:02:24,614 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:24] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:02:25,049 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:25] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:02:39,193 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:39] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 01:02:39,524 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:39] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 01:02:41,056 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:41] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 01:02:41,198 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:41] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 01:02:51,677 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:51] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 01:02:54,083 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:54] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 01:02:56,429 - INFO - 127.0.0.1 - - [04/Jan/2026 01:02:56] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 01:03:03,421 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:03] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 01:03:05,068 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:05] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 01:03:11,799 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:11] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 01:03:14,756 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:14] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 01:03:15,027 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:15] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 01:03:17,561 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:17] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 01:03:17,724 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:17] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 01:03:22,020 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:22] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 01:03:23,665 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:23] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:03:23,986 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:23] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:03:24,430 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:24] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 01:03:26,175 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:26] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 01:03:26,502 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:26] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 01:03:31,184 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:31] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 01:03:31,498 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:31] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 01:03:36,314 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:36] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 01:03:36,626 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:36] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 01:03:38,078 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:38] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 01:03:44,609 - INFO - 127.0.0.1 - - [04/Jan/2026 01:03:44] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 14:55:03,791 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:03] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 14:55:04,283 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:04] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:55:08,569 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:08] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:55:08,898 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:08] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:55:13,087 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:13] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 14:55:13,263 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:13] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:55:14,728 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:14] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:55:16,022 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:16] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 14:55:17,376 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:17] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 14:55:17,926 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:17] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 14:55:24,142 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:24] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:55:26,233 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:26] "GET /api/theme_papers?theme=DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 14:55:26,545 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:26] "GET /api/theme-analysis/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 14:55:27,008 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:27] "GET /api/theme-metadata-stats/DNN%20Explainability HTTP/1.1" 200 -
+2026-01-04 14:55:40,443 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:40] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:55:40,761 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:40] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:55:45,445 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:45] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:55:45,764 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:45] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:55:50,453 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:50] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:55:50,767 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:50] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:55:55,449 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:55] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:55:55,759 - INFO - 127.0.0.1 - - [04/Jan/2026 14:55:55] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:56:00,448 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:00] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:56:00,761 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:00] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:56:05,441 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:05] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 14:56:05,748 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:05] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 14:56:10,669 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:10] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:56:14,754 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:14] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 14:56:14,760 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:14] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 14:56:15,532 - INFO - 127.0.0.1 - - [04/Jan/2026 14:56:15] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 14:57:43,512 - INFO - 127.0.0.1 - - [04/Jan/2026 14:57:43] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:57:57,318 - INFO - 127.0.0.1 - - [04/Jan/2026 14:57:57] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 14:57:59,442 - INFO - 127.0.0.1 - - [04/Jan/2026 14:57:59] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 14:57:59,448 - INFO - 127.0.0.1 - - [04/Jan/2026 14:57:59] "GET /api/theme-analysis/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 14:58:00,237 - INFO - 127.0.0.1 - - [04/Jan/2026 14:58:00] "GET /api/theme-metadata-stats/Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-04 15:00:30,892 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:30] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:31,156 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:31] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:00:35,779 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:35] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:36,091 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:36] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:00:40,579 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:40] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:40,892 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:40] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:00:45,579 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:45] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:45,894 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:45] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:00:50,578 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:50] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:50,884 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:50] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:00:55,787 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:55] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:00:56,101 - INFO - 127.0.0.1 - - [04/Jan/2026 15:00:56] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:00,789 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:00] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:01,099 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:01] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:05,791 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:05] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:06,110 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:06] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:10,785 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:10] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:11,100 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:11] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:15,775 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:15] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:16,087 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:16] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:20,786 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:20] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:21,107 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:21] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:25,784 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:25] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:26,107 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:26] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:30,783 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:30] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:31,096 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:31] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:35,793 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:35] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:36,112 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:36] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:40,580 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:40] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:40,888 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:40] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:45,784 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:45] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:01:46,097 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:46] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:01:48,627 - INFO - 127.0.0.1 - - [04/Jan/2026 15:01:48] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:04:53,622 - INFO - 127.0.0.1 - - [04/Jan/2026 15:04:53] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:04:55,321 - INFO - 127.0.0.1 - - [04/Jan/2026 15:04:55] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:07:43,477 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5000
+2026-01-04 15:07:43,477 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-04 15:07:47,843 - INFO - 127.0.0.1 - - [04/Jan/2026 15:07:47] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:07:50,581 - INFO - 127.0.0.1 - - [04/Jan/2026 15:07:50] "GET /api/theme_papers?theme=DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 15:07:50,900 - INFO - 127.0.0.1 - - [04/Jan/2026 15:07:50] "GET /api/theme-analysis/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 15:07:51,342 - INFO - 127.0.0.1 - - [04/Jan/2026 15:07:51] "GET /api/theme-metadata-stats/DNN%20Adversarial HTTP/1.1" 200 -
+2026-01-04 15:08:03,404 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:03] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:08:03,716 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:03] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:08:05,858 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:05] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:08:18,054 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:18] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 15:08:19,600 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:19] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:08:23,495 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:23] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:08:24,956 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:24] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:08:25,276 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:25] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:08:26,154 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:26] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 15:08:26,298 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:26] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:08:30,394 - INFO - 127.0.0.1 - - [04/Jan/2026 15:08:30] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:09:36,707 - INFO - 127.0.0.1 - - [04/Jan/2026 15:09:36] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 15:09:37,151 - INFO - 127.0.0.1 - - [04/Jan/2026 15:09:37] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:09:40,870 - INFO - 127.0.0.1 - - [04/Jan/2026 15:09:40] "GET /api/papers?conf=all&page=1&size=9 HTTP/1.1" 200 -
+2026-01-04 15:09:44,961 - INFO - 127.0.0.1 - - [04/Jan/2026 15:09:44] "GET /api/papers?conf=all&page=1&size=9&keywords=Adversarial HTTP/1.1" 200 -
+2026-01-04 15:11:18,386 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:18] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:11:18,652 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:18] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:11:22,023 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:22] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:11:30,488 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:30] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:11:33,054 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:33] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:11:40,054 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:40] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 15:11:48,198 - INFO - 127.0.0.1 - - [04/Jan/2026 15:11:48] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:12:43,776 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:43] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:12:45,861 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:45] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:12:47,526 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:47] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:12:50,390 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:50] "GET /api/problem-solutions HTTP/1.1" 200 -
+2026-01-04 15:12:52,000 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:52] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:12:52,717 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:52] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:12:53,730 - INFO - 127.0.0.1 - - [04/Jan/2026 15:12:53] "GET /api/crawler/schedule HTTP/1.1" 200 -
+2026-01-04 15:13:01,839 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:01] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 15:13:01,995 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:01] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:13:03,426 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:03] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-04 15:13:03,692 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:03] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-04 15:13:05,386 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:05] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-04 15:13:05,562 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:05] "GET /api/themes HTTP/1.1" 200 -
+2026-01-04 15:13:13,061 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:13] "GET /api/papers?conf=all&page=1&size=9 HTTP/1.1" 200 -
+2026-01-04 15:13:23,947 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:23] "GET /api/papers?conf=all&page=1&size=9&keywords=Adversarial HTTP/1.1" 200 -
+2026-01-04 15:13:30,745 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:30] "GET /api/papers?conf=all&page=2&size=9&keywords=Adversarial HTTP/1.1" 200 -
+2026-01-04 15:13:37,051 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:37] "GET /api/papers?conf=all&page=1&size=9&keywords=Adversarial%20VLLM HTTP/1.1" 200 -
+2026-01-04 15:13:41,086 - INFO - 127.0.0.1 - - [04/Jan/2026 15:13:41] "GET /api/papers?conf=all&page=1&size=9&keywords=Adversarial;VLLM HTTP/1.1" 200 -
+2026-01-04 15:16:34,772 - INFO - 127.0.0.1 - - [04/Jan/2026 15:16:34] "GET /api/phenomena HTTP/1.1" 200 -
+2026-01-04 15:16:38,377 - INFO - 127.0.0.1 - - [04/Jan/2026 15:16:38] "GET /api/phenomena HTTP/1.1" 200 -

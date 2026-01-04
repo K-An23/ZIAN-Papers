@@ -37,14 +37,18 @@ def upload_file(file_path, user):
                 "type": "PDF"  # 设置文件类型为PDF
             }
 
-            response = requests.post(upload_url, headers=headers, files=files, data=data)
-            # response = requests.post(upload_url, headers=headers, files=files, timeout=30, data=data)
+            response = requests.post(upload_url, headers=headers, files=files, data=data, timeout=60)
 
             if response.status_code == 201:  # 201 表示创建成功
                 return response.json().get("id")  # 获取上传的文件 ID
             else:
-                logger.error(f"文件上传失败 - 文件: {file_path}, 状态码: {response.status_code}, 响应: {response.text}")
+                error_msg = f"HTTP {response.status_code}: {response.text[:200]}"
+                logger.error(f"文件上传失败 - 文件: {file_path}, {error_msg}")
                 return None
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"无法连接到API服务器: {str(e)}"
+        logger.error(f"文件上传异常 - 文件: {file_path}, {error_msg}")
+        return None
     except Exception as e:
         logger.error(f"文件上传异常 - 文件: {file_path}, 错误: {str(e)}")
         return None
@@ -70,15 +74,31 @@ def run_workflow(file_id, user, response_mode="blocking"):
     }
 
     try:
-        response = requests.post(workflow_url, headers=headers, json=data)
+        response = requests.post(workflow_url, headers=headers, json=data, timeout=120)
         if response.status_code == 200:
-            return response.json()
+            result = response.json()
+            # 检查工作流执行状态
+            if result.get('data', {}).get('status') == 'failed':
+                error_msg = result.get('data', {}).get('error', 'Unknown workflow error')
+                logger.error(f"工作流执行失败 - file_id: {file_id}, 错误: {error_msg}")
+                return {"status": "error", "message": f"Workflow failed: {error_msg}", "data": result}
+            return result
         else:
-            logger.error(f"工作流执行失败 - file_id: {file_id}, 状态码: {response.status_code}, 响应: {response.text}")
-            return {"status": "error", "message": f"Failed to execute workflow, status code: {response.status_code}"}
+            error_msg = f"HTTP {response.status_code}: {response.text[:200]}"
+            logger.error(f"工作流执行失败 - file_id: {file_id}, {error_msg}")
+            return {"status": "error", "message": error_msg}
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"无法连接到API服务器 ({workflow_url}): {str(e)}"
+        logger.error(f"工作流执行异常 - file_id: {file_id}, {error_msg}")
+        return {"status": "error", "message": error_msg}
+    except requests.exceptions.Timeout as e:
+        error_msg = f"API请求超时: {str(e)}"
+        logger.error(f"工作流执行异常 - file_id: {file_id}, {error_msg}")
+        return {"status": "error", "message": error_msg}
     except Exception as e:
-        logger.error(f"工作流执行异常 - file_id: {file_id}, 错误: {str(e)}")
-        return {"status": "error", "message": str(e)}
+        error_msg = f"API调用异常: {type(e).__name__} - {str(e)}"
+        logger.error(f"工作流执行异常 - file_id: {file_id}, {error_msg}")
+        return {"status": "error", "message": error_msg}
 
 
 if __name__ == "__main__":

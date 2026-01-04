@@ -6,6 +6,7 @@
     <title>主题详情 - 学术论文动态分析平台</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -79,19 +80,22 @@
     <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex items-center justify-between h-16">
-                <div class="flex items-center space-x-8">
-                    <div class="text-2xl font-bold text-gradient">📊 学术动态分析平台</div>
-                    <div class="hidden md:flex space-x-6">
-                        <a href="conferences.html" class="text-gray-300 hover:text-blue-400 px-3 py-2">会议论文集</a>
-                        <a href="index.html" class="text-gray-300 hover:text-blue-400 px-3 py-2">仪表盘</a>
-                        <a href="themes.html" class="text-white hover:text-blue-400 px-3 py-2">主题管理</a>
-                        <a href="search.html" class="text-gray-300 hover:text-blue-400 px-3 py-2">论文检索</a>
-                        <a href="config.html" class="text-gray-300 hover:text-blue-400 px-3 py-2">系统配置</a>
+                <div class="flex items-center space-x-6">
+                    <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文集</a>
+                        <a href="index.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="themes.html" class="text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="phenomena.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">实验现象</a>
+                        <a href="solutions.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">问题解决</a>
+                        <a href="config.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
                     </div>
                 </div>
-                <div class="flex items-center space-x-4">
-                    <div class="flex items-center text-sm text-gray-300">
-                        <span class="status-indicator"></span>系统正常运行
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center text-xs text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常</span>
                     </div>
                 </div>
             </div>
@@ -110,16 +114,94 @@
                 <p id="theme-desc" class="text-xl text-gray-300">加载中...</p>
             </section>
 
-            <!-- 总结输出框 -->
+            <!-- 统计分析展示区域 -->
             <section class="mb-8 glass-card rounded-xl p-6">
                 <div class="flex items-center justify-between mb-4">
-                    <h2 class="text-2xl font-bold text-white">📊 主题趋势分析</h2>
-                    <button onclick="generateThemeSummary()" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-medium transition-colors">
-                        🤖 生成分析
+                    <h2 class="text-2xl font-bold text-white">📊 主题分析</h2>
+                    <button id="btn-refresh-stats" onclick="refreshStats()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-colors">
+                        🔄 刷新统计
                     </button>
                 </div>
-                <div id="summary-output" class="markdown-body text-gray-200 bg-gray-900 bg-opacity-50 rounded-lg p-6 min-h-48">
-                    <p class="text-gray-400">点击"生成分析"按钮获取该主题的趋势分析...</p>
+                
+                <!-- 视图切换按钮 -->
+                <div class="flex gap-2 mb-4 overflow-x-auto">
+                    <button id="btn-view-trend" onclick="switchStatsView('trend')" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium text-sm whitespace-nowrap">
+                        📈 趋势分析
+                    </button>
+                    <button id="btn-view-models" onclick="switchStatsView('models')" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium text-sm whitespace-nowrap">
+                        🔬 实验模型
+                    </button>
+                    <button id="btn-view-baselines" onclick="switchStatsView('baselines')" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium text-sm whitespace-nowrap">
+                        ⚖️ 对比方法
+                    </button>
+                    <button id="btn-view-metrics" onclick="switchStatsView('metrics')" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium text-sm whitespace-nowrap">
+                        📏 评估指标
+                    </button>
+                    <button id="btn-view-datasets" onclick="switchStatsView('datasets')" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium text-sm whitespace-nowrap">
+                        💾 数据集
+                    </button>
+                </div>
+                
+                <!-- 趋势分析视图 -->
+                <div id="view-trend" class="stats-view">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-semibold text-white">主题趋势分析</h3>
+                        <div class="flex gap-2">
+                            <button onclick="generateThemeSummary()" class="px-3 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-sm">
+                                🤖 AI 生成
+                            </button>
+                            <button id="btn-edit-trend" onclick="editTrendAnalysis()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm">
+                                ✏️ 编辑
+                            </button>
+                        </div>
+                    </div>
+                    <div id="trend-view-mode">
+                        <div id="trend-content" class="markdown-body text-gray-200 bg-gray-900 bg-opacity-50 rounded-lg p-6 min-h-48">
+                            <p class="text-gray-400">点击"AI 生成"按钮获取该主题的趋势分析...</p>
+                        </div>
+                    </div>
+                    <div id="trend-edit-mode" class="hidden">
+                        <textarea id="trend-editor" 
+                                  class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                                  placeholder="在此编辑趋势分析内容（支持 Markdown 格式）"></textarea>
+                        <div class="flex gap-2 mt-2">
+                            <button onclick="saveTrendAnalysis()" class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded text-sm">💾 保存</button>
+                            <button onclick="cancelTrendEdit()" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded text-sm">取消</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 统计图表视图 -->
+                <div id="view-models" class="stats-view hidden">
+                    <h3 class="text-lg font-semibold text-white mb-4">实验模型统计</h3>
+                    <canvas id="chart-models" class="mb-4" style="max-height: 400px;"></canvas>
+                    <div id="details-models" class="bg-gray-900 bg-opacity-50 rounded-lg p-4 max-h-96 overflow-y-auto">
+                        <p class="text-gray-400">点击柱形查看详情</p>
+                    </div>
+                </div>
+                
+                <div id="view-baselines" class="stats-view hidden">
+                    <h3 class="text-lg font-semibold text-white mb-4">对比方法统计</h3>
+                    <canvas id="chart-baselines" class="mb-4" style="max-height: 400px;"></canvas>
+                    <div id="details-baselines" class="bg-gray-900 bg-opacity-50 rounded-lg p-4 max-h-96 overflow-y-auto">
+                        <p class="text-gray-400">点击柱形查看详情</p>
+                    </div>
+                </div>
+                
+                <div id="view-metrics" class="stats-view hidden">
+                    <h3 class="text-lg font-semibold text-white mb-4">评估指标统计</h3>
+                    <canvas id="chart-metrics" class="mb-4" style="max-height: 400px;"></canvas>
+                    <div id="details-metrics" class="bg-gray-900 bg-opacity-50 rounded-lg p-4 max-h-96 overflow-y-auto">
+                        <p class="text-gray-400">点击柱形查看详情</p>
+                    </div>
+                </div>
+                
+                <div id="view-datasets" class="stats-view hidden">
+                    <h3 class="text-lg font-semibold text-white mb-4">数据集统计</h3>
+                    <canvas id="chart-datasets" class="mb-4" style="max-height: 400px;"></canvas>
+                    <div id="details-datasets" class="bg-gray-900 bg-opacity-50 rounded-lg p-4 max-h-96 overflow-y-auto">
+                        <p class="text-gray-400">点击柱形查看详情</p>
+                    </div>
                 </div>
             </section>
 
@@ -127,11 +209,50 @@
             <section class="mb-8">
                 <div class="flex items-center justify-between mb-6">
                     <h2 class="text-2xl font-bold text-white">相关论文 (<span id="paper-count">0</span>)</h2>
-                    <button onclick="exportToJSON()" class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-medium transition-colors">
-                        💾 导出 JSON
+                    <div class="flex gap-2">
+                        <button id="btn-extract-theme" onclick="startThemeExtraction()" class="px-4 py-2 bg-orange-600 hover:bg-orange-500 text-white rounded-lg font-medium transition-colors">
+                            🔍 一键提取
+                        </button>
+                        <button onclick="exportToJSON()" class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-medium transition-colors">
+                            💾 导出 JSON
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 模式切换按钮 -->
+                <div class="flex gap-2 mb-4">
+                    <button id="btn-mode-cards" onclick="switchViewMode('cards')" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium transition-colors">
+                        📄 论文卡片
+                    </button>
+                    <button id="btn-mode-questions" onclick="switchViewMode('questions')" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium transition-colors">
+                        ❓ 问题卡片
                     </button>
                 </div>
+                
+                <!-- 提取进度条 -->
+                <div id="extraction-progress" class="mb-4 hidden glass-card rounded-xl p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-white font-medium">提取进度</span>
+                        <span id="extraction-status" class="text-gray-300 text-sm">准备中...</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-2.5 mb-2">
+                        <div id="extraction-progress-bar" class="bg-blue-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                    <div class="text-gray-400 text-sm">
+                        <span id="extraction-current">0</span> / <span id="extraction-total">0</span> 篇
+                    </div>
+                    <button onclick="cancelExtraction()" class="mt-2 px-3 py-1 bg-red-600 hover:bg-red-500 text-white text-sm rounded">
+                        取消
+                    </button>
+                </div>
+                
+                <!-- 论文卡片容器 -->
                 <div id="papers-container" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    <div class="text-center py-12 text-gray-400">加载中...</div>
+                </div>
+                
+                <!-- 问题卡片容器 -->
+                <div id="questions-container" class="hidden">
                     <div class="text-center py-12 text-gray-400">加载中...</div>
                 </div>
             </section>
@@ -148,44 +269,175 @@
     <!-- 总结内容弹窗 -->
     <div id="summary-modal"
          class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50"
-         style="display:none"
-         onclick="event.target === this && closeSummaryModal()">
-      <div class="glass-card rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto text-white mx-4" onclick="event.stopPropagation()">
+         style="display:none">
+      <div class="glass-card rounded-xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto text-white mx-4">
         <div class="flex justify-between items-center mb-4">
-          <h3 class="text-xl font-bold">📝 论文总结</h3>
+          <h3 class="text-xl font-bold">📝 论文详情</h3>
           <button onclick="closeSummaryModal()"
                   class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
         </div>
         <h4 id="summary-title" class="text-lg font-semibold text-blue-400 mb-4"></h4>
         
-        <!-- 查看模式：Markdown 渲染 -->
-        <div id="summary-view-mode">
-          <div id="summary-content" class="markdown-body text-gray-200 leading-relaxed"></div>
+        <!-- 标签页切换 -->
+        <div class="flex gap-2 mb-4 border-b border-gray-600">
+          <button id="tab-summary" onclick="switchTab('summary')" class="px-4 py-2 text-white border-b-2 border-blue-500">总结内容</button>
+          <button id="tab-extraction" onclick="switchTab('extraction')" class="px-4 py-2 text-gray-400 hover:text-white">提取结果</button>
         </div>
         
-        <!-- 编辑模式：文本框 -->
-        <div id="summary-edit-mode" class="hidden">
-          <textarea id="summary-editor" 
-                    class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
-                    placeholder="在此编辑总结内容（支持 Markdown 格式）"></textarea>
-        </div>
-        
-        <div class="flex flex-wrap gap-3 mt-6 justify-between">
-          <div class="flex gap-2">
-            <button id="btn-regenerate" onclick="regenerateSummary()"
-                    class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🔄 重新总结</button>
-            <button id="btn-edit" onclick="toggleEditMode()"
-                    class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">✏️ 编辑</button>
-            <button id="btn-save" onclick="saveSummary()"
-                    class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">💾 保存</button>
-            <button id="btn-cancel-edit" onclick="cancelEdit()"
-                    class="px-4 py-2 rounded bg-gray-600 hover:bg-gray-500 text-white text-sm hidden">取消编辑</button>
-            <button id="btn-delete" onclick="deleteSummary()"
-                    class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm">🗑️ 删除</button>
+        <!-- 总结内容标签页 -->
+        <div id="content-summary" class="tab-content">
+          <!-- 查看模式：Markdown 渲染 -->
+          <div id="summary-view-mode">
+            <div id="summary-content" class="markdown-body text-gray-200 leading-relaxed"></div>
           </div>
-          <button onclick="closeSummaryModal()"
-                  class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm">关闭</button>
+          
+          <!-- 编辑模式：文本框 -->
+          <div id="summary-edit-mode" class="hidden">
+            <textarea id="summary-editor" 
+                      class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                      placeholder="在此编辑总结内容（支持 Markdown 格式）"></textarea>
+          </div>
+          
+          <div class="flex flex-wrap gap-3 mt-6 justify-between">
+            <div class="flex gap-2">
+              <button id="btn-regenerate" onclick="regenerateSummary()"
+                      class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🔄 重新总结</button>
+              <button id="btn-edit" onclick="toggleEditMode()"
+                      class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">✏️ 编辑</button>
+              <button id="btn-save" onclick="saveSummary()"
+                      class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">💾 保存</button>
+              <button id="btn-cancel-edit" onclick="cancelEdit()"
+                      class="px-4 py-2 rounded bg-gray-600 hover:bg-gray-500 text-white text-sm hidden">取消编辑</button>
+              <button id="btn-delete" onclick="deleteSummary()"
+                      class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm">🗑️ 删除</button>
+            </div>
+            <a id="btn-pdf" href="#" target="_blank" class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm">📄 打开PDF</a>
+          </div>
         </div>
+        
+        <!-- 提取结果标签页 -->
+        <div id="content-extraction" class="tab-content hidden">
+          <div id="extraction-status-info" class="mb-4 p-4 rounded bg-gray-800 border border-gray-600">
+            <div class="flex items-center justify-between">
+              <span class="text-gray-300">状态: <span id="extraction-status-text" class="font-semibold">未提取</span></span>
+              <button onclick="extractCurrentPaper()" class="px-3 py-1 bg-orange-600 hover:bg-orange-500 text-white text-sm rounded">
+                � 重新提取
+              </button>
+            </div>
+            <div id="extraction-error-text" class="mt-2 text-red-400 text-sm hidden"></div>
+          </div>
+          
+          <!-- Metadata 部分 -->
+          <div class="mb-6">
+            <h4 class="text-lg font-semibold text-white mb-3">📊 Metadata (实验模型、对比方法、评估指标、数据集)</h4>
+            <div class="bg-gray-800 rounded-lg p-4">
+              <div id="metadata-view-mode">
+                <pre id="metadata-content" class="text-gray-300 whitespace-pre-wrap"></pre>
+              </div>
+              <div id="metadata-edit-mode" class="hidden">
+                <textarea id="metadata-editor" 
+                          class="w-full h-40 px-4 py-3 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                          placeholder="JSON 格式的 metadata_list"></textarea>
+                <div class="flex gap-2 mt-2">
+                  <button onclick="saveMetadata()" class="px-3 py-1 bg-green-600 hover:bg-green-500 text-white text-sm rounded">💾 保存</button>
+                  <button onclick="cancelMetadataEdit()" class="px-3 py-1 bg-gray-600 hover:bg-gray-500 text-white text-sm rounded">取消</button>
+                </div>
+              </div>
+              <button id="btn-edit-metadata" onclick="editMetadata()" class="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">✏️ 编辑</button>
+            </div>
+          </div>
+          
+          <!-- Core Question 部分 -->
+          <div class="mb-6">
+            <h4 class="text-lg font-semibold text-white mb-3">❓ 核心问题</h4>
+            <div class="bg-gray-800 rounded-lg p-4">
+              <div id="question-view-mode">
+                <p id="question-content" class="text-gray-300"></p>
+              </div>
+              <div id="question-edit-mode" class="hidden">
+                <textarea id="question-editor" 
+                          class="w-full h-24 px-4 py-3 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                          placeholder="核心问题"></textarea>
+                <div class="flex gap-2 mt-2">
+                  <button onclick="saveCoreQuestion()" class="px-3 py-1 bg-green-600 hover:bg-green-500 text-white text-sm rounded">💾 保存</button>
+                  <button onclick="cancelQuestionEdit()" class="px-3 py-1 bg-gray-600 hover:bg-gray-500 text-white text-sm rounded">取消</button>
+                </div>
+              </div>
+              <button id="btn-edit-question" onclick="editCoreQuestion()" class="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">✏️ 编辑</button>
+            </div>
+          </div>
+          
+          <!-- General Phenomena 部分 -->
+          <div class="mb-6">
+            <h4 class="text-lg font-semibold text-white mb-3">🔬 实验现象</h4>
+            <div class="bg-gray-800 rounded-lg p-4">
+              <div id="phenomena-view-mode">
+                <div id="phenomena-content" class="text-gray-300"></div>
+              </div>
+              <div id="phenomena-edit-mode" class="hidden">
+                <textarea id="phenomena-editor" 
+                          class="w-full h-32 px-4 py-3 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                          placeholder="每行一个实验现象"></textarea>
+                <div class="flex gap-2 mt-2">
+                  <button onclick="saveGeneralPhenomena()" class="px-3 py-1 bg-green-600 hover:bg-green-500 text-white text-sm rounded">💾 保存</button>
+                  <button onclick="cancelPhenomenaEdit()" class="px-3 py-1 bg-gray-600 hover:bg-gray-500 text-white text-sm rounded">取消</button>
+                </div>
+              </div>
+              <button id="btn-edit-phenomena" onclick="editGeneralPhenomena()" class="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">✏️ 编辑</button>
+            </div>
+          </div>
+          
+          <!-- Method Solutions 部分 -->
+          <div class="mb-6">
+            <h4 class="text-lg font-semibold text-white mb-3">🔧 问题-解决手段</h4>
+            <div class="bg-gray-800 rounded-lg p-4">
+              <div id="solutions-view-mode">
+                <pre id="solutions-content" class="text-gray-300 whitespace-pre-wrap"></pre>
+              </div>
+              <div id="solutions-edit-mode" class="hidden">
+                <textarea id="solutions-editor" 
+                          class="w-full h-40 px-4 py-3 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                          placeholder="JSON 格式的问题-解决手段字典"></textarea>
+                <div class="flex gap-2 mt-2">
+                  <button onclick="saveMethodSolutions()" class="px-3 py-1 bg-green-600 hover:bg-green-500 text-white text-sm rounded">💾 保存</button>
+                  <button onclick="cancelSolutionsEdit()" class="px-3 py-1 bg-gray-600 hover:bg-gray-500 text-white text-sm rounded">取消</button>
+                </div>
+              </div>
+              <button id="btn-edit-solutions" onclick="editMethodSolutions()" class="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">✏️ 编辑</button>
+            </div>
+          </div>
+          
+          <!-- 原始输出调试区域 -->
+          <details class="mb-6">
+            <summary class="text-lg font-semibold text-yellow-400 mb-3 cursor-pointer hover:text-yellow-300">🐛 原始输出（调试用）</summary>
+            
+            <!-- Summary Extract 原始输出 -->
+            <div class="mb-4">
+              <h5 class="text-md font-semibold text-gray-300 mb-2">📥 summaryinfo_extract 原始输出</h5>
+              <div class="bg-gray-900 rounded-lg p-4 border border-gray-700">
+                <pre id="raw-summary-output" class="text-xs text-gray-400 whitespace-pre-wrap overflow-x-auto max-h-60 overflow-y-auto">暂无数据</pre>
+              </div>
+            </div>
+            
+            <!-- Method Conclusion 原始输出 -->
+            <div class="mb-4">
+              <h5 class="text-md font-semibold text-gray-300 mb-2">📥 papersmethod_conclusion 原始输出</h5>
+              <div class="bg-gray-900 rounded-lg p-4 border border-gray-700">
+                <pre id="raw-method-output" class="text-xs text-gray-400 whitespace-pre-wrap overflow-x-auto max-h-60 overflow-y-auto">暂无数据</pre>
+              </div>
+            </div>
+          </details>
+          
+          <div class="flex gap-2 mt-6">
+            <button onclick="publishToGlobal()" class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">
+              🌐 发布到全局数据库
+            </button>
+            <a id="btn-pdf-extraction" href="#" target="_blank" class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm">📄 打开PDF</a>
+          </div>
+        </div>
+        
+        <button onclick="closeSummaryModal()"
+                class="mt-4 w-full px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm">关闭</button>
       </div>
     </div>
 
@@ -227,6 +479,12 @@
                     
                     // 渲染论文卡片
                     renderPapers();
+                    
+                    // 加载趋势分析
+                    loadTrendAnalysis();
+                    
+                    // 加载统计数据
+                    loadMetadataStats();
                 } else {
                     document.getElementById('theme-title').textContent = '加载失败';
                 }
@@ -263,6 +521,12 @@
                 const hasSummary = p.summary && p.summary.trim() && !p.summary.startsWith('[SUMMARY_FAILED]');
                 const isFailed = p.summary && p.summary.startsWith('[SUMMARY_FAILED]');
                 
+                // 提取状态
+                const extractionStatus = p.extraction_status || 'pending';
+                const hasExtraction = extractionStatus === 'completed';
+                const isExtracting = extractionStatus === 'processing';
+                const extractionFailed = extractionStatus === 'failed';
+                
                 let statusBadge = '';
                 if (hasSummary) {
                     statusBadge = '<span class="px-2 py-1 bg-green-600 text-white text-xs rounded-full">✅ 已总结</span>';
@@ -270,13 +534,23 @@
                     statusBadge = '<span class="px-2 py-1 bg-red-600 text-white text-xs rounded-full">❌ 总结失败</span>';
                 }
                 
+                let extractionBadge = '';
+                if (hasExtraction) {
+                    extractionBadge = '<span class="px-2 py-1 bg-blue-600 text-white text-xs rounded-full">📊 已提取</span>';
+                } else if (isExtracting) {
+                    extractionBadge = '<span class="px-2 py-1 bg-yellow-600 text-white text-xs rounded-full animate-pulse">⏳ 提取中</span>';
+                } else if (extractionFailed) {
+                    extractionBadge = '<span class="px-2 py-1 bg-red-600 text-white text-xs rounded-full">❌ 提取失败</span>';
+                }
+                
                 return `
                     <div class="glass-card rounded-xl p-5 hover-card cursor-pointer" onclick="showPaperDetail(${idx})">
                         <div class="flex items-center justify-between mb-3">
-                            <div class="flex items-center space-x-2">
+                            <div class="flex items-center space-x-2 flex-wrap">
                                 <span class="px-2 py-1 bg-blue-600 text-white text-xs rounded-full">${p.year || '未知'}</span>
                                 <span class="px-2 py-1 bg-purple-600 text-white text-xs rounded-full">${p.conf || ''}</span>
                                 ${statusBadge}
+                                ${extractionBadge}
                             </div>
                         </div>
                         <h3 class="text-white font-semibold mb-2 line-clamp-2">${escapedTitle}</h3>
@@ -284,7 +558,7 @@
                         <div class="flex items-center justify-between text-sm">
                             <span class="text-gray-400 truncate max-w-[60%]">${safeAuthors}</span>
                             <div class="flex space-x-2">
-                                ${hasSummary ? '<span class="text-green-400 text-xs">点击查看总结</span>' : ''}
+                                ${hasSummary ? '<span class="text-green-400 text-xs">点击查看</span>' : ''}
                                 <a href="${p.pdf_url}" target="_blank" class="text-green-400 hover:text-green-300" onclick="event.stopPropagation()">📄 PDF</a>
                             </div>
                         </div>
@@ -386,12 +660,21 @@
             currentSummaryPaper = { ...paper, idx };
             document.getElementById('summary-title').textContent = paper.title;
             
+            // 设置 PDF 链接
+            document.getElementById('btn-pdf').href = paper.pdf_url || '#';
+            document.getElementById('btn-pdf-extraction').href = paper.pdf_url || '#';
+            
+            // 总结内容标签页
             const contentEl = document.getElementById('summary-content');
             contentEl.innerHTML = renderMarkdownWithMath(paper.summary || '');
             document.getElementById('summary-editor').value = paper.summary || '';
             
-            // 重置为查看模式
+            // 提取结果标签页
+            loadExtractionData(paper);
+            
+            // 重置为查看模式和总结标签页
             isEditMode = false;
+            switchTab('summary');
             document.getElementById('summary-view-mode').classList.remove('hidden');
             document.getElementById('summary-edit-mode').classList.add('hidden');
             document.getElementById('btn-edit').classList.remove('hidden');
@@ -400,6 +683,94 @@
             document.getElementById('btn-delete').classList.remove('hidden');
             
             document.getElementById('summary-modal').style.display = 'flex';
+        }
+        
+        function switchTab(tabName) {
+            // 切换标签按钮样式
+            const tabs = ['summary', 'extraction'];
+            tabs.forEach(tab => {
+                const btn = document.getElementById(`tab-${tab}`);
+                const content = document.getElementById(`content-${tab}`);
+                
+                if (tab === tabName) {
+                    btn.classList.remove('text-gray-400', 'hover:text-white');
+                    btn.classList.add('text-white', 'border-b-2', 'border-blue-500');
+                    content.classList.remove('hidden');
+                } else {
+                    btn.classList.remove('text-white', 'border-b-2', 'border-blue-500');
+                    btn.classList.add('text-gray-400', 'hover:text-white');
+                    content.classList.add('hidden');
+                }
+            });
+        }
+        
+        function loadExtractionData(paper) {
+            const extractionStatus = paper.extraction_status || 'pending';
+            const statusMap = {
+                'pending': '未提取',
+                'processing': '提取中...',
+                'completed': '已完成',
+                'failed': '提取失败'
+            };
+            
+            document.getElementById('extraction-status-text').textContent = statusMap[extractionStatus] || '未知';
+            
+            // 显示错误信息
+            const errorDiv = document.getElementById('extraction-error-text');
+            if (extractionStatus === 'failed' && paper.extraction_error) {
+                errorDiv.textContent = `错误: ${paper.extraction_error}`;
+                errorDiv.classList.remove('hidden');
+            } else {
+                errorDiv.classList.add('hidden');
+            }
+            
+            // 加载 metadata
+            try {
+                const metadata = paper.metadata_json ? JSON.parse(paper.metadata_json) : [];
+                document.getElementById('metadata-content').textContent = JSON.stringify(metadata, null, 2);
+                document.getElementById('metadata-editor').value = JSON.stringify(metadata, null, 2);
+            } catch (e) {
+                document.getElementById('metadata-content').textContent = '解析失败';
+                document.getElementById('metadata-editor').value = paper.metadata_json || '[]';
+            }
+            
+            // 加载核心问题
+            document.getElementById('question-content').textContent = paper.core_question || '暂无';
+            document.getElementById('question-editor').value = paper.core_question || '';
+            
+            // 加载实验现象
+            try {
+                const phenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
+                if (phenomena.length > 0) {
+                    document.getElementById('phenomena-content').innerHTML = phenomena.map((item, idx) => 
+                        `<div class="flex items-start gap-2 p-2 bg-gray-700 rounded mb-2">
+                            <span class="text-xs font-semibold text-blue-400 mt-0.5">${idx + 1}.</span>
+                            <p class="text-sm text-gray-300 flex-1">${escapeHtml(item)}</p>
+                        </div>`
+                    ).join('');
+                } else {
+                    document.getElementById('phenomena-content').innerHTML = '<p class="text-sm text-gray-400">暂无</p>';
+                }
+                document.getElementById('phenomena-editor').value = phenomena.join('\n');
+            } catch (e) {
+                console.error('解析 general_phenomena 失败:', e);
+                document.getElementById('phenomena-content').innerHTML = '<p class="text-sm text-red-400">解析失败</p>';
+                document.getElementById('phenomena-editor').value = paper.general_phenomena || '';
+            }
+            
+            // 加载问题-解决手段
+            try {
+                const solutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
+                document.getElementById('solutions-content').textContent = JSON.stringify(solutions, null, 2);
+                document.getElementById('solutions-editor').value = JSON.stringify(solutions, null, 2);
+            } catch (e) {
+                document.getElementById('solutions-content').textContent = '解析失败';
+                document.getElementById('solutions-editor').value = paper.method_solutions_json || '{}';
+            }
+            
+            // 加载原始输出（调试用）
+            document.getElementById('raw-summary-output').textContent = paper.raw_summary_output || '暂无数据';
+            document.getElementById('raw-method-output').textContent = paper.raw_method_output || '暂无数据';
         }
 
         function closeSummaryModal() {
@@ -544,36 +915,6 @@
             }
         }
 
-        async function generateThemeSummary() {
-            const btn = event.target;
-            btn.disabled = true;
-            btn.textContent = '⏳ 生成中...';
-
-            try {
-                const base = 'http://localhost:5000';
-                const response = await fetch(`${base}/api/theme_summary`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        theme: currentTheme,
-                        papers: allPapers
-                    })
-                });
-
-                const result = await response.json();
-                if (result.success) {
-                    const summaryOutput = document.getElementById('summary-output');
-                    summaryOutput.innerHTML = marked.parse(result.summary || '暂无分析结果');
-                } else {
-                    document.getElementById('summary-output').innerHTML = `<p class="text-red-400">生成失败: ${result.message}</p>`;
-                }
-            } catch (e) {
-                document.getElementById('summary-output').innerHTML = `<p class="text-red-400">生成出错: ${e.message}</p>`;
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '🤖 生成分析';
-            }
-        }
 
         function exportToJSON() {
             if (!allPapers.length) {
@@ -606,6 +947,843 @@
             link.click();
             document.body.removeChild(link);
             URL.revokeObjectURL(url);
+        }
+
+        // ============ 提取结果编辑功能 ============
+        
+        // 辅助函数：HTML转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // 编辑实验现象
+        function editGeneralPhenomena() {
+            document.getElementById('phenomena-view-mode').classList.add('hidden');
+            document.getElementById('phenomena-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-edit-phenomena').classList.add('hidden');
+        }
+        
+        function cancelPhenomenaEdit() {
+            document.getElementById('phenomena-view-mode').classList.remove('hidden');
+            document.getElementById('phenomena-edit-mode').classList.add('hidden');
+            document.getElementById('btn-edit-phenomena').classList.remove('hidden');
+        }
+        
+        async function saveGeneralPhenomena() {
+            if (!currentSummaryPaper) return;
+            
+            const input = document.getElementById('phenomena-editor').value.trim();
+            const phenomenaList = input ? input.split('\n').filter(line => line.trim()) : [];
+            const phenomenaJson = JSON.stringify(phenomenaList);
+            
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf}/${currentSummaryPaper.id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        general_phenomena: phenomenaJson
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error('保存失败');
+                }
+                
+                // 更新本地数据
+                currentSummaryPaper.general_phenomena = phenomenaJson;
+                allPapers[currentSummaryPaper.idx].general_phenomena = phenomenaJson;
+                
+                // 重新加载显示
+                loadExtractionData(currentSummaryPaper);
+                cancelPhenomenaEdit();
+                
+                alert('实验现象已保存');
+            } catch (error) {
+                console.error('保存实验现象失败:', error);
+                alert('保存失败: ' + error.message);
+            }
+        }
+        
+        // ============ 其他提取结果编辑功能 ============
+        
+        let currentViewMode = 'cards'; // 'cards' or 'questions'
+        
+        function switchViewMode(mode) {
+            currentViewMode = mode;
+            
+            // 更新按钮样式
+            const cardsBtn = document.getElementById('btn-mode-cards');
+            const questionsBtn = document.getElementById('btn-mode-questions');
+            const papersContainer = document.getElementById('papers-container');
+            const questionsContainer = document.getElementById('questions-container');
+            
+            if (mode === 'cards') {
+                cardsBtn.classList.remove('bg-gray-700', 'hover:bg-gray-600');
+                cardsBtn.classList.add('bg-blue-600');
+                questionsBtn.classList.remove('bg-blue-600');
+                questionsBtn.classList.add('bg-gray-700', 'hover:bg-gray-600');
+                
+                papersContainer.classList.remove('hidden');
+                questionsContainer.classList.add('hidden');
+            } else {
+                cardsBtn.classList.remove('bg-blue-600');
+                cardsBtn.classList.add('bg-gray-700', 'hover:bg-gray-600');
+                questionsBtn.classList.remove('bg-gray-700', 'hover:bg-gray-600');
+                questionsBtn.classList.add('bg-blue-600');
+                
+                papersContainer.classList.add('hidden');
+                questionsContainer.classList.remove('hidden');
+                
+                renderQuestionCards();
+            }
+        }
+        
+        function renderQuestionCards() {
+            const container = document.getElementById('questions-container');
+            
+            // 按年份分组论文
+            const papersByYear = {};
+            allPapers.forEach(p => {
+                const year = p.year || '未知年份';
+                if (!papersByYear[year]) {
+                    papersByYear[year] = [];
+                }
+                papersByYear[year].push(p);
+            });
+            
+            // 按年份排序（升序，显示时间演进）
+            const years = Object.keys(papersByYear).sort((a, b) => {
+                if (a === '未知年份') return 1;
+                if (b === '未知年份') return -1;
+                return parseInt(a) - parseInt(b);
+            });
+            
+            if (years.length === 0) {
+                container.innerHTML = '<div class="text-center py-12 text-gray-400">暂无论文</div>';
+                return;
+            }
+            
+            let html = '<div class="space-y-8">';
+            
+            years.forEach(year => {
+                const papers = papersByYear[year];
+                html += `
+                    <div class="year-section">
+                        <div class="flex items-center mb-4">
+                            <div class="flex-1 h-px bg-gray-600"></div>
+                            <h3 class="px-4 text-2xl font-bold text-blue-400">${year}</h3>
+                            <div class="flex-1 h-px bg-gray-600"></div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                `;
+                
+                papers.forEach((p, idx) => {
+                    const question = p.core_question || '暂无核心问题';
+                    const conf = p.conf || '';
+                    const paperId = p.id;
+                    const globalIdx = allPapers.findIndex(paper => paper.id === paperId && paper.conf === conf);
+                    
+                    html += `
+                        <div class="glass-card rounded-xl p-4 hover-card cursor-pointer" onclick="showPaperFromQuestion(${globalIdx})">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="px-2 py-1 bg-purple-600 text-white text-xs rounded-full">${conf}</span>
+                            </div>
+                            <p class="text-white text-sm leading-relaxed">${question.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+                        </div>
+                    `;
+                });
+                
+                html += `
+                        </div>
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            container.innerHTML = html;
+        }
+        
+        function showPaperFromQuestion(idx) {
+            const paper = allPapers[idx];
+            showSummaryModal(paper, idx);
+            // 自动切换到提取结果标签页
+            setTimeout(() => switchTab('extraction'), 100);
+        }
+        
+        function editMetadata() {
+            document.getElementById('metadata-view-mode').classList.add('hidden');
+            document.getElementById('metadata-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-edit-metadata').classList.add('hidden');
+        }
+        
+        function cancelMetadataEdit() {
+            document.getElementById('metadata-view-mode').classList.remove('hidden');
+            document.getElementById('metadata-edit-mode').classList.add('hidden');
+            document.getElementById('btn-edit-metadata').classList.remove('hidden');
+        }
+        
+        async function saveMetadata() {
+            const newValue = document.getElementById('metadata-editor').value;
+            try {
+                // 验证 JSON 格式
+                JSON.parse(newValue);
+                
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ metadata_json: newValue })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    currentSummaryPaper.metadata_json = newValue;
+                    allPapers[currentSummaryPaper.idx].metadata_json = newValue;
+                    document.getElementById('metadata-content').textContent = JSON.stringify(JSON.parse(newValue), null, 2);
+                    cancelMetadataEdit();
+                    alert('保存成功！');
+                } else {
+                    alert('保存失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('JSON 格式错误: ' + e.message);
+            }
+        }
+        
+        function editCoreQuestion() {
+            document.getElementById('question-view-mode').classList.add('hidden');
+            document.getElementById('question-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-edit-question').classList.add('hidden');
+        }
+        
+        function cancelQuestionEdit() {
+            document.getElementById('question-view-mode').classList.remove('hidden');
+            document.getElementById('question-edit-mode').classList.add('hidden');
+            document.getElementById('btn-edit-question').classList.remove('hidden');
+        }
+        
+        async function saveCoreQuestion() {
+            const newValue = document.getElementById('question-editor').value;
+            
+            const base = 'http://localhost:5000';
+            const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ core_question: newValue })
+            });
+            
+            const result = await response.json();
+            if (result.success) {
+                currentSummaryPaper.core_question = newValue;
+                allPapers[currentSummaryPaper.idx].core_question = newValue;
+                document.getElementById('question-content').textContent = newValue || '暂无';
+                cancelQuestionEdit();
+                alert('保存成功！');
+            } else {
+                alert('保存失败: ' + result.message);
+            }
+        }
+        
+        function editMethodSolutions() {
+            document.getElementById('solutions-view-mode').classList.add('hidden');
+            document.getElementById('solutions-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-edit-solutions').classList.add('hidden');
+        }
+        
+        function cancelSolutionsEdit() {
+            document.getElementById('solutions-view-mode').classList.remove('hidden');
+            document.getElementById('solutions-edit-mode').classList.add('hidden');
+            document.getElementById('btn-edit-solutions').classList.remove('hidden');
+        }
+        
+        async function saveMethodSolutions() {
+            const newValue = document.getElementById('solutions-editor').value;
+            try {
+                // 验证 JSON 格式
+                JSON.parse(newValue);
+                
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ method_solutions_json: newValue })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    currentSummaryPaper.method_solutions_json = newValue;
+                    allPapers[currentSummaryPaper.idx].method_solutions_json = newValue;
+                    document.getElementById('solutions-content').textContent = JSON.stringify(JSON.parse(newValue), null, 2);
+                    cancelSolutionsEdit();
+                    alert('保存成功！');
+                } else {
+                    alert('保存失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('JSON 格式错误: ' + e.message);
+            }
+        }
+        
+        async function extractCurrentPaper() {
+            const paper = currentSummaryPaper;
+            if (!paper.summary || !paper.pdf_url) {
+                alert('论文缺少总结或 PDF 链接，无法提取');
+                return;
+            }
+            
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = '⏳ 提取中...';
+            
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/extract/paper`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        paper_id: paper.id,
+                        conf: paper.conf.toLowerCase(),
+                        title: paper.title,
+                        summary: paper.summary,
+                        pdf_url: paper.pdf_url
+                    })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    // 更新论文数据
+                    paper.extraction_status = 'completed';
+                    paper.metadata_json = JSON.stringify(result.data.metadata_list || []);
+                    paper.core_question = result.data.core_question || '';
+                    paper.general_phenomena = JSON.stringify(result.data.general_phenomena || []);
+                    paper.method_solutions_json = JSON.stringify(result.data.method_solutions || {});
+                    
+                    allPapers[paper.idx] = paper;
+                    currentSummaryPaper = paper;
+                    
+                    // 重新加载提取数据
+                    loadExtractionData(paper);
+                    renderPapers();
+                } else {
+                    console.error('提取失败:', result.message);
+                }
+            } catch (e) {
+                console.error('提取出错:', e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '� 重新提取';
+            }
+        }
+        
+        async function publishToGlobal() {
+            const paper = currentSummaryPaper;
+            
+            try {
+                const solutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
+                const generalPhenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
+                
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/extraction/publish`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        paper_id: paper.id,
+                        paper_title: paper.title,
+                        general_phenomena: generalPhenomena,
+                        method_solutions: solutions
+                    })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    alert('发布到全局数据库成功！');
+                } else {
+                    alert('发布失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('发布出错: ' + e.message);
+            }
+        }
+
+        // ============ 一键提取功能 ============
+        let extractionInProgress = false;
+        let extractionCancelled = false;
+
+        async function startThemeExtraction() {
+            if (extractionInProgress) {
+                alert('提取正在进行中，请稍候...');
+                return;
+            }
+
+            if (!currentTheme) {
+                alert('主题信息缺失');
+                return;
+            }
+
+            // 过滤需要提取的论文：
+            // 1. 必须有总结且有PDF链接
+            // 2. 未提取过（extraction_status不存在或为空）
+            // 3. 或提取失败（extraction_status为'failed'）
+            const papersToExtract = allPapers.filter(p => {
+                const hasSummary = p.summary && p.summary.trim() && !p.summary.startsWith('[SUMMARY_FAILED]');
+                const hasPdf = p.pdf_url && p.pdf_url.trim();
+                
+                // 必须有总结和PDF
+                if (!hasSummary || !hasPdf) return false;
+                
+                // 检查提取状态
+                const status = p.extraction_status;
+                
+                // 未提取过，或提取失败，需要处理
+                if (!status || status === '' || status === 'failed') return true;
+                
+                // 已成功提取，跳过
+                return false;
+            });
+            
+            const skippedCount = allPapers.filter(p => {
+                const hasSummary = p.summary && p.summary.trim() && !p.summary.startsWith('[SUMMARY_FAILED]');
+                const hasPdf = p.pdf_url && p.pdf_url.trim();
+                return hasSummary && hasPdf && p.extraction_status === 'completed';
+            }).length;
+
+            if (papersToExtract.length === 0) {
+                if (skippedCount > 0) {
+                    alert(`所有 ${skippedCount} 篇论文均已成功提取，无需重新处理`);
+                } else {
+                    alert('没有可提取的论文（需要论文已有总结且有 PDF 链接）');
+                }
+                return;
+            }
+
+            let confirmMsg = `将对 ${papersToExtract.length} 篇论文进行提取`;
+            if (skippedCount > 0) {
+                confirmMsg += `（跳过 ${skippedCount} 篇已提取）`;
+            }
+            confirmMsg += `，这可能需要较长时间。是否继续？`;
+            
+            const confirmed = confirm(confirmMsg);
+            if (!confirmed) return;
+
+            // 开始提取
+            extractionInProgress = true;
+            extractionCancelled = false;
+            
+            const progressDiv = document.getElementById('extraction-progress');
+            const progressBar = document.getElementById('extraction-progress-bar');
+            const statusSpan = document.getElementById('extraction-status');
+            const currentSpan = document.getElementById('extraction-current');
+            const totalSpan = document.getElementById('extraction-total');
+            const extractBtn = document.getElementById('btn-extract-theme');
+
+            progressDiv.classList.remove('hidden');
+            extractBtn.disabled = true;
+            extractBtn.textContent = '⏳ 提取中...';
+            totalSpan.textContent = papersToExtract.length;
+            
+            // 显示跳过信息
+            if (skippedCount > 0) {
+                statusSpan.textContent = `跳过 ${skippedCount} 篇已提取论文，开始处理剩余 ${papersToExtract.length} 篇...`;
+                await new Promise(resolve => setTimeout(resolve, 1500));
+            }
+
+            let successCount = 0;
+            let failedCount = 0;
+
+            for (let i = 0; i < papersToExtract.length; i++) {
+                if (extractionCancelled) {
+                    statusSpan.textContent = '已取消';
+                    break;
+                }
+
+                const paper = papersToExtract[i];
+                currentSpan.textContent = i + 1;
+                statusSpan.textContent = `正在提取: ${paper.title.substring(0, 50)}...`;
+                
+                const progress = ((i + 1) / papersToExtract.length * 100).toFixed(1);
+                progressBar.style.width = `${progress}%`;
+
+                try {
+                    const base = 'http://localhost:5000';
+                    const response = await fetch(`${base}/api/extract/paper`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            paper_id: paper.id,
+                            conf: paper.conf || 'arxiv',
+                            title: paper.title,
+                            summary: paper.summary,
+                            pdf_url: paper.pdf_url
+                        })
+                    });
+
+                    const result = await response.json();
+                    if (result.success) {
+                        successCount++;
+                        // 更新本地论文数据
+                        paper.extraction_status = 'completed';
+                        paper.metadata_json = JSON.stringify(result.data.metadata_list || []);
+                        paper.core_question = result.data.core_question || '';
+                    } else {
+                        failedCount++;
+                        paper.extraction_status = 'failed';
+                        paper.extraction_error = result.message || '未知错误';
+                    }
+                } catch (e) {
+                    failedCount++;
+                    paper.extraction_status = 'failed';
+                    paper.extraction_error = e.message;
+                }
+
+                // 更新论文卡片显示
+                renderPapers();
+                
+                // 添加延迟避免过载
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+
+            // 完成
+            extractionInProgress = false;
+            progressBar.style.width = '100%';
+            
+            let finalMsg = `完成！成功: ${successCount}, 失败: ${failedCount}`;
+            if (skippedCount > 0) {
+                finalMsg += `, 跳过: ${skippedCount}`;
+            }
+            statusSpan.textContent = finalMsg;
+            
+            extractBtn.disabled = false;
+            extractBtn.textContent = '🔍 一键提取';
+
+            // 3秒后隐藏进度条
+            setTimeout(() => {
+                progressDiv.classList.add('hidden');
+            }, 3000);
+        }
+
+        function cancelExtraction() {
+            if (extractionInProgress) {
+                extractionCancelled = true;
+                document.getElementById('extraction-status').textContent = '正在取消...';
+            }
+        }
+
+        // ============ 统计分析和可视化功能 ============
+        
+        let metadataStats = null;
+        let charts = {
+            models: null,
+            baselines: null,
+            metrics: null,
+            datasets: null
+        };
+        let currentStatsView = 'trend';
+        
+        async function loadTrendAnalysis() {
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/theme-analysis/${encodeURIComponent(currentTheme)}`);
+                const result = await response.json();
+                
+                if (result.success && result.data) {
+                    document.getElementById('trend-content').innerHTML = marked.parse(result.data) || '<p class="text-gray-400">暂无分析内容</p>';
+                    document.getElementById('trend-editor').value = result.data || '';
+                }
+            } catch (e) {
+                console.error('加载趋势分析失败:', e);
+            }
+        }
+        
+        async function loadMetadataStats() {
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/theme-metadata-stats/${encodeURIComponent(currentTheme)}`);
+                const result = await response.json();
+                
+                if (result.success) {
+                    metadataStats = result.data;
+                }
+            } catch (e) {
+                console.error('加载统计数据失败:', e);
+            }
+        }
+        
+        async function refreshStats() {
+            const btn = document.getElementById('btn-refresh-stats');
+            btn.disabled = true;
+            btn.textContent = '⏳ 刷新中...';
+            
+            await loadMetadataStats();
+            
+            // 如果当前不在趋势视图，重新渲染当前图表
+            if (currentStatsView !== 'trend') {
+                renderChart(currentStatsView);
+            }
+            
+            btn.disabled = false;
+            btn.textContent = '🔄 刷新统计';
+        }
+        
+        function switchStatsView(view) {
+            currentStatsView = view;
+            
+            // 更新按钮样式
+            const views = ['trend', 'models', 'baselines', 'metrics', 'datasets'];
+            views.forEach(v => {
+                const btn = document.getElementById(`btn-view-${v}`);
+                const content = document.getElementById(`view-${v}`);
+                
+                if (v === view) {
+                    btn.classList.remove('bg-gray-700', 'hover:bg-gray-600');
+                    btn.classList.add('bg-blue-600');
+                    content.classList.remove('hidden');
+                } else {
+                    btn.classList.remove('bg-blue-600');
+                    btn.classList.add('bg-gray-700', 'hover:bg-gray-600');
+                    content.classList.add('hidden');
+                }
+            });
+            
+            // 渲染图表
+            if (view !== 'trend') {
+                renderChart(view);
+            }
+        }
+        
+        function renderChart(type) {
+            if (!metadataStats) return;
+            
+            const typeMap = {
+                'models': 'experimental_models',
+                'baselines': 'baseline_methods',
+                'metrics': 'evaluation_metrics',
+                'datasets': 'datasets'
+            };
+            
+            const dataKey = typeMap[type];
+            const data = metadataStats[dataKey] || {};
+            
+            // 准备图表数据
+            const labels = Object.keys(data).slice(0, 20); // 最多显示20个
+            const counts = labels.map(key => data[key].count);
+            
+            if (labels.length === 0) {
+                document.getElementById(`chart-${type}`).style.display = 'none';
+                document.getElementById(`details-${type}`).innerHTML = '<p class="text-gray-400">暂无数据</p>';
+                return;
+            }
+            
+            document.getElementById(`chart-${type}`).style.display = 'block';
+            
+            // 销毁旧图表
+            if (charts[type]) {
+                charts[type].destroy();
+            }
+            
+            // 创建新图表
+            const ctx = document.getElementById(`chart-${type}`).getContext('2d');
+            charts[type] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '出现次数',
+                        data: counts,
+                        backgroundColor: 'rgba(59, 130, 246, 0.6)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    onClick: (event, elements) => {
+                        if (elements.length > 0) {
+                            const index = elements[0].index;
+                            const key = labels[index];
+                            showChartDetails(type, key, data[key]);
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                color: '#9CA3AF',
+                                precision: 0
+                            },
+                            grid: {
+                                color: 'rgba(156, 163, 175, 0.1)'
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                color: '#9CA3AF',
+                                maxRotation: 45,
+                                minRotation: 45
+                            },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: '#9CA3AF'
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `出现次数: ${context.parsed.y}`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+            // 清空详情区域
+            document.getElementById(`details-${type}`).innerHTML = '<p class="text-gray-400">点击柱形查看详情</p>';
+        }
+        
+        function showChartDetails(type, key, detailData) {
+            const detailsDiv = document.getElementById(`details-${type}`);
+            const papers = detailData.papers || [];
+            
+            // 按 value 分组
+            const groupedByValue = {};
+            papers.forEach(p => {
+                const value = p.value || '未指定';
+                if (!groupedByValue[value]) {
+                    groupedByValue[value] = [];
+                }
+                groupedByValue[value].push(p);
+            });
+            
+            // 生成作者序号映射
+            let authorIndex = 1;
+            const authorMap = {};
+            papers.forEach(p => {
+                if (!authorMap[p.title]) {
+                    authorMap[p.title] = authorIndex++;
+                }
+            });
+            
+            // 渲染详情表格
+            let html = `
+                <h4 class="text-white font-semibold mb-3">${key} (${papers.length} 篇论文)</h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left text-gray-300">
+                        <thead class="text-xs text-gray-400 uppercase bg-gray-800">
+                            <tr>
+                                <th class="px-4 py-2">论文</th>
+                                <th class="px-4 py-2">详情值</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            Object.entries(groupedByValue).forEach(([value, paperList]) => {
+                const titles = paperList.map(p => `${p.conf} [${authorMap[p.title]}]`).join(', ');
+                html += `
+                    <tr class="border-b border-gray-700">
+                        <td class="px-4 py-2">${titles}</td>
+                        <td class="px-4 py-2">${value}</td>
+                    </tr>
+                `;
+            });
+            
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-4 text-xs text-gray-400">
+                    <p class="font-semibold mb-2">论文序号对照：</p>
+                    <div class="space-y-1">
+            `;
+            
+            Object.entries(authorMap).forEach(([title, idx]) => {
+                html += `<p>[${idx}] ${title.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`;
+            });
+            
+            html += `
+                    </div>
+                </div>
+            `;
+            
+            detailsDiv.innerHTML = html;
+        }
+        
+        function editTrendAnalysis() {
+            document.getElementById('trend-view-mode').classList.add('hidden');
+            document.getElementById('trend-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-edit-trend').classList.add('hidden');
+        }
+        
+        function cancelTrendEdit() {
+            document.getElementById('trend-view-mode').classList.remove('hidden');
+            document.getElementById('trend-edit-mode').classList.add('hidden');
+            document.getElementById('btn-edit-trend').classList.remove('hidden');
+        }
+        
+        async function saveTrendAnalysis() {
+            const content = document.getElementById('trend-editor').value;
+            
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/theme-analysis/${encodeURIComponent(currentTheme)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ analysis_content: content })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    document.getElementById('trend-content').innerHTML = marked.parse(content) || '<p class="text-gray-400">暂无分析内容</p>';
+                    cancelTrendEdit();
+                    alert('保存成功！');
+                } else {
+                    alert('保存失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('保存出错: ' + e.message);
+            }
+        }
+        
+        async function generateThemeSummary() {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = '⏳ 生成中...';
+
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/theme_summary`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        theme: currentTheme,
+                        papers: allPapers
+                    })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    const content = result.summary || '暂无分析结果';
+                    document.getElementById('trend-content').innerHTML = marked.parse(content);
+                    document.getElementById('trend-editor').value = content;
+                } else {
+                    document.getElementById('trend-content').innerHTML = `<p class="text-red-400">生成失败: ${result.message}</p>`;
+                }
+            } catch (e) {
+                document.getElementById('trend-content').innerHTML = `<p class="text-red-400">生成出错: ${e.message}</p>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🤖 AI 生成';
+            }
         }
     </script>
 </body>

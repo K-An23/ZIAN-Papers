@@ -38,6 +38,21 @@ class CrawlScheduler:
         self.today_stats = self._load_today_stats()
         self.lock = threading.Lock()
         
+        # 定时爬取时间配置（从status文件加载或使用默认值）
+        configured_time = self.status.get("daily_crawl_time")
+        if configured_time and ":" in configured_time:
+            try:
+                h, m = configured_time.split(":")[:2]
+                self.daily_crawl_hour = int(h)
+                self.daily_crawl_minute = int(m)
+                print(f"[Scheduler] 从配置加载定时时间: {self.daily_crawl_hour:02d}:{self.daily_crawl_minute:02d}")
+            except:
+                self.daily_crawl_hour = DAILY_CRAWL_HOUR
+                self.daily_crawl_minute = DAILY_CRAWL_MINUTE
+        else:
+            self.daily_crawl_hour = DAILY_CRAWL_HOUR
+            self.daily_crawl_minute = DAILY_CRAWL_MINUTE
+        
         # 初始化已知主题：从数据库中实际存在的主题加载
         # 注意：不再从 status 文件加载，因为 status 可能包含输错的主题
         self._init_known_themes()
@@ -276,7 +291,7 @@ class CrawlScheduler:
                 "themes_status": self.status.get("themes", {}),
                 "last_daily_crawl": self.status.get("last_daily_crawl"),
                 "last_daily_crawl_time": self.status.get("last_daily_crawl_time"),
-                "next_daily_crawl": f"{DAILY_CRAWL_HOUR:02d}:{DAILY_CRAWL_MINUTE:02d}",
+                "next_daily_crawl": f"{self.daily_crawl_hour:02d}:{self.daily_crawl_minute:02d}",
                 "today_stats": self._get_today_stats_locked(),
                 "known_themes_count": len(self.known_themes)
             }
@@ -550,7 +565,7 @@ class CrawlScheduler:
         except Exception:
             pass
 
-        return now.hour == DAILY_CRAWL_HOUR and now.minute == DAILY_CRAWL_MINUTE
+        return now.hour == self.daily_crawl_hour and now.minute == self.daily_crawl_minute
 
     def get_schedule(self):
         """返回当前的每日抓取时间字符串 'HH:MM'，优先返回 status 配置"""
@@ -560,7 +575,7 @@ class CrawlScheduler:
                 return str(configured)
         except Exception:
             pass
-        return f"{DAILY_CRAWL_HOUR:02d}:{DAILY_CRAWL_MINUTE:02d}"
+        return f"{self.daily_crawl_hour:02d}:{self.daily_crawl_minute:02d}"
 
     def set_schedule(self, hour: int, minute: int):
         """设置每日抓取时间并持久化到 status"""
@@ -570,6 +585,10 @@ class CrawlScheduler:
             if hh < 0 or hh > 23 or mm < 0 or mm > 59:
                 return False
             with self.lock:
+                # 更新实例变量
+                self.daily_crawl_hour = hh
+                self.daily_crawl_minute = mm
+                # 保存到status文件
                 self.status["daily_crawl_time"] = f"{hh:02d}:{mm:02d}"
                 self._save_status()
             print(f"[Scheduler] 设置每日抓取时间为: {hh:02d}:{mm:02d}")

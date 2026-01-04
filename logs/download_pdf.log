@@ -60019,3 +60019,13 @@
 2026-01-03 15:44:45,341 - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
  * Running on http://127.0.0.1:5000
 2026-01-03 15:44:45,341 - INFO - [33mPress CTRL+C to quit[0m
+2026-01-03 16:10:21,313 - INFO - 127.0.0.1 - - [03/Jan/2026 16:10:21] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 16:10:24,331 - INFO - 127.0.0.1 - - [03/Jan/2026 16:10:24] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-03 16:14:45,530 - INFO - 127.0.0.1 - - [03/Jan/2026 16:14:45] "GET /api/crawler/status HTTP/1.1" 200 -
+2026-01-03 16:14:45,794 - INFO - 127.0.0.1 - - [03/Jan/2026 16:14:45] "GET /api/crawler/today HTTP/1.1" 200 -
+2026-01-03 16:14:46,438 - INFO - 127.0.0.1 - - [03/Jan/2026 16:14:46] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 16:14:49,736 - INFO - 127.0.0.1 - - [03/Jan/2026 16:14:49] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -
+2026-01-03 16:15:07,403 - INFO - 127.0.0.1 - - [03/Jan/2026 16:15:07] "GET /api/papers?conf=iclr&page=1&size=9&year=2025 HTTP/1.1" 200 -
+2026-01-03 16:15:07,510 - INFO - 127.0.0.1 - - [03/Jan/2026 16:15:07] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 16:17:31,259 - INFO - 127.0.0.1 - - [03/Jan/2026 16:17:31] "GET /api/themes HTTP/1.1" 200 -
+2026-01-03 16:17:32,753 - INFO - 127.0.0.1 - - [03/Jan/2026 16:17:32] "GET /api/theme_papers?theme=Defense:%20VLM%20Adversarial HTTP/1.1" 200 -

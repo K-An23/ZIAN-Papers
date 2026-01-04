@@ -22,16 +22,31 @@ def run_workflow(input_data, user, response_mode="blocking"):
 
     try:
         # print("运行工作流...")
-        response = requests.post(workflow_url, headers=headers, json=data)
+        response = requests.post(workflow_url, headers=headers, json=data, timeout=30)
         if response.status_code == 200:
             # print("工作流执行成功")
-            return response.json()
+            result = response.json()
+            # 检查工作流执行状态
+            if result.get('data', {}).get('status') == 'failed':
+                error_msg = result.get('data', {}).get('error', 'Unknown workflow error')
+                return {"status": "error", "message": f"Workflow failed: {error_msg}", "data": result}
+            return result
         else:
-            print(f"工作流执行失败，状态码: {response.status_code}")
-            return {"status": "error", "message": f"Failed to execute workflow, status code: {response.status_code}"}
+            error_msg = f"HTTP {response.status_code}: {response.text[:200]}"
+            print(f"工作流执行失败: {error_msg}")
+            return {"status": "error", "message": error_msg}
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"无法连接到API服务器 ({workflow_url}): {str(e)}"
+        print(error_msg)
+        return {"status": "error", "message": error_msg}
+    except requests.exceptions.Timeout as e:
+        error_msg = f"API请求超时: {str(e)}"
+        print(error_msg)
+        return {"status": "error", "message": error_msg}
     except Exception as e:
-        print(f"发生错误: {str(e)}")
-        return {"status": "error", "message": str(e)}
+        error_msg = f"API调用异常: {type(e).__name__} - {str(e)}"
+        print(error_msg)
+        return {"status": "error", "message": error_msg}
 
 if __name__ == "__main__":
     # 示例输入数据

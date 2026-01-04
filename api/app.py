@@ -7,6 +7,29 @@ CORS(app)
 app.register_blueprint(papers_bp, url_prefix="/api")
 
 
+def init_databases():
+    """初始化所有数据库表结构"""
+    from db import engines
+    from services.extraction_db import init_extraction_tables, init_global_tables
+    
+    # 为所有会议数据库初始化扩展字段
+    for db_name, engine in engines.items():
+        try:
+            init_extraction_tables(engine)
+            print(f"[App] 已初始化 {db_name} 数据库的提取字段")
+        except Exception as e:
+            print(f"[App] 初始化 {db_name} 数据库失败: {e}")
+    
+    # 在 arxiv 数据库中创建全局表
+    arxiv_engine = engines.get("arxiv")
+    if arxiv_engine:
+        try:
+            init_global_tables(arxiv_engine)
+            print("[App] 已初始化全局数据库表（general_phenomena, problem_solutions, theme_analysis）")
+        except Exception as e:
+            print(f"[App] 初始化全局数据库表失败: {e}")
+
+
 def init_scheduler():
     """初始化并启动自动爬取调度器"""
     from db import engines, DB_CONFIG
@@ -51,6 +74,8 @@ def init_scheduler():
 
 
 if __name__ == "__main__":
+    # 初始化数据库表结构
+    init_databases()
     # 初始化调度器
     init_scheduler()
     app.run(debug=True, port=5000, use_reloader=False)

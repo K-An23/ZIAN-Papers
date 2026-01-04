@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>问题解决方案管理 - 学术论文动态分析平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0, 212, 255, 0.2);
+        }
+        
+        .text-gradient {
+            background: linear-gradient(135deg, #00d4ff, #ff6b35);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .solution-box {
+            transition: all 0.2s ease;
+        }
+        
+        .solution-box:hover {
+            background: rgba(59, 130, 246, 0.2);
+        }
+        
+        /* Toast提示样式 */
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(34, 197, 94, 0.95);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            z-index: 9999;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        /* Markdown样式 */
+        .markdown-body h1 { color: #fff; font-size: 2em; font-weight: 700; margin-top: 1em; margin-bottom: 0.5em; border-bottom: 2px solid rgba(59, 130, 246, 0.5); padding-bottom: 0.3em; }
+        .markdown-body h2 { color: #fff; font-size: 1.5em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 0.3em; }
+        .markdown-body h3 { color: #fff; font-size: 1.25em; font-weight: 600; margin-top: 1em; margin-bottom: 0.5em; }
+        .markdown-body h4, .markdown-body h5, .markdown-body h6 { color: #e5e7eb; font-weight: 600; margin-top: 0.8em; margin-bottom: 0.4em; }
+        .markdown-body p { margin-bottom: 1em; line-height: 1.7; color: #d1d5db; }
+        .markdown-body ul, .markdown-body ol { margin-left: 1.5em; margin-bottom: 1em; color: #d1d5db; }
+        .markdown-body li { margin-bottom: 0.3em; }
+        .markdown-body code { background: rgba(0, 0, 0, 0.3); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; color: #60a5fa; }
+        .markdown-body pre { background: rgba(0, 0, 0, 0.3); padding: 1em; border-radius: 6px; overflow-x: auto; margin-bottom: 1em; }
+        .markdown-body pre code { background: none; padding: 0; color: #d1d5db; }
+        .markdown-body table { width: 100%; border-collapse: collapse; margin: 1em 0; background: rgba(0, 0, 0, 0.2); }
+        .markdown-body table th { background: rgba(59, 130, 246, 0.3); color: #fff; font-weight: 600; padding: 0.75em; text-align: left; border: 1px solid rgba(255, 255, 255, 0.1); }
+        .markdown-body table td { padding: 0.75em; border: 1px solid rgba(255, 255, 255, 0.1); color: #d1d5db; }
+        .markdown-body table tr:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+        .markdown-body table tr:hover { background: rgba(255, 255, 255, 0.05); }
+        .markdown-body blockquote { border-left: 4px solid #3b82f6; padding-left: 1em; margin: 1em 0; color: #9ca3af; }
+        .markdown-body strong { color: #fff; font-weight: 600; }
+        .markdown-body em { color: #93c5fd; }
+        .markdown-body a { color: #60a5fa; text-decoration: underline; }
+        .markdown-body a:hover { color: #93c5fd; }
+    </style>
+</head>
+<body class="text-white">
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-6">
+                    <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文集</a>
+                        <a href="index.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="themes.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="phenomena.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">实验现象</a>
+                        <a href="solutions.html" class="text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">问题解决</a>
+                        <a href="config.html" class="text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+    <main class="pt-20 pb-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <!-- 标题和搜索 -->
+            <section class="mb-8">
+                <h1 class="text-4xl font-bold text-white mb-4">🔧 问题解决方案管理</h1>
+                <div class="flex gap-4 items-center mb-3">
+                    <input type="text" id="search-input" placeholder="搜索问题..." 
+                           class="flex-1 px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+                    <button onclick="searchSolutions()" class="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-colors">
+                        🔍 搜索
+                    </button>
+                    <button onclick="showCreateModal()" class="px-6 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-medium transition-colors">
+                        ➕ 新建方案
+                    </button>
+                    <button onclick="loadAllSolutions()" class="px-6 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg font-medium transition-colors">
+                        🔄 刷新
+                    </button>
+                    <button onclick="toggleBatchMode()" id="batch-mode-btn" class="px-6 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-medium transition-colors">
+                        ☑️ 批量操作
+                    </button>
+                </div>
+                <!-- 批量操作区域 -->
+                <div id="batch-controls" class="hidden flex gap-4 items-center mt-4">
+                    <label class="flex items-center gap-2 text-gray-300">
+                        <input type="checkbox" id="select-all" onchange="toggleSelectAll()" 
+                               class="w-4 h-4 rounded border-gray-600">
+                        <span class="text-sm">全选</span>
+                    </label>
+                    <button id="batch-delete-btn" onclick="batchDelete()" 
+                            class="hidden px-4 py-1 bg-red-600 hover:bg-red-500 text-white text-sm rounded-lg font-medium transition-colors">
+                        🗑️ 批量删除 (<span id="selected-count">0</span>)
+                    </button>
+                </div>
+            </section>
+
+            <!-- 操作工具栏 -->
+            <section class="mb-6 glass-card rounded-xl p-4">
+                <div class="flex gap-4 items-center flex-wrap">
+                    <div class="flex items-center gap-2">
+                        <label class="text-gray-300 text-sm">合并方案:</label>
+                        <input type="text" id="merge-source-id" placeholder="源ID" 
+                               class="px-3 py-1 rounded bg-gray-800 border border-gray-600 text-white text-sm w-32">
+                        <span class="text-gray-400">→</span>
+                        <input type="text" id="merge-target-id" placeholder="目标ID" 
+                               class="px-3 py-1 rounded bg-gray-800 border border-gray-600 text-white text-sm w-32">
+                        <button onclick="mergeSolutions()" class="px-4 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-sm">
+                            合并
+                        </button>
+                    </div>
+                    <div class="text-gray-400 text-sm">
+                        总计: <span id="total-count" class="text-white font-semibold">0</span> 条
+                    </div>
+                </div>
+            </section>
+
+            <!-- 问题卡片列表 -->
+            <section>
+                <div id="solutions-container" class="space-y-3">
+                    <div class="text-center py-12 text-gray-400">加载中...</div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 详情弹窗 -->
+    <div id="detail-modal" class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50" style="display:none">
+        <div class="glass-card rounded-xl p-4 max-w-5xl w-full max-h-[98vh] overflow-y-auto text-white mx-2">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="text-xl font-bold">🔧 问题解决方案详情</h3>
+                <button onclick="closeDetailModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            
+            <!-- 查看模式 -->
+            <div id="view-mode">
+                <div class="mb-6">
+                    <h4 class="text-lg font-semibold mb-2">问题描述</h4>
+                    <div id="detail-problem" class="bg-gray-800 rounded-lg p-4 text-gray-300 whitespace-pre-wrap"></div>
+                </div>
+                
+                <div class="mb-6">
+                    <h4 class="text-lg font-semibold mb-2">解决方案 (<span id="solution-count">0</span>)</h4>
+                    <div id="detail-solutions" class="space-y-2"></div>
+                </div>
+                
+                <div class="flex gap-2">
+                    <button onclick="editSolution()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded">
+                        ✏️ 编辑
+                    </button>
+                    <button onclick="deleteSolution()" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded">
+                        🗑️ 删除
+                    </button>
+                </div>
+            </div>
+            
+            <!-- 编辑模式 -->
+            <div id="edit-mode" class="hidden">
+                <div class="mb-4">
+                    <h4 class="text-lg font-semibold mb-2">编辑问题描述</h4>
+                    <textarea id="edit-problem" 
+                              class="w-full h-32 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"></textarea>
+                </div>
+                
+                <div class="mb-4">
+                    <h4 class="text-lg font-semibold mb-2">编辑解决方案</h4>
+                    <div id="edit-solutions-list" class="space-y-2 mb-2"></div>
+                    <button onclick="addEditSolutionField()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">
+                        ➕ 添加方案
+                    </button>
+                </div>
+                
+                <div class="flex gap-2">
+                    <button onclick="saveSolution()" class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded">
+                        💾 保存
+                    </button>
+                    <button onclick="cancelEdit()" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded">
+                        取消
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 解决方案详情弹窗 -->
+    <div id="solution-detail-modal" class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50" style="display:none">
+        <div class="glass-card rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto text-white mx-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold">📝 解决方案内容</h3>
+                <button onclick="closeSolutionDetailModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            
+            <div class="mb-4">
+                <h4 class="text-lg font-semibold mb-2 text-blue-400" id="sol-paper-title"></h4>
+                <div id="sol-content" class="bg-gray-800 rounded-lg p-4 text-gray-300 whitespace-pre-wrap leading-relaxed"></div>
+            </div>
+            
+            <button id="sol-pdf-btn" onclick="window.open(this.dataset.url, '_blank')" 
+                    class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded">
+                📄 打开PDF
+            </button>
+        </div>
+    </div>
+
+    <!-- 论文摘要弹窗 -->
+    <div id="paper-summary-modal" class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50" style="display:none">
+        <div class="glass-card rounded-xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto text-white mx-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="paper-summary-title" class="text-xl font-bold text-white"></h3>
+                <button onclick="closePaperSummaryModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            
+            <div class="mb-4">
+                <div id="paper-summary-content" class="markdown-body bg-gray-800 rounded-lg p-4"></div>
+            </div>
+            
+            <div class="flex gap-2">
+                <a id="paper-pdf-link" href="#" target="_blank" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded">
+                    📄 查看PDF
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 创建弹窗 -->
+    <div id="create-modal" class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50" style="display:none">
+        <div class="glass-card rounded-xl p-6 max-w-2xl w-full mx-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold text-white">➕ 创建新问题解决方案</h3>
+                <button onclick="closeCreateModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-gray-300 mb-2">问题描述</label>
+                <textarea id="create-problem" 
+                          placeholder="请输入问题描述..."
+                          class="w-full h-32 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"></textarea>
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-gray-300 mb-2">解决方案</label>
+                <div id="create-solutions-list" class="space-y-2 mb-2"></div>
+                <button onclick="addSolutionField()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded">
+                    ➕ 添加方案
+                </button>
+            </div>
+            
+            <div class="flex gap-2">
+                <button onclick="createSolution()" class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded font-medium">
+                    💾 创建
+                </button>
+                <button onclick="closeCreateModal()" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded font-medium">
+                    取消
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 配置marked以支持GFM表格
+        marked.setOptions({
+            gfm: true,
+            tables: true,
+            breaks: false,
+            pedantic: false,
+            sanitize: false,
+            smartLists: true,
+            smartypants: false
+        });
+
+        let allSolutions = [];
+        let currentSolution = null;
+
+        // 页面加载时初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadAllSolutions();
+        });
+
+        async function loadAllSolutions() {
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/problem-solutions`);
+                const result = await response.json();
+
+                if (result.success) {
+                    allSolutions = result.data || [];
+                    renderSolutions(allSolutions);
+                } else {
+                    alert('加载失败: ' + result.message);
+                }
+            } catch (e) {
+                console.error('加载失败:', e);
+                alert('加载出错: ' + e.message);
+            }
+        }
+
+        async function searchSolutions() {
+            const query = document.getElementById('search-input').value.trim();
+            
+            try {
+                const base = 'http://localhost:5000';
+                const url = query ? `${base}/api/problem-solutions?search=${encodeURIComponent(query)}` : `${base}/api/problem-solutions`;
+                const response = await fetch(url);
+                const result = await response.json();
+
+                if (result.success) {
+                    allSolutions = result.data || [];
+                    renderSolutions(allSolutions);
+                } else {
+                    alert('搜索失败: ' + result.message);
+                }
+            } catch (e) {
+                console.error('搜索失败:', e);
+                alert('搜索出错: ' + e.message);
+            }
+        }
+
+        function renderSolutions(solutions) {
+            const container = document.getElementById('solutions-container');
+            document.getElementById('total-count').textContent = solutions.length;
+
+            if (solutions.length === 0) {
+                container.innerHTML = '<div class="text-center py-12 text-gray-400">暂无数据</div>';
+                return;
+            }
+
+            container.innerHTML = solutions.map(s => {
+                const problem = (s.problem || '').substring(0, 150);
+                const solutionCount = Array.isArray(s.solutions) ? s.solutions.length : 0;
+                
+                return `
+                    <div class="glass-card rounded-lg p-6 hover-card">
+                        <div class="flex items-start gap-4">
+                            <input type="checkbox" class="solution-checkbox batch-checkbox hidden mt-1 w-4 h-4 rounded border-gray-600" 
+                                   data-id="${s.id}" onchange="updateBatchDeleteButton()">
+                            <div class="flex-1 flex items-start justify-between gap-4">
+                                <div class="flex-1 cursor-pointer" onclick='showDetail(${JSON.stringify(s).replace(/'/g, "&apos;")})'>
+                                    <p class="text-white font-medium leading-relaxed text-base">${problem.replace(/</g, '&lt;').replace(/>/g, '&gt;')}${problem.length < s.problem.length ? '...' : ''}</p>
+                                </div>
+                                <div class="flex flex-col items-end gap-2 text-sm">
+                                    <span class="px-3 py-1.5 bg-green-600 text-white rounded text-xs">${solutionCount} 个方案</span>
+                                    <button onclick="event.stopPropagation(); copyIdFromCard('${s.id}')" class="px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs">
+                                        📋 复制ID
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function showDetail(solution) {
+            currentSolution = solution;
+            
+            document.getElementById('detail-problem').textContent = solution.problem;
+            
+            // 渲染解决方案
+            const solutions = solution.solutions || [];
+            const solutionCount = solutions.length;
+            
+            document.getElementById('solution-count').textContent = solutionCount;
+            
+            let solutionsHtml = '';
+            solutions.forEach((sol, idx) => {
+                const title = sol.paper_title || '未知论文';
+                const content = (sol.solution || '').substring(0, 150);
+                const paperId = sol.paper_id || '';
+                
+                solutionsHtml += `
+                    <div class="glass-card p-4 rounded">
+                        <div class="flex items-start justify-between mb-2">
+                            <h5 class="text-sm font-semibold text-green-400">方案 ${idx + 1}</h5>
+                            <button onclick='showSolutionDetail(${JSON.stringify(sol).replace(/'/g, "&apos;")})' class="px-2 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded">
+                                查看详情
+                            </button>
+                        </div>
+                        <p class="text-gray-300 text-sm mb-2 leading-relaxed">${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}${content.length < sol.solution?.length ? '...' : ''}</p>
+                        <p class="text-xs text-blue-400 truncate hover:underline cursor-pointer" onclick="event.stopPropagation(); showPaperSummary('${paperId}', '${title.replace(/'/g, "\\'")}')">
+                            📄 ${title.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                        </p>
+                    </div>
+                `;
+            });
+            
+            document.getElementById('detail-solutions').innerHTML = solutionsHtml || '<p class="text-gray-400">无解决方案</p>';
+            
+            // 显示查看模式
+            document.getElementById('view-mode').classList.remove('hidden');
+            document.getElementById('edit-mode').classList.add('hidden');
+            
+            document.getElementById('detail-modal').style.display = 'flex';
+        }
+
+        function showSolutionDetail(sol) {
+            const paperTitle = sol.paper_title || '未知论文';
+            const paperId = sol.paper_id || '';
+            
+            // 设置论文标题为可点击链接
+            const titleElement = document.getElementById('sol-paper-title');
+            titleElement.innerHTML = `<span class="cursor-pointer hover:underline" onclick="closeSolutionDetailModal(); showPaperSummary('${paperId}', '${paperTitle.replace(/'/g, "\\'")}')">${paperTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`;
+            
+            document.getElementById('sol-content').textContent = sol.solution || '';
+            
+            const pdfBtn = document.getElementById('sol-pdf-btn');
+            // TODO: 这里需要根据 paper_id 获取 PDF URL，暂时隐藏
+            pdfBtn.style.display = 'none';
+            
+            document.getElementById('solution-detail-modal').style.display = 'flex';
+        }
+
+        function closeSolutionDetailModal() {
+            document.getElementById('solution-detail-modal').style.display = 'none';
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detail-modal').style.display = 'none';
+            currentSolution = null;
+        }
+
+        // 从卡片复制ID
+        function copyIdFromCard(id) {
+            navigator.clipboard.writeText(id).then(() => {
+                showToast('✅ ID已复制到剪贴板', 'success');
+            }).catch(err => {
+                showToast('❌ 复制失败', 'error');
+            });
+        }
+
+        // Toast提示
+        function showToast(message, type = 'success') {
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            
+            setTimeout(() => toast.classList.add('show'), 10);
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 2000);
+        }
+
+        let batchModeActive = false;
+        
+        function toggleBatchMode() {
+            batchModeActive = !batchModeActive;
+            const checkboxes = document.querySelectorAll('.batch-checkbox');
+            const batchControls = document.getElementById('batch-controls');
+            const batchModeBtn = document.getElementById('batch-mode-btn');
+            
+            if (batchModeActive) {
+                checkboxes.forEach(cb => cb.classList.remove('hidden'));
+                batchControls.classList.remove('hidden');
+                batchModeBtn.classList.add('bg-purple-700');
+                batchModeBtn.classList.remove('bg-purple-600');
+            } else {
+                checkboxes.forEach(cb => {
+                    cb.classList.add('hidden');
+                    cb.checked = false;
+                });
+                batchControls.classList.add('hidden');
+                document.getElementById('select-all').checked = false;
+                document.getElementById('batch-delete-btn').classList.add('hidden');
+                batchModeBtn.classList.remove('bg-purple-700');
+                batchModeBtn.classList.add('bg-purple-600');
+            }
+        }
+
+        function toggleSelectAll() {
+            const selectAllCheckbox = document.getElementById('select-all');
+            const checkboxes = document.querySelectorAll('.solution-checkbox');
+            checkboxes.forEach(cb => cb.checked = selectAllCheckbox.checked);
+            updateBatchDeleteButton();
+        }
+
+        function updateBatchDeleteButton() {
+            const checkboxes = document.querySelectorAll('.solution-checkbox:checked');
+            const count = checkboxes.length;
+            const batchBtn = document.getElementById('batch-delete-btn');
+            const countSpan = document.getElementById('selected-count');
+            
+            if (count > 0) {
+                batchBtn.classList.remove('hidden');
+                countSpan.textContent = count;
+            } else {
+                batchBtn.classList.add('hidden');
+            }
+            
+            // 更新全选checkbox状态
+            const allCheckboxes = document.querySelectorAll('.solution-checkbox');
+            const selectAllCheckbox = document.getElementById('select-all');
+            if (selectAllCheckbox) {
+                selectAllCheckbox.checked = allCheckboxes.length > 0 && count === allCheckboxes.length;
+            }
+        }
+
+        async function batchDelete() {
+            const checkboxes = document.querySelectorAll('.solution-checkbox:checked');
+            const ids = Array.from(checkboxes).map(cb => cb.dataset.id);
+            
+            if (ids.length === 0) return;
+            
+            if (!confirm(`确定要删除选中的 ${ids.length} 个问题解决方案吗？`)) {
+                return;
+            }
+            
+            let successCount = 0;
+            let failCount = 0;
+            
+            for (const id of ids) {
+                try {
+                    const response = await fetch(`http://localhost:5000/api/problem-solutions/${id}`, {
+                        method: 'DELETE'
+                    });
+                    
+                    if (response.ok) {
+                        successCount++;
+                    } else {
+                        failCount++;
+                    }
+                } catch (error) {
+                    console.error('删除失败:', error);
+                    failCount++;
+                }
+            }
+            
+            if (successCount > 0) {
+                showToast(`成功删除 ${successCount} 个问题解决方案${failCount > 0 ? `，${failCount} 个失败` : ''}`, failCount > 0 ? 'error' : 'success');
+                // 退出批量模式
+                if (batchModeActive) {
+                    toggleBatchMode();
+                }
+                // 刷新列表
+                await loadAllSolutions();
+            } else {
+                showToast('删除失败', 'error');
+            }
+        }
+
+        // 渲染Markdown（支持KaTeX）
+        function renderMarkdownWithMath(text) {
+            if (!text) return '';
+            
+            // 保护数学公式
+            const mathBlocks = [];
+            const inlineMatches = [];
+            
+            // 提取块级公式 $$...$$
+            let processedText = text.replace(/\$\$([\s\S]+?)\$\$/g, (match, formula) => {
+                const placeholder = `___MATH_BLOCK_${mathBlocks.length}___`;
+                mathBlocks.push({ type: 'block', formula: formula.trim() });
+                return placeholder;
+            });
+            
+            // 提取行内公式 $...$
+            processedText = processedText.replace(/\$([^\$\n]+?)\$/g, (match, formula) => {
+                const placeholder = `___MATH_INLINE_${inlineMatches.length}___`;
+                inlineMatches.push({ type: 'inline', formula: formula.trim() });
+                return placeholder;
+            });
+            
+            // 使用marked渲染Markdown
+            let html = marked.parse(processedText);
+            
+            // 恢复块级公式
+            mathBlocks.forEach((item, idx) => {
+                const placeholder = `___MATH_BLOCK_${idx}___`;
+                const rendered = katex.renderToString(item.formula, {
+                    displayMode: true,
+                    throwOnError: false
+                });
+                html = html.replace(placeholder, rendered);
+            });
+            
+            // 恢复行内公式
+            inlineMatches.forEach((item, idx) => {
+                const placeholder = `___MATH_INLINE_${idx}___`;
+                const rendered = katex.renderToString(item.formula, {
+                    displayMode: false,
+                    throwOnError: false
+                });
+                html = html.replace(placeholder, rendered);
+            });
+            
+            return html;
+        }
+
+        // 显示论文摘要弹窗
+        async function showPaperSummary(paperId, paperTitle) {
+            try {
+                const base = 'http://localhost:5000';
+                // 使用精确匹配查找论文
+                const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(paperTitle)}&limit=1&exact=true`);
+                const data = await response.json();
+                
+                if (!data.papers || data.papers.length === 0) {
+                    showToast('❌ 未找到该论文', 'error');
+                    return;
+                }
+                
+                const paper = data.papers[0];
+                
+                // 设置标题
+                document.getElementById('paper-summary-title').textContent = paper.title;
+                
+                // 渲染摘要（支持Markdown和KaTeX）
+                const summaryContent = paper.summary || '暂无摘要';
+                document.getElementById('paper-summary-content').innerHTML = renderMarkdownWithMath(summaryContent);
+                
+                // 设置PDF链接
+                const pdfLink = document.getElementById('paper-pdf-link');
+                if (paper.pdf_url) {
+                    pdfLink.href = paper.pdf_url;
+                    pdfLink.style.display = 'inline-block';
+                } else {
+                    pdfLink.style.display = 'none';
+                }
+                
+                // 显示弹窗
+                document.getElementById('paper-summary-modal').style.display = 'flex';
+            } catch (error) {
+                console.error('Error:', error);
+                showToast('❌ 加载论文摘要失败', 'error');
+            }
+        }
+
+        // 关闭论文摘要弹窗
+        function closePaperSummaryModal() {
+            document.getElementById('paper-summary-modal').style.display = 'none';
+        }
+
+        // 渲染Markdown和数学公式
+        function renderMarkdownWithMath(text) {
+            if (!text) return '';
+            
+            // 先保护数学公式（块级和行内），用占位符替换
+            const mathPlaceholders = [];
+            let processedText = text;
+            
+            // 保护块级数学公式 $$...$$
+            processedText = processedText.replace(/\$\$([\s\S]+?)\$\$/g, (match, formula) => {
+                const placeholder = `__MATH_BLOCK_${mathPlaceholders.length}__`;
+                mathPlaceholders.push({ type: 'block', formula: formula.trim() });
+                return placeholder;
+            });
+            
+            // 保护行内数学公式 $...$
+            processedText = processedText.replace(/\$(.+?)\$/g, (match, formula) => {
+                const placeholder = `__MATH_INLINE_${mathPlaceholders.length}__`;
+                mathPlaceholders.push({ type: 'inline', formula: formula.trim() });
+                return placeholder;
+            });
+            
+            // 使用marked渲染Markdown
+            let html = marked.parse(processedText);
+            
+            // 还原并渲染数学公式
+            mathPlaceholders.forEach((item, index) => {
+                const placeholder = item.type === 'block' ? `__MATH_BLOCK_${index}__` : `__MATH_INLINE_${index}__`;
+                try {
+                    const rendered = katex.renderToString(item.formula, {
+                        displayMode: item.type === 'block',
+                        throwOnError: false,
+                        output: 'html'
+                    });
+                    html = html.replace(placeholder, rendered);
+                } catch (e) {
+                    console.error('KaTeX render error:', e);
+                    html = html.replace(placeholder, `<span class="text-red-400">公式渲染错误: ${item.formula}</span>`);
+                }
+            });
+            
+            return html;
+        }
+
+        function editSolution() {
+            document.getElementById('edit-problem').value = currentSolution.problem;
+            
+            // 渲染解决方案表单
+            renderEditSolutions(currentSolution.solutions || []);
+            
+            document.getElementById('view-mode').classList.add('hidden');
+            document.getElementById('edit-mode').classList.remove('hidden');
+        }
+
+        let editSolutionsList = [];
+
+        function renderEditSolutions(solutions) {
+            editSolutionsList = solutions.map(s => ({...s})); // 深拷贝
+            const listDiv = document.getElementById('edit-solutions-list');
+            
+            if (editSolutionsList.length === 0) {
+                listDiv.innerHTML = '<p class="text-gray-400 text-sm">暂无解决方案</p>';
+                return;
+            }
+            
+            listDiv.innerHTML = editSolutionsList.map((sol, index) => `
+                <div class="glass-card p-3 rounded">
+                    <div class="mb-2">
+                        <input type="text" value="${(sol.solution || '').replace(/"/g, '&quot;')}" 
+                               onchange="updateEditSolution(${index}, 'solution', this.value)"
+                               placeholder="解决方案描述"
+                               class="w-full px-3 py-2 rounded bg-gray-700 border border-gray-600 text-white text-sm">
+                    </div>
+                    <div class="mb-2 relative pb-2">
+                        <input type="text" 
+                               id="paper-search-edit-${index}"
+                               value="${(sol.paper_title || '').replace(/"/g, '&quot;')}" 
+                               oninput="searchPaperForSolution('edit', ${index}, this.value)"
+                               placeholder="搜索论文标题 (可选)"
+                               class="w-full px-3 py-1 rounded bg-gray-700 border border-gray-600 text-white text-xs">
+                        <div id="paper-results-edit-${index}" class="w-full mt-1 bg-gray-800 border border-gray-600 rounded-lg max-h-96 overflow-y-auto hidden"></div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="removeEditSolution(${index})" class="px-2 py-1 bg-red-600 hover:bg-red-500 text-white text-xs rounded">
+                            删除
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateEditSolution(index, field, value) {
+            if (editSolutionsList[index]) {
+                editSolutionsList[index][field] = value;
+            }
+        }
+
+        function removeEditSolution(index) {
+            editSolutionsList.splice(index, 1);
+            renderEditSolutions(editSolutionsList);
+        }
+
+        function addEditSolutionField() {
+            editSolutionsList.push({ solution: '', paper_id: '', paper_title: '' });
+            renderEditSolutions(editSolutionsList);
+        }
+
+        function cancelEdit() {
+            document.getElementById('view-mode').classList.remove('hidden');
+            document.getElementById('edit-mode').classList.add('hidden');
+        }
+
+        async function saveSolution() {
+            const newProblem = document.getElementById('edit-problem').value.trim();
+            
+            if (!newProblem) {
+                alert('问题描述不能为空');
+                return;
+            }
+
+            // 从表单收集解决方案
+            const newSolutions = editSolutionsList.filter(s => s.solution.trim());
+
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/problem-solutions/${currentSolution.id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        problem: newProblem,
+                        solutions: JSON.stringify(newSolutions)
+                    })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    currentSolution.problem = newProblem;
+                    currentSolution.solutions = newSolutions;
+                    document.getElementById('detail-problem').textContent = newProblem;
+                    
+                    // 重新渲染解决方案
+                    showDetail(currentSolution);
+                    loadAllSolutions(); // 刷新列表
+                    alert('保存成功！');
+                } else {
+                    alert('保存失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('保存出错: ' + e.message);
+            }
+        }
+
+        async function deleteSolution() {
+            if (!confirm('确定要删除这条问题解决方案吗？此操作不可恢复。')) {
+                return;
+            }
+
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/problem-solutions/${currentSolution.id}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    closeDetailModal();
+                    loadAllSolutions();
+                    alert('删除成功！');
+                } else {
+                    alert('删除失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('删除出错: ' + e.message);
+            }
+        }
+
+        async function mergeSolutions() {
+            const sourceId = document.getElementById('merge-source-id').value.trim();
+            const targetId = document.getElementById('merge-target-id').value.trim();
+
+            if (!sourceId || !targetId) {
+                alert('请输入源ID和目标ID');
+                return;
+            }
+
+            if (sourceId === targetId) {
+                alert('源ID和目标ID不能相同');
+                return;
+            }
+
+            if (!confirm(`确定要将 ${sourceId.substring(0, 8)}... 合并到 ${targetId.substring(0, 8)}... 吗？`)) {
+                return;
+            }
+
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/problem-solutions/merge`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ source_id: sourceId, target_id: targetId })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    document.getElementById('merge-source-id').value = '';
+                    document.getElementById('merge-target-id').value = '';
+                    loadAllSolutions();
+                    alert('合并成功！');
+                } else {
+                    alert('合并失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('合并出错: ' + e.message);
+            }
+        }
+
+        let createSolutionsList = [];
+
+        function showCreateModal() {
+            document.getElementById('create-problem').value = '';
+            createSolutionsList = [];
+            renderCreateSolutions();
+            document.getElementById('create-modal').style.display = 'flex';
+        }
+
+        function closeCreateModal() {
+            document.getElementById('create-modal').style.display = 'none';
+        }
+
+        function renderCreateSolutions() {
+            const listDiv = document.getElementById('create-solutions-list');
+            
+            if (createSolutionsList.length === 0) {
+                listDiv.innerHTML = '<p class="text-gray-400 text-sm">暂无解决方案，点击下方按钮添加</p>';
+                return;
+            }
+            
+            listDiv.innerHTML = createSolutionsList.map((sol, index) => `
+                <div class="glass-card p-3 rounded">
+                    <div class="mb-2">
+                        <input type="text" value="${(sol.solution || '').replace(/"/g, '&quot;')}" 
+                               onchange="updateCreateSolution(${index}, 'solution', this.value)"
+                               placeholder="解决方案描述"
+                               class="w-full px-3 py-2 rounded bg-gray-700 border border-gray-600 text-white text-sm">
+                    </div>
+                    <div class="mb-2 relative pb-2">
+                        <input type="text" 
+                               id="paper-search-create-${index}"
+                               value="${(sol.paper_title || '').replace(/"/g, '&quot;')}" 
+                               oninput="searchPaperForSolution('create', ${index}, this.value)"
+                               placeholder="搜索论文标题 (可选)"
+                               class="w-full px-3 py-1 rounded bg-gray-700 border border-gray-600 text-white text-xs">
+                        <div id="paper-results-create-${index}" class="w-full mt-1 bg-gray-800 border border-gray-600 rounded-lg max-h-96 overflow-y-auto hidden"></div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="removeCreateSolution(${index})" class="px-2 py-1 bg-red-600 hover:bg-red-500 text-white text-xs rounded">
+                            删除
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateCreateSolution(index, field, value) {
+            if (createSolutionsList[index]) {
+                createSolutionsList[index][field] = value;
+            }
+        }
+
+        function removeCreateSolution(index) {
+            createSolutionsList.splice(index, 1);
+            renderCreateSolutions();
+        }
+
+        function addSolutionField() {
+            createSolutionsList.push({ solution: '', paper_id: '', paper_title: '' });
+            renderCreateSolutions();
+        }
+
+        // 论文搜索功能
+        let searchTimeout = null;
+        
+        // 高亮匹配的关键词
+        function highlightKeywords(text, query) {
+            if (!query || !text) return text;
+            
+            const keywords = query.trim().split(/\s+/);
+            let result = text;
+            
+            keywords.forEach(keyword => {
+                if (keyword.length >= 2) {
+                    const regex = new RegExp(`(${keyword})`, 'gi');
+                    result = result.replace(regex, '<strong class="font-bold text-blue-400">$1</strong>');
+                }
+            });
+            
+            return result;
+        }
+        
+        async function searchPaperForSolution(type, index, query) {
+            // 取消之前的搜索
+            if (searchTimeout) {
+                clearTimeout(searchTimeout);
+            }
+
+            const resultsDiv = document.getElementById(`paper-results-${type}-${index}`);
+            
+            if (!query || query.trim().length < 2) {
+                resultsDiv.classList.add('hidden');
+                return;
+            }
+
+            // 延迟搜索
+            searchTimeout = setTimeout(async () => {
+                try {
+                    const base = 'http://localhost:5000';
+                    const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(query)}&limit=10`);
+                    const data = await response.json();
+
+                    if (data.papers && data.papers.length > 0) {
+                        resultsDiv.innerHTML = data.papers.map(paper => {
+                            const highlightedTitle = highlightKeywords(paper.title, query);
+                            const escapedTitle = paper.title.replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\\/g, '\\\\');
+                            const escapedConf = (paper.conf || paper.conference || '').replace(/'/g, "\\'");
+                            return `
+                                <div onclick="selectPaperForSolution('${type}', ${index}, '${paper.id}', '${escapedTitle}', '${escapedConf}')"
+                                     class="px-4 py-3 hover:bg-gray-700 cursor-pointer border-b border-gray-700 last:border-b-0 transition-colors">
+                                    <div class="text-sm text-white leading-relaxed">${highlightedTitle}</div>
+                                    <div class="text-xs text-gray-400 mt-2">${paper.conf || paper.conference || 'Unknown'} - ${paper.year || ''}</div>
+                                </div>
+                            `;
+                        }).join('');
+                        resultsDiv.classList.remove('hidden');
+                    } else {
+                        resultsDiv.innerHTML = '<div class="px-3 py-2 text-sm text-gray-400">未找到匹配的论文</div>';
+                        resultsDiv.classList.remove('hidden');
+                    }
+                } catch (error) {
+                    console.error('Search error:', error);
+                    resultsDiv.innerHTML = '<div class="px-3 py-2 text-sm text-red-400">搜索出错</div>';
+                    resultsDiv.classList.remove('hidden');
+                }
+            }, 300);
+        }
+
+        function selectPaperForSolution(type, index, paperId, paperTitle, conference) {
+            const searchInput = document.getElementById(`paper-search-${type}-${index}`);
+            const resultsDiv = document.getElementById(`paper-results-${type}-${index}`);
+            
+            searchInput.value = paperTitle;
+            resultsDiv.classList.add('hidden');
+
+            // 更新对应列表中的数据
+            if (type === 'create') {
+                createSolutionsList[index].paper_id = paperId;
+                createSolutionsList[index].paper_title = paperTitle;
+            } else if (type === 'edit') {
+                editSolutionsList[index].paper_id = paperId;
+                editSolutionsList[index].paper_title = paperTitle;
+            }
+        }
+
+        async function createSolution() {
+            const problem = document.getElementById('create-problem').value.trim();
+            
+            if (!problem) {
+                alert('请输入问题描述');
+                return;
+            }
+
+            // 从表单收集解决方案，过滤掉空的
+            const solutions = createSolutionsList.filter(s => s.solution.trim());
+
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/problem-solutions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ problem: problem, solutions: solutions })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    closeCreateModal();
+                    loadAllSolutions();
+                    alert('创建成功！');
+                } else {
+                    alert('创建失败: ' + result.message);
+                }
+            } catch (e) {
+                alert('创建出错: ' + e.message);
+            }
+        }
+
+        // 支持回车搜索
+        document.getElementById('search-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                searchSolutions();
+            }
+        });
+    </script>
+</body>
+</html>

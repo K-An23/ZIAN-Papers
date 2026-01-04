@@ -231,27 +231,27 @@ def get_papers_by_theme(theme: str):
                         except Exception:
                             cols = []
 
+                        # 构建查询字段列表
+                        base_fields = ['id', 'title', 'authors', 'abstract', 'pdf_url', 'year', 'summary', 'theme']
                         if 'published_date' in cols:
-                            q = text("""
-                                SELECT id, title, authors, abstract, pdf_url, year, summary, theme, published_date
-                                FROM papers
-                                WHERE theme = :theme
-                                ORDER BY year DESC, id
-                            """)
-                        else:
-                            q = text("""
-                                SELECT id, title, authors, abstract, pdf_url, year, summary, theme
-                                FROM papers
-                                WHERE theme = :theme
-                                ORDER BY year DESC, id
-                            """)
+                            base_fields.append('published_date')
+                        if 'extraction_status' in cols:
+                            base_fields.extend(['extraction_status', 'extraction_error', 'metadata_json', 'core_question', 'method_solutions_json', 'raw_summary_output', 'raw_method_output', 'general_phenomena'])
+                        
+                        fields_str = ', '.join(base_fields)
+                        q = text(f"""
+                            SELECT {fields_str}
+                            FROM papers
+                            WHERE theme = :theme
+                            ORDER BY year DESC, id
+                        """)
 
                         try:
                             rows = conn.execute(q, {"theme": theme}).fetchall()
                         except Exception as e:
                             msg = str(e)
-                            if 'no such column' in msg or 'no such column: published_date' in msg:
-                                # 回退到不包含 published_date 的查询
+                            if 'no such column' in msg:
+                                # 回退到基本字段查询
                                 fallback_q = text("""
                                 SELECT id, title, authors, abstract, pdf_url, year, summary, theme
                                 FROM papers
@@ -265,6 +265,23 @@ def get_papers_by_theme(theme: str):
                         for r in rows:
                             d = dict(r._mapping)
                             d["conf"] = db_name.upper()
+                            # 确保提取相关字段存在，即使数据库中没有这些列
+                            if 'extraction_status' not in d:
+                                d['extraction_status'] = 'pending'
+                            if 'extraction_error' not in d:
+                                d['extraction_error'] = ''
+                            if 'metadata_json' not in d:
+                                d['metadata_json'] = ''
+                            if 'core_question' not in d:
+                                d['core_question'] = ''
+                            if 'method_solutions_json' not in d:
+                                d['method_solutions_json'] = ''
+                            if 'raw_summary_output' not in d:
+                                d['raw_summary_output'] = ''
+                            if 'raw_method_output' not in d:
+                                d['raw_method_output'] = ''
+                            if 'general_phenomena' not in d:
+                                d['general_phenomena'] = ''
                             all_papers.append(d)
     except Exception as e:
         print(f"获取主题论文失败: {e}")

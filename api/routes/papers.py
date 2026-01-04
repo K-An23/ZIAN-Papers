@@ -3,10 +3,22 @@ import os
 from services.papers_service import query_papers, update_paper_summary, update_paper_theme, get_all_themes_with_count, get_papers_by_theme
 from services.theme_keywords_service import get_keywords_for_theme, set_keywords_for_theme
 from services.arxiv_service import search_arxiv, save_papers_to_db, init_arxiv_db, start_crawl_task, get_task_status, get_all_tasks
+from services.extraction_service import extract_single_paper, batch_extract_theme_papers, publish_to_global_db
+from services.extraction_db import (
+    get_paper_extraction, update_paper_extraction, 
+    get_all_phenomena, get_all_problem_solutions,
+    merge_phenomena, merge_problem_solutions,
+    delete_phenomenon, delete_problem_solution,
+    create_phenomenon, create_problem_solution,
+    update_phenomenon_content, update_phenomenon_papers, update_problem_solution_content,
+    get_theme_analysis, update_theme_analysis
+)
+from services.metadata_stats_service import analyze_theme_metadata, group_papers_by_value
 from utils.download_pdf import download_pdf
 from utils.papers_conclusion import upload_file, run_workflow
 from db import engines, DB_CONFIG
 from sqlalchemy import create_engine
+import json
 
 bp = Blueprint("papers", __name__)
 
@@ -21,6 +33,128 @@ def papers():
 
     total, papers = query_papers(conf, year, page, size, keywords)
     return jsonify({"total": total, "papers": papers})
+
+
+@bp.get("/search-papers")
+def search_papers_by_title():
+    """搜索论文标题（支持所有会议，多关键词搜索）"""
+    query = request.args.get("query", "").strip()
+    limit = int(request.args.get("limit", 10))
+    exact = request.args.get("exact", "false").lower() == "true"  # 是否精确匹配
+    
+    if not query:
+        return jsonify({"success": True, "papers": []})
+    
+    results = []
+    
+    # 精确匹配模式
+    if exact:
+        for conf_name, engine in engines.items():
+            if not engine:
+                continue
+            try:
+                from sqlalchemy import text, inspect
+                
+                inspector = inspect(engine)
+                columns = [col['name'] for col in inspector.get_columns('papers')]
+                has_conf = 'conf' in columns
+                
+                if has_conf:
+                    sql = text("""
+                        SELECT id, title, authors, year, pdf_url, summary, conf
+                        FROM papers
+                        WHERE title = :title
+                        LIMIT 1
+                    """)
+                else:
+                    sql = text("""
+                        SELECT id, title, authors, year, pdf_url, summary
+                        FROM papers
+                        WHERE title = :title
+                        LIMIT 1
+                    """)
+                
+                with engine.connect() as conn:
+                    rows = conn.execute(sql, {"title": query}).fetchall()
+                    for row in rows:
+                        paper = {
+                            "id": row[0],
+                            "title": row[1],
+                            "authors": row[2],
+                            "year": row[3],
+                            "pdf_url": row[4],
+                            "summary": row[5],
+                            "conf": row[6] if has_conf else conf_name
+                        }
+                        results.append(paper)
+            except Exception as e:
+                print(f"[API] 精确搜索 {conf_name} 时出错: {e}")
+                continue
+        
+        return jsonify({"success": True, "papers": results})
+    
+    # 多关键词模糊搜索模式
+    keywords = [kw.strip().lower() for kw in query.split() if kw.strip()]
+    if not keywords:
+        return jsonify({"success": True, "papers": []})
+    
+    # 搜索所有数据库，每个数据库取更多结果
+    per_db_limit = max(limit * 2, 20)  # 每个数据库至少取20条
+    for conf_name, engine in engines.items():
+        if not engine:
+            continue
+        try:
+            from sqlalchemy import text, inspect
+            
+            # 检查表是否有conf字段
+            inspector = inspect(engine)
+            columns = [col['name'] for col in inspector.get_columns('papers')]
+            has_conf = 'conf' in columns
+            
+            # 构建多关键词搜索条件 (OR逻辑)
+            conditions = " OR ".join([f"LOWER(title) LIKE :kw{i}" for i in range(len(keywords))])
+            
+            # 根据表结构构建SQL
+            if has_conf:
+                sql = text(f"""
+                    SELECT id, title, authors, year, pdf_url, summary, conf
+                    FROM papers
+                    WHERE {conditions}
+                    LIMIT :limit
+                """)
+            else:
+                sql = text(f"""
+                    SELECT id, title, authors, year, pdf_url, summary
+                    FROM papers
+                    WHERE {conditions}
+                    LIMIT :limit
+                """)
+            
+            # 构建参数字典
+            params = {"limit": per_db_limit}
+            for i, kw in enumerate(keywords):
+                params[f"kw{i}"] = f"%{kw}%"
+            
+            with engine.connect() as conn:
+                rows = conn.execute(sql, params).fetchall()
+                for row in rows:
+                    paper = {
+                        "id": row[0],
+                        "title": row[1],
+                        "authors": row[2],
+                        "year": row[3],
+                        "pdf_url": row[4],
+                        "summary": row[5],
+                        "conf": row[6] if has_conf else conf_name
+                    }
+                    results.append(paper)
+        except Exception as e:
+            print(f"[API] 搜索 {conf_name} 时出错: {e}")
+            continue
+    
+    # 限制总结果数量
+    results = results[:limit]
+    return jsonify({"success": True, "papers": results})
 
 
 @bp.post("/summarize")
@@ -686,3 +820,339 @@ def crawler_set_schedule():
             return jsonify({"success": False, "message": "无效的时间参数"})
     except Exception as e:
         return jsonify({"success": False, "message": f"设置失败: {str(e)}"})
+
+
+# ============ 提取相关接口 ============
+
+@bp.post("/extract/paper")
+def extract_paper():
+    """
+    对单篇论文进行提取
+    请求体: {"paper_id": "...", "conf": "...", "title": "...", "summary": "...", "pdf_url": "..."}
+    """
+    data = request.get_json()
+    paper_id = data.get("paper_id")
+    conf = data.get("conf", "").lower()
+    title = data.get("title", "")
+    summary = data.get("summary", "")
+    pdf_url = data.get("pdf_url", "")
+    
+    if not all([paper_id, conf, summary, pdf_url]):
+        return jsonify({"success": False, "message": "缺少必要参数"})
+    
+    engine = engines.get(conf)
+    if not engine:
+        return jsonify({"success": False, "message": f"不支持的数据库: {conf}"})
+    
+    result = extract_single_paper(engine, paper_id, title, summary, pdf_url)
+    return jsonify(result)
+
+
+@bp.post("/extract/theme")
+def extract_theme():
+    """
+    批量提取主题下所有论文
+    请求体: {"theme": "..."}
+    """
+    data = request.get_json()
+    theme = data.get("theme")
+    
+    if not theme:
+        return jsonify({"success": False, "message": "缺少主题参数"})
+    
+    result = batch_extract_theme_papers(engines, theme)
+    return jsonify(result)
+
+
+@bp.get("/extraction/<conf>/<paper_id>")
+def get_extraction(conf, paper_id):
+    """获取论文的提取结果"""
+    engine = engines.get(conf.lower())
+    if not engine:
+        return jsonify({"success": False, "message": "不支持的数据库"})
+    
+    result = get_paper_extraction(engine, paper_id)
+    if result:
+        return jsonify({"success": True, "data": result})
+    else:
+        return jsonify({"success": False, "message": "未找到论文"})
+
+
+@bp.post("/extraction/<conf>/<paper_id>")
+def update_extraction(conf, paper_id):
+    """
+    更新论文的提取结果
+    请求体: {"metadata_json": "...", "core_question": "...", "general_phenomena": "...", "method_solutions_json": "..."}
+    """
+    engine = engines.get(conf.lower())
+    if not engine:
+        return jsonify({"success": False, "message": "不支持的数据库"})
+    
+    data = request.get_json()
+    metadata_json = data.get("metadata_json")
+    core_question = data.get("core_question")
+    general_phenomena = data.get("general_phenomena")
+    method_solutions_json = data.get("method_solutions_json")
+    
+    try:
+        update_paper_extraction(
+            engine, paper_id,
+            metadata_json=metadata_json,
+            core_question=core_question,
+            general_phenomena=general_phenomena,
+            method_solutions_json=method_solutions_json
+        )
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/extraction/publish")
+def publish_extraction():
+    """
+    手动发布提取结果到全局数据库
+    请求体: {"paper_id": "...", "paper_title": "...", "general_phenomena": [...], "method_solutions": {...}}
+    """
+    data = request.get_json()
+    paper_id = data.get("paper_id")
+    paper_title = data.get("paper_title")
+    general_phenomena = data.get("general_phenomena", [])
+    method_solutions = data.get("method_solutions", {})
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        publish_to_global_db(arxiv_engine, paper_id, paper_title, general_phenomena, method_solutions)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+# ============ 全局数据库接口 ============
+
+@bp.get("/phenomena")
+def get_phenomena():
+    """获取所有实验现象"""
+    search = request.args.get("search", "")
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        phenomena = get_all_phenomena(arxiv_engine, search if search else None)
+        return jsonify({"success": True, "data": phenomena})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/phenomena")
+def create_phenomenon_route():
+    """创建新实验现象"""
+    data = request.get_json()
+    content = data.get("content")
+    
+    if not content:
+        return jsonify({"success": False, "message": "缺少内容参数"})
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        phenomenon_id = create_phenomenon(arxiv_engine, content)
+        return jsonify({"success": True, "id": phenomenon_id})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/phenomena/merge")
+def merge_phenomena_route():
+    """合并两个实验现象"""
+    data = request.get_json()
+    source_id = data.get("source_id")
+    target_id = data.get("target_id")
+    
+    if not source_id or not target_id:
+        return jsonify({"success": False, "message": "缺少参数"})
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        success = merge_phenomena(arxiv_engine, source_id, target_id)
+        return jsonify({"success": success})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.delete("/phenomena/<phenomenon_id>")
+def delete_phenomenon_route(phenomenon_id):
+    """删除实验现象"""
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        delete_phenomenon(arxiv_engine, phenomenon_id)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/phenomena/<phenomenon_id>")
+def update_phenomenon_route(phenomenon_id):
+    """更新实验现象内容或论文来源"""
+    data = request.get_json()
+    content = data.get("content")
+    paper_ids = data.get("paper_ids")
+    paper_titles = data.get("paper_titles")
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        # 如果提供了content，更新内容
+        if content is not None:
+            update_phenomenon_content(arxiv_engine, phenomenon_id, content)
+        
+        # 如果提供了论文来源，更新论文来源
+        if paper_ids is not None and paper_titles is not None:
+            update_phenomenon_papers(arxiv_engine, phenomenon_id, paper_ids, paper_titles)
+        
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.get("/problem-solutions")
+def get_problem_solutions():
+    """获取所有问题-解决手段"""
+    search = request.args.get("search", "")
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        solutions = get_all_problem_solutions(arxiv_engine, search if search else None)
+        return jsonify({"success": True, "data": solutions})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/problem-solutions")
+def create_problem_solution_route():
+    """创建新问题-解决方案"""
+    data = request.get_json()
+    problem = data.get("problem")
+    solutions = data.get("solutions", [])
+    
+    if not problem:
+        return jsonify({"success": False, "message": "缺少问题参数"})
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        solution_id = create_problem_solution(arxiv_engine, problem, solutions)
+        return jsonify({"success": True, "id": solution_id})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/problem-solutions/merge")
+def merge_solutions_route():
+    """合并两个问题-解决手段"""
+    data = request.get_json()
+    source_id = data.get("source_id")
+    target_id = data.get("target_id")
+    
+    if not source_id or not target_id:
+        return jsonify({"success": False, "message": "缺少参数"})
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        success = merge_problem_solutions(arxiv_engine, source_id, target_id)
+        return jsonify({"success": success})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.delete("/problem-solutions/<solution_id>")
+def delete_solution_route(solution_id):
+    """删除问题-解决手段"""
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        delete_problem_solution(arxiv_engine, solution_id)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/problem-solutions/<solution_id>")
+def update_solution_route(solution_id):
+    """更新问题-解决手段内容"""
+    data = request.get_json()
+    problem = data.get("problem")
+    solutions = data.get("solutions")
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        update_problem_solution_content(arxiv_engine, solution_id, problem, solutions)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.get("/theme-analysis/<theme>")
+def get_theme_analysis_route(theme):
+    """获取主题趋势分析"""
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        analysis = get_theme_analysis(arxiv_engine, theme)
+        return jsonify({"success": True, "data": analysis})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/theme-analysis/<theme>")
+def update_theme_analysis_route(theme):
+    """更新主题趋势分析"""
+    data = request.get_json()
+    analysis_content = data.get("analysis_content", "")
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        update_theme_analysis(arxiv_engine, theme, analysis_content)
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.get("/theme-metadata-stats/<theme>")
+def get_theme_metadata_stats(theme):
+    """获取主题的 metadata 统计分析"""
+    try:
+        stats = analyze_theme_metadata(engines, theme)
+        return jsonify({"success": True, "data": stats})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
