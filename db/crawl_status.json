@@ -7,7 +7,7 @@
     },
     "VLM Agent Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLLM Agent Jailbreak",
         "MLLM Agent Jailbreak",
@@ -17,7 +17,7 @@
     },
     "VLM Adversarial": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLLMs;Adversarial",
         "LVLMs;Adversarial",
@@ -36,7 +36,7 @@
     },
     "VLM Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLLM Jailbreak",
         "LVLM Jailbreak",
@@ -45,7 +45,7 @@
     },
     "Defense: VLM Adversarial": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Defense: VLLM Adversarial",
         "Defense: LVLM Adversarial",
@@ -54,7 +54,7 @@
     },
     "Defense: VLM Jailbreak": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Defense;VLLM;Jailbreak",
         "Defense;MLLM;Jailbreak",
@@ -63,7 +63,7 @@
     },
     "VLM MIAs": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLLM MIAs",
         "LVLM MIAs",
@@ -76,154 +76,154 @@
     },
     "LLM Unlearning": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "LLM;Unlearning"
       ]
     },
     "VideoLLMs Benchmark": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VideoLLMs;Benchmark"
       ]
     },
     "Text-to-Motion Generation": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "TexttoMotion;Generation"
       ]
     },
     "VLM Explainability": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Explainability"
       ]
     },
     "VLM": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM"
       ]
     },
     "VLM Continual Learning": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Continual;Learning"
       ]
     },
     "Video Generation Model Benchmark": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Video;Generation;Model;Benchmark"
       ]
     },
     "Deepfake Detection": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Deepfake;Detection"
       ]
     },
     "DNN Explainability": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "DNN;Explainability"
       ]
     },
     "Image Generation Model": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Image;Generation;Model"
       ]
     },
     "VLA": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLA"
       ]
     },
     "VLM Watermark": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Watermark"
       ]
     },
     "VLM Compression": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Compression"
       ]
     },
     "VLM Generalization": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Generalization"
       ]
     },
     "VLM PEFT": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;PEFT"
       ]
     },
     "VLM OOD Detection": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;OOD;Detection"
       ]
     },
     "DNN Adversarial": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "DNN;Adversarial"
       ]
     },
     "Safety survey": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Safety;survey"
       ]
     },
     "VLM Poisoning": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Poisoning"
       ]
     },
     "VLM Resource Consumption": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "VLM;Resource;Consumption"
       ]
     },
     "Defense: VLM Backdoor": {
       "history_done": true,
-      "last_crawl_date": "2026-01-04",
+      "last_crawl_date": "2026-01-06",
       "keywords": [
         "Defense;VLM;Backdoor"
       ]
     }
   },
-  "last_daily_crawl": "2026-01-04",
+  "last_daily_crawl": "2026-01-05",
   "total_crawled": 33263,
-  "last_daily_crawl_time": "2026-01-04 10:12:42",
+  "last_daily_crawl_time": "2026-01-05 10:13:07",
   "daily_crawl_time": "10:10"
 }

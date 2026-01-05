@@ -312,34 +312,26 @@
                         arXiv 论文爬取
                         <span class="ml-2 px-2 py-1 bg-orange-500/20 text-orange-400 text-xs rounded-full">新功能</span>
                     </h3>
-                    <p class="text-gray-400 text-sm mb-4">从 arXiv 搜索并导入论文到本地数据库。关键词语法：<span class="text-orange-400">分号(;)</span> 表示「与」，<span class="text-blue-400">逗号(,)</span> 表示「或」</p>
+                    <p class="text-gray-400 text-sm mb-4">
+                        支持两种搜索模式：<br>
+                        <span class="text-blue-400">• 关键词模式</span>：使用分号(;)表示「与」，逗号(,)表示「或」，自动爬取 <span class="text-orange-400">2020-2025年</span> 的论文<br>
+                        <span class="text-green-400">• 精确标题模式</span>：输入逗号分隔的完整论文标题，精确匹配（不受年份限制）
+                    </p>
                     
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                    <div class="grid grid-cols-1 gap-4 mb-4">
                         <div>
-                            <label class="block text-gray-300 text-sm font-medium mb-2">搜索关键词 *</label>
+                            <label class="block text-gray-300 text-sm font-medium mb-2">搜索关键词 / 论文标题 *</label>
                             <input 
                                 type="text" 
                                 id="arxiv-keywords" 
-                                placeholder="如: LLM;reasoning 或 transformer,attention" 
+                                placeholder="关键词如: LLM;reasoning  或  精确标题如: Title 1, Title 2" 
                                 class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-orange-500 focus:outline-none"
                             >
-                        </div>
-                        <div>
-                            <label class="block text-gray-300 text-sm font-medium mb-2">年份 *</label>
-                            <select id="arxiv-year" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-orange-500 focus:outline-none">
-                                <option value="">选择年份</option>
-                                <option value="2025">2025</option>
-                                <option value="2024">2024</option>
-                                <option value="2023">2023</option>
-                                <option value="2022">2022</option>
-                                <option value="2021">2021</option>
-                                <option value="2020">2020</option>
-                            </select>
                         </div>
                         <div class="flex items-end gap-2">
                             <button id="arxiv-crawl-all-btn" class="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors flex items-center justify-center">
                                 <span class="mr-2">🌐</span>
-                                爬取全部
+                                开始爬取
                             </button>
                         </div>
                     </div>
@@ -376,7 +368,15 @@
                                         </span>
                                     </div>
                                 </div>
-                                <p id="arxiv-message" class="text-gray-400 text-sm"></p>
+                                <p id="arxiv-message" class="text-gray-400 text-sm mb-3"></p>
+                                
+                                <!-- 年份详情 -->
+                                <div id="arxiv-year-details" class="mt-3 hidden">
+                                    <h4 class="text-white text-sm font-medium mb-2">各年份爬取详情：</h4>
+                                    <div id="arxiv-year-details-list" class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                        <!-- 年份详情将通过JS动态生成 -->
+                                    </div>
+                                </div>
                             </div>
                         </div>
                         
@@ -1035,14 +1035,15 @@
                             searched: task.total_found,
                             added: task.added,
                             skipped: task.skipped,
-                            message: task.message
+                            message: task.message,
+                            year_details: task.year_details
                         });
                         
                         // 恢复按钮
                         const btn = document.getElementById('arxiv-crawl-all-btn');
                         if (btn) {
                             btn.disabled = false;
-                            btn.innerHTML = '<span class="mr-2">🌐</span>爬取全部';
+                            btn.innerHTML = '<span class="mr-2">🌐</span>开始爬取';
                         }
                         
                         if (typeof utils !== 'undefined' && utils.showNotification) {
@@ -1055,7 +1056,7 @@
                         const btn = document.getElementById('arxiv-crawl-all-btn');
                         if (btn) {
                             btn.disabled = false;
-                            btn.innerHTML = '<span class="mr-2">🌐</span>爬取全部';
+                            btn.innerHTML = '<span class="mr-2">🌐</span>开始爬取';
                         }
                     }
                 } catch (error) {
@@ -1067,17 +1068,10 @@
             // 爬取全部论文（后台异步）
             async crawlAll() {
                 const keywords = document.getElementById('arxiv-keywords').value.trim();
-                const year = document.getElementById('arxiv-year').value;
                 
                 if (!keywords) {
                     this.showStatus(true);
-                    this.showError('请输入搜索关键词');
-                    return;
-                }
-                
-                if (!year) {
-                    this.showStatus(true);
-                    this.showError('请选择年份');
+                    this.showError('请输入搜索关键词或论文标题');
                     return;
                 }
                 
@@ -1097,8 +1091,7 @@
                             'Content-Type': 'application/json'
                         },
                         body: JSON.stringify({
-                            keywords: keywords,
-                            year: parseInt(year)
+                            keywords: keywords
                         })
                     });
                     
@@ -1115,13 +1108,13 @@
                     } else {
                         this.showError(data.message || '启动任务失败');
                         btn.disabled = false;
-                        btn.innerHTML = '<span class="mr-2">🌐</span>爬取全部';
+                        btn.innerHTML = '<span class="mr-2">🌐</span>开始爬取';
                     }
                 } catch (error) {
                     console.error('crawlAll error:', error);
                     this.showError('网络错误，请确认后端服务已启动');
                     btn.disabled = false;
-                    btn.innerHTML = '<span class="mr-2">🌐</span>爬取全部';
+                    btn.innerHTML = '<span class="mr-2">🌐</span>开始爬取';
                 }
             },
             
@@ -1135,6 +1128,53 @@
                 document.getElementById('arxiv-added-count').textContent = data.added || 0;
                 document.getElementById('arxiv-skipped-count').textContent = data.skipped || 0;
                 document.getElementById('arxiv-message').textContent = data.message || '';
+                
+                // 显示年份详情
+                if (data.year_details && Object.keys(data.year_details).length > 0) {
+                    const detailsDiv = document.getElementById('arxiv-year-details');
+                    const listDiv = document.getElementById('arxiv-year-details-list');
+                    
+                    detailsDiv.classList.remove('hidden');
+                    
+                    let html = '';
+                    for (const [year, details] of Object.entries(data.year_details)) {
+                        const found = details.found || 0;
+                        const added = details.added || 0;
+                        const skipped = details.skipped || 0;
+                        
+                        if (year === 'exact_titles') {
+                            html += `
+                                <div class="bg-gray-600/50 rounded-lg p-3">
+                                    <div class="text-blue-400 text-sm font-medium mb-1">精确标题搜索</div>
+                                    <div class="text-gray-300 text-xs">
+                                        找到: <span class="text-orange-400">${found}</span> 篇
+                                    </div>
+                                    <div class="text-gray-300 text-xs">
+                                        新增: <span class="text-green-400">${added}</span> | 
+                                        跳过: <span class="text-yellow-400">${skipped}</span>
+                                    </div>
+                                </div>
+                            `;
+                        } else {
+                            html += `
+                                <div class="bg-gray-600/50 rounded-lg p-3">
+                                    <div class="text-blue-400 text-sm font-medium mb-1">${year} 年</div>
+                                    <div class="text-gray-300 text-xs">
+                                        找到: <span class="text-orange-400">${found}</span> 篇
+                                    </div>
+                                    <div class="text-gray-300 text-xs">
+                                        新增: <span class="text-green-400">${added}</span> | 
+                                        跳过: <span class="text-yellow-400">${skipped}</span>
+                                    </div>
+                                </div>
+                            `;
+                        }
+                    }
+                    
+                    listDiv.innerHTML = html;
+                } else {
+                    document.getElementById('arxiv-year-details').classList.add('hidden');
+                }
             },
             
             // 显示错误

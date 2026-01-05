@@ -1,16 +1,29 @@
 {
-  "date": "2026-01-04",
+  "date": "2026-01-05",
   "tasks": [
     {
-      "theme": "VLM",
+      "theme": "Defense: VLM Adversarial",
       "keywords": [
-        "VLM"
+        "Defense: VLLM Adversarial",
+        "Defense: LVLM Adversarial",
+        "Defense: MLLM Adversarial"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:21"
+      "year_range": "2026-01-05",
+      "time": "10:10:26"
+    },
+    {
+      "theme": "Safety survey",
+      "keywords": [
+        "Safety;survey"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:10:33"
     },
     {
       "theme": "VLA",
@@ -20,41 +33,87 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:26"
+      "year_range": "2026-01-05",
+      "time": "10:10:39"
     },
     {
-      "theme": "VLM Compression",
+      "theme": "Defense: VLM Backdoor",
       "keywords": [
-        "VLM;Compression"
+        "Defense;VLM;Backdoor"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:31"
+      "year_range": "2026-01-05",
+      "time": "10:10:44"
     },
     {
-      "theme": "Text-to-Motion Generation",
+      "theme": "LLM Unlearning",
       "keywords": [
-        "TexttoMotion;Generation"
+        "LLM;Unlearning"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:37"
+      "year_range": "2026-01-05",
+      "time": "10:10:50"
     },
     {
-      "theme": "Image Generation Model",
+      "theme": "VLM Poisoning",
       "keywords": [
-        "Image;Generation;Model"
+        "VLM;Poisoning"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:43"
+      "year_range": "2026-01-05",
+      "time": "10:10:57"
+    },
+    {
+      "theme": "Defense: VLM Jailbreak",
+      "keywords": [
+        "Defense;VLLM;Jailbreak",
+        "Defense;MLLM;Jailbreak",
+        "Defense;LVLM;Jailbreak"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:03"
+    },
+    {
+      "theme": "DNN Explainability",
+      "keywords": [
+        "DNN;Explainability"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:08"
+    },
+    {
+      "theme": "VLM Generalization",
+      "keywords": [
+        "VLM;Generalization"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:14"
+    },
+    {
+      "theme": "VideoLLMs Benchmark",
+      "keywords": [
+        "VideoLLMs;Benchmark"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:20"
     },
     {
       "theme": "VLM MIAs",
@@ -70,19 +129,30 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:48"
+      "year_range": "2026-01-05",
+      "time": "10:11:25"
     },
     {
-      "theme": "VLM Generalization",
+      "theme": "VLM Compression",
       "keywords": [
-        "VLM;Generalization"
+        "VLM;Compression"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:53"
+      "year_range": "2026-01-05",
+      "time": "10:11:31"
+    },
+    {
+      "theme": "Image Generation Model",
+      "keywords": [
+        "Image;Generation;Model"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:37"
     },
     {
       "theme": "VLM Jailbreak",
@@ -94,30 +164,8 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:10:58"
-    },
-    {
-      "theme": "DNN Explainability",
-      "keywords": [
-        "DNN;Explainability"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:04"
-    },
-    {
-      "theme": "Video Generation Model Benchmark",
-      "keywords": [
-        "Video;Generation;Model;Benchmark"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:09"
+      "year_range": "2026-01-05",
+      "time": "10:11:42"
     },
     {
       "theme": "VLM Continual Learning",
@@ -127,8 +175,52 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:14"
+      "year_range": "2026-01-05",
+      "time": "10:11:49"
+    },
+    {
+      "theme": "VLM",
+      "keywords": [
+        "VLM"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:11:54"
+    },
+    {
+      "theme": "DNN Adversarial",
+      "keywords": [
+        "DNN;Adversarial"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:12:00"
+    },
+    {
+      "theme": "Deepfake Detection",
+      "keywords": [
+        "Deepfake;Detection"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:12:05"
+    },
+    {
+      "theme": "VLM Watermark",
+      "keywords": [
+        "VLM;Watermark"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:12:12"
     },
     {
       "theme": "VLM Adversarial",
@@ -150,122 +242,19 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:19"
+      "year_range": "2026-01-05",
+      "time": "10:12:17"
     },
     {
-      "theme": "LLM Unlearning",
+      "theme": "VLM Resource Consumption",
       "keywords": [
-        "LLM;Unlearning"
+        "VLM;Resource;Consumption"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:24"
-    },
-    {
-      "theme": "VLM Watermark",
-      "keywords": [
-        "VLM;Watermark"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:29"
-    },
-    {
-      "theme": "Defense: VLM Adversarial",
-      "keywords": [
-        "Defense: VLLM Adversarial",
-        "Defense: LVLM Adversarial",
-        "Defense: MLLM Adversarial"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:34"
-    },
-    {
-      "theme": "VLM Explainability",
-      "keywords": [
-        "VLM;Explainability"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:39"
-    },
-    {
-      "theme": "VLM PEFT",
-      "keywords": [
-        "VLM;PEFT"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:44"
-    },
-    {
-      "theme": "DNN Adversarial",
-      "keywords": [
-        "DNN;Adversarial"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:49"
-    },
-    {
-      "theme": "Deepfake Detection",
-      "keywords": [
-        "Deepfake;Detection"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:55"
-    },
-    {
-      "theme": "VideoLLMs Benchmark",
-      "keywords": [
-        "VideoLLMs;Benchmark"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:11:59"
-    },
-    {
-      "theme": "Defense: VLM Backdoor",
-      "keywords": [
-        "Defense;VLM;Backdoor"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:04"
-    },
-    {
-      "theme": "Defense: VLM Jailbreak",
-      "keywords": [
-        "Defense;VLLM;Jailbreak",
-        "Defense;MLLM;Jailbreak",
-        "Defense;LVLM;Jailbreak"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:10"
+      "year_range": "2026-01-05",
+      "time": "10:12:23"
     },
     {
       "theme": "VLM OOD Detection",
@@ -275,8 +264,30 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:15"
+      "year_range": "2026-01-05",
+      "time": "10:12:30"
+    },
+    {
+      "theme": "VLM PEFT",
+      "keywords": [
+        "VLM;PEFT"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:12:36"
+    },
+    {
+      "theme": "Video Generation Model Benchmark",
+      "keywords": [
+        "Video;Generation;Model;Benchmark"
+      ],
+      "type": "daily",
+      "count": 0,
+      "status": "completed",
+      "year_range": "2026-01-05",
+      "time": "10:12:45"
     },
     {
       "theme": "VLM Agent Jailbreak",
@@ -289,43 +300,32 @@
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:20"
+      "year_range": "2026-01-05",
+      "time": "10:12:50"
     },
     {
-      "theme": "VLM Resource Consumption",
+      "theme": "VLM Explainability",
       "keywords": [
-        "VLM;Resource;Consumption"
+        "VLM;Explainability"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:26"
+      "year_range": "2026-01-05",
+      "time": "10:12:56"
     },
     {
-      "theme": "VLM Poisoning",
+      "theme": "Text-to-Motion Generation",
       "keywords": [
-        "VLM;Poisoning"
+        "TexttoMotion;Generation"
       ],
       "type": "daily",
       "count": 0,
       "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:31"
-    },
-    {
-      "theme": "Safety survey",
-      "keywords": [
-        "Safety;survey"
-      ],
-      "type": "daily",
-      "count": 0,
-      "status": "completed",
-      "year_range": "2026-01-04",
-      "time": "10:12:36"
+      "year_range": "2026-01-05",
+      "time": "10:13:01"
     }
   ],
   "total_added": 0,
-  "last_update": "2026-01-04 10:12:39"
+  "last_update": "2026-01-05 10:13:04"
 }

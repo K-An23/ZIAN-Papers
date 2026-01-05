@@ -631,23 +631,22 @@ def arxiv_crawl():
 def arxiv_crawl_all():
     """
     后台爬取所有满足条件的 arXiv 论文（异步执行）
-    请求体: {"keywords": "关键词", "year": 2024}
+    
+    支持两种模式：
+    1. 关键词模式：爬取2020-2025年的论文（不需要指定年份）
+    2. 精确标题模式：搜索逗号分隔的论文标题列表（不受年份限制）
+    
+    请求体示例：
+    - 关键词模式: {"keywords": "LLM;reasoning"}
+    - 精确标题模式: {"keywords": "Title 1, Title 2"}
+    
     返回: {"success": true/false, "task_id": "任务ID"}
     """
     data = request.get_json()
     keywords = data.get("keywords", "")
-    year = data.get("year")
     
     if not keywords:
-        return jsonify({"success": False, "message": "请输入搜索关键词"})
-    
-    if not year:
-        return jsonify({"success": False, "message": "请选择年份"})
-    
-    try:
-        year = int(year)
-    except ValueError:
-        return jsonify({"success": False, "message": "年份格式错误"})
+        return jsonify({"success": False, "message": "请输入搜索关键词或论文标题"})
     
     try:
         # 获取或创建 arxiv 数据库引擎
@@ -659,8 +658,12 @@ def arxiv_crawl_all():
         
         engine = engines["arxiv"]
         
+        # 默认爬取2020-2025年（对于关键词搜索）
+        # 如果是精确标题搜索，年份将被忽略
+        years = [2020, 2021, 2022, 2023, 2024, 2025]
+        
         # 启动后台任务（传入所有引擎用于跨库去重）
-        task_id = start_crawl_task(keywords, year, engine, engines_dict=engines)
+        task_id = start_crawl_task(keywords, years, engine, engines_dict=engines)
         
         return jsonify({
             "success": True,

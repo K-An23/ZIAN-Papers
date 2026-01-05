@@ -24,14 +24,19 @@ class CrawlTaskManager:
         self.tasks: Dict[str, dict] = {}
         self.lock = threading.Lock()
     
-    def create_task(self, keywords: str, year: int) -> str:
-        """创建新任务，返回任务ID"""
+    def create_task(self, keywords: str, years: any = None) -> str:
+        """创建新任务，返回任务ID
+        
+        Args:
+            keywords: 搜索关键词
+            years: 年份，可以是单个年份(int)或年份列表(list)或None(精确标题搜索)
+        """
         task_id = str(uuid.uuid4())[:8]
         with self.lock:
             self.tasks[task_id] = {
                 "id": task_id,
                 "keywords": keywords,
-                "year": year,
+                "years": years if isinstance(years, list) else ([years] if years else []),
                 "status": "pending",  # pending, running, completed, failed
                 "progress": 0,
                 "total_found": 0,
@@ -41,7 +46,9 @@ class CrawlTaskManager:
                 "message": "等待开始...",
                 "start_time": None,
                 "end_time": None,
-                "error": None
+                "error": None,
+                "year_details": {},  # 每个年份的详细结果 {year: {found: x, added: y, skipped: z}}
+                "search_mode": None  # "exact_title" 或 "keyword"
             }
         return task_id
     
@@ -85,11 +92,18 @@ def parse_keywords(keywords) -> str:
     """
     解析关键词字符串，支持分号(;)表示AND，逗号(,)表示OR
     
+    智能检测：
+    1. 如果包含逗号分隔的完整论文标题（每个部分长度>50且词数>5），视为精确标题搜索列表
+    2. 如果是单个完整的论文标题（包含多个词且长度较长），使用标题搜索 ti:
+    3. 否则使用全文搜索 all:
+    
     例如:
+        "On improving adversarial transferability, Towards Transferable Adversarial Attacks" 
+            -> 精确标题列表匹配（OR关系）
+        "Towards Transferable Adversarial Attacks on Vision Transformers" 
+            -> ti:"Towards Transferable Adversarial Attacks on Vision Transformers"
         "LLM;reasoning" -> (all:LLM AND all:reasoning)
         "LLM,GPT" -> (all:LLM OR all:GPT)
-        "LLM;reasoning,inference" -> ((all:LLM) AND (all:reasoning OR all:inference))
-        "transformer attention" -> (all:transformer AND all:attention)  # 空格也表示AND
     """
     # 支持列表（多组 OR）或字符串
     if not keywords:
@@ -99,6 +113,28 @@ def parse_keywords(keywords) -> str:
         kw = kw.strip()
         if not kw:
             return ""
+        
+        # 检测是否为逗号分隔的精确标题列表
+        # 条件：包含逗号 且 至少有一个部分满足标题特征（长度>40且词数>4）
+        if ',' in kw and ';' not in kw:
+            parts = [p.strip() for p in kw.split(',') if p.strip()]
+            # 检查是否大部分部分都像标题
+            title_like_count = sum(1 for p in parts if len(p) > 40 and len(p.split()) > 4)
+            if title_like_count >= len(parts) * 0.5:  # 至少一半像标题
+                # 这是精确标题列表，使用OR关系
+                title_queries = [f'ti:"{p}"' for p in parts]
+                return "+OR+".join([f"({q})" for q in title_queries])
+        
+        # 智能检测是否为单个完整论文标题
+        # 条件：长度>50字符 且 包含>5个词 且 不含分号等特殊分隔符
+        word_count = len(kw.split())
+        is_long_title = len(kw) > 50 and word_count > 5 and ';' not in kw
+        
+        if is_long_title:
+            # 使用标题精确搜索
+            return f'ti:"{kw}"'
+        
+        # 原有逻辑：支持分号AND，逗号OR
         if ';' in kw:
             and_parts = [p.strip() for p in kw.split(';') if p.strip()]
             parsed_parts = []
@@ -157,8 +193,9 @@ def fetch_arxiv_batch(query: str, start: int, batch_size: int = 200) -> Tuple[Li
         (论文列表, 总结果数)
     """
     base_url = "http://export.arxiv.org/api/query"
-    url = f"{base_url}?search_query={query}&start={start}&max_results={batch_size}&sortBy=submittedDate&sortOrder=descending"
-    
+    encoded_query = urllib.parse.quote(query)
+    url = f"{base_url}?search_query={encoded_query}&start={start}&max_results={batch_size}&sortBy=submittedDate&sortOrder=descending"
+    # print(url)
     papers = []
     total_results = 0
     
@@ -237,11 +274,16 @@ def search_arxiv_all(keywords: str, year: int,
     Returns:
         所有论文列表
     """
-    search_terms = parse_keywords(keywords)
+    # 如果关键词包含多个词且看起来像标题，使用标题搜索
+    if len(keywords.split()) > 3:
+        search_terms = f'ti:"{keywords}"'
+    else:
+        search_terms = parse_keywords(keywords)
+    
     date_start = f"{year}0101"
     date_end = f"{year}1231"
-    date_filter = f"submittedDate:[{date_start}+TO+{date_end}]"
-    query = f"({search_terms})+AND+{date_filter}"
+    date_filter = f"submittedDate:[{date_start} TO {date_end}]"
+    query = f"({search_terms}) AND {date_filter}"
     
     print(f"[arXiv] 开始分页爬取，查询: {query}")
     
@@ -315,14 +357,119 @@ def search_arxiv(keywords: str, year: int, max_results: int = 100) -> List[Dict]
     从 arXiv 搜索论文（简单版，单次请求）
     保留此函数以兼容旧代码
     """
-    search_terms = parse_keywords(keywords)
+    # 如果关键词包含多个词且看起来像标题，使用标题搜索
+    if len(keywords.split()) > 3:
+        search_terms = f'ti:"{keywords}"'
+    else:
+        search_terms = parse_keywords(keywords)
+    
     date_start = f"{year}0101"
     date_end = f"{year}1231"
-    date_filter = f"submittedDate:[{date_start}+TO+{date_end}]"
-    query = f"({search_terms})+AND+{date_filter}"
+    date_filter = f"submittedDate:[{date_start} TO {date_end}]"
+    query = f"({search_terms}) AND {date_filter}"
     
     papers, _ = fetch_arxiv_batch(query, 0, max_results)
     return papers
+
+
+def search_arxiv_exact_titles(titles: List[str], progress_callback: Optional[Callable] = None) -> List[Dict]:
+    """
+    精确搜索指定的论文标题列表（不受年份限制）
+    
+    Args:
+        titles: 论文标题列表
+        progress_callback: 进度回调函数
+    
+    Returns:
+        所有找到的论文列表
+    """
+    all_papers = []
+    
+    for i, title in enumerate(titles):
+        title = title.strip()
+        if not title:
+            continue
+        
+        if progress_callback:
+            progress_callback(i, len(titles), f"正在搜索标题 {i+1}/{len(titles)}...")
+        
+        # 使用标题精确搜索（不加年份限制）
+        query = f'ti:"{title}"'
+        print(f"[arXiv] 精确标题搜索: {query}")
+        
+        try:
+            papers, total = fetch_arxiv_batch(query, 0, 10)  # 精确标题通常只有1-2篇
+            if papers:
+                print(f"[arXiv] 找到 {len(papers)} 篇匹配论文")
+                all_papers.extend(papers)
+            else:
+                print(f"[arXiv] 未找到标题匹配的论文: {title[:50]}...")
+            
+            # 遵守速率限制
+            if i < len(titles) - 1:
+                time.sleep(3)
+        except Exception as e:
+            print(f"[arXiv] 搜索标题失败 '{title[:50]}...': {e}")
+            time.sleep(10)
+    
+    if progress_callback:
+        progress_callback(len(titles), len(titles), f"精确标题搜索完成，共找到 {len(all_papers)} 篇")
+    
+    return all_papers
+
+
+def search_arxiv_multi_years(keywords: str, years: List[int], 
+                             progress_callback: Optional[Callable] = None) -> Tuple[List[Dict], Dict[int, Dict]]:
+    """
+    搜索多个年份的 arXiv 论文
+    
+    Args:
+        keywords: 搜索关键词
+        years: 年份列表
+        progress_callback: 进度回调函数 (current_year_idx, total_years, message)
+    
+    Returns:
+        (所有论文列表, 年份详情字典 {year: {found: x, papers: [...]}})
+    """
+    all_papers = []
+    year_details = {}
+    
+    for i, year in enumerate(years):
+        if progress_callback:
+            progress_callback(i, len(years), f"正在爬取 {year} 年论文...")
+        
+        print(f"[arXiv] 开始爬取 {year} 年论文")
+        
+        try:
+            # 使用search_arxiv_all获取该年份所有论文
+            def year_progress(current, total, msg):
+                if progress_callback:
+                    overall_msg = f"[{year}] {msg}"
+                    progress_callback(i, len(years), overall_msg)
+            
+            papers = search_arxiv_all(keywords, year, progress_callback=year_progress)
+            
+            year_details[year] = {
+                "found": len(papers),
+                "papers": papers
+            }
+            
+            all_papers.extend(papers)
+            print(f"[arXiv] {year} 年完成，找到 {len(papers)} 篇")
+            
+        except Exception as e:
+            print(f"[arXiv] {year} 年爬取失败: {e}")
+            year_details[year] = {
+                "found": 0,
+                "papers": [],
+                "error": str(e)
+            }
+    
+    if progress_callback:
+        progress_callback(len(years), len(years), 
+                         f"所有年份爬取完成，共找到 {len(all_papers)} 篇")
+    
+    return all_papers, year_details
 
 
 # ============ 数据库操作 ============
@@ -483,44 +630,109 @@ def init_arxiv_db(engine):
 
 # ============ 后台任务执行 ============
 
-def run_crawl_task(task_id: str, keywords: str, year: int, engine, engines_dict: dict = None):
+def detect_search_mode(keywords: str) -> tuple:
+    """
+    检测搜索模式
+    
+    Returns:
+        (search_mode, parsed_data)
+        - "exact_title": 精确标题搜索, parsed_data = [title1, title2, ...]
+        - "keyword": 关键词搜索, parsed_data = keywords_string
+    """
+    keywords = keywords.strip()
+    
+    # 检测是否为逗号分隔的精确标题列表
+    if ',' in keywords and ';' not in keywords:
+        parts = [p.strip() for p in keywords.split(',') if p.strip()]
+        # 检查是否大部分部分都像标题（长度>40且词数>4）
+        title_like_count = sum(1 for p in parts if len(p) > 40 and len(p.split()) > 4)
+        if title_like_count >= len(parts) * 0.5:  # 至少一半像标题
+            return "exact_title", parts
+    
+    return "keyword", keywords
+
+
+def run_crawl_task(task_id: str, keywords: str, years: any, engine, engines_dict: dict = None):
     """
     在后台线程中执行爬取任务
     
     Args:
         task_id: 任务ID
         keywords: 搜索关键词
-        year: 目标年份
+        years: 年份，可以是单个年份(int)或年份列表(list)或None(精确标题搜索)
         engine: arXiv 数据库引擎
         engines_dict: 所有数据库引擎字典（用于跨库去重）
     """
-    def update_progress(current, total, message):
-        if total > 0:
-            progress = int(current / total * 40)  # 爬取阶段占40%
-        else:
-            progress = 0
-        task_manager.update_task(task_id, 
-                                 progress=progress, 
-                                 total_found=total,
-                                 message=message)
-    
     try:
         task_manager.update_task(task_id, 
                                  status="running", 
                                  start_time=datetime.now(),
-                                 message="正在连接 arXiv API...")
+                                 message="正在分析搜索模式...")
         
         # 初始化数据库
         init_arxiv_db(engine)
         
-        # 分页获取所有论文
-        papers = search_arxiv_all(keywords, year, progress_callback=update_progress)
+        # 检测搜索模式
+        search_mode, parsed_data = detect_search_mode(keywords)
+        task_manager.update_task(task_id, search_mode=search_mode)
+        
+        papers = []
+        year_details = {}
+        
+        if search_mode == "exact_title":
+            # 精确标题搜索模式（不受年份限制）
+            print(f"[arXiv] 使用精确标题搜索模式，共 {len(parsed_data)} 个标题")
+            task_manager.update_task(task_id, 
+                                     message=f"精确标题搜索模式，共 {len(parsed_data)} 个标题...")
+            
+            def title_progress(current, total, msg):
+                progress = int(current / total * 40) if total > 0 else 0
+                task_manager.update_task(task_id, 
+                                        progress=progress,
+                                        message=msg)
+            
+            papers = search_arxiv_exact_titles(parsed_data, progress_callback=title_progress)
+            year_details["exact_titles"] = {
+                "found": len(papers),
+                "titles_searched": len(parsed_data)
+            }
+            
+        elif isinstance(years, list) and len(years) > 0:
+            # 多年份关键词搜索
+            print(f"[arXiv] 多年份关键词搜索: {years}")
+            task_manager.update_task(task_id, 
+                                     message=f"关键词搜索，年份范围: {min(years)}-{max(years)}...")
+            
+            def multi_year_progress(current_year_idx, total_years, msg):
+                # 爬取阶段占40%
+                progress = int(current_year_idx / total_years * 40) if total_years > 0 else 0
+                task_manager.update_task(task_id,
+                                        progress=progress,
+                                        message=msg)
+            
+            papers, year_details = search_arxiv_multi_years(keywords, years, 
+                                                            progress_callback=multi_year_progress)
+        else:
+            # 单年份搜索（兼容旧逻辑）
+            year = years if isinstance(years, int) else (years[0] if years else 2024)
+            print(f"[arXiv] 单年份关键词搜索: {year}")
+            
+            def single_progress(current, total, msg):
+                progress = int(current / total * 40) if total > 0 else 0
+                task_manager.update_task(task_id, 
+                                        progress=progress,
+                                        total_found=total,
+                                        message=msg)
+            
+            papers = search_arxiv_all(keywords, year, progress_callback=single_progress)
+            year_details[year] = {"found": len(papers)}
         
         if not papers:
             task_manager.update_task(task_id,
                                      status="completed",
                                      end_time=datetime.now(),
                                      progress=100,
+                                     year_details=year_details,
                                      message="未找到满足条件的论文")
             return
         
@@ -555,6 +767,25 @@ def run_crawl_task(task_id: str, keywords: str, year: int, engine, engines_dict:
             existing_titles=existing_titles
         )
         
+        # 更新年份详情中的保存信息
+        if search_mode == "exact_title":
+            year_details["exact_titles"]["added"] = added
+            year_details["exact_titles"]["skipped"] = skipped_arxiv + skipped_conf
+        elif isinstance(years, list):
+            # 为每个年份分配保存统计（简化处理，实际按比例分配）
+            for year in year_details:
+                if isinstance(year, int):
+                    year_papers = year_details[year].get("papers", [])
+                    year_count = len(year_papers)
+                    if len(papers) > 0:
+                        year_added = int(added * year_count / len(papers))
+                        year_skipped = int((skipped_arxiv + skipped_conf) * year_count / len(papers))
+                    else:
+                        year_added = 0
+                        year_skipped = 0
+                    year_details[year]["added"] = year_added
+                    year_details[year]["skipped"] = year_skipped
+        
         # 更新任务状态
         total_skipped = skipped_arxiv + skipped_conf
         message = f"完成！新增 {added} 篇"
@@ -572,6 +803,7 @@ def run_crawl_task(task_id: str, keywords: str, year: int, engine, engines_dict:
                                  skipped_arxiv=skipped_arxiv,
                                  skipped_conference=skipped_conf,
                                  total_found=len(papers),
+                                 year_details=year_details,
                                  message=message)
         
         print(f"[arXiv] 任务 {task_id} 完成: 新增 {added}，arXiv跳过 {skipped_arxiv}，会议跳过 {skipped_conf}")
@@ -586,24 +818,24 @@ def run_crawl_task(task_id: str, keywords: str, year: int, engine, engines_dict:
                                  message=f"爬取失败: {error_msg}")
 
 
-def start_crawl_task(keywords: str, year: int, engine, engines_dict: dict = None) -> str:
+def start_crawl_task(keywords: str, years: any = None, engine = None, engines_dict: dict = None) -> str:
     """
     启动后台爬取任务
     
     Args:
         keywords: 搜索关键词
-        year: 目标年份
+        years: 年份，可以是单个年份(int)或年份列表(list)或None(精确标题搜索，自动检测)
         engine: arXiv 数据库引擎
         engines_dict: 所有数据库引擎字典（用于跨库去重）
     
     Returns:
         任务ID
     """
-    task_id = task_manager.create_task(keywords, year)
+    task_id = task_manager.create_task(keywords, years)
     
     thread = threading.Thread(
         target=run_crawl_task,
-        args=(task_id, keywords, year, engine, engines_dict),
+        args=(task_id, keywords, years, engine, engines_dict),
         daemon=True
     )
     thread.start()
@@ -619,3 +851,151 @@ def get_task_status(task_id: str) -> Optional[dict]:
 def get_all_tasks() -> List[dict]:
     """获取所有任务"""
     return task_manager.get_all_tasks()
+
+
+# ============ 测试函数 ============
+
+def test_arxiv_search_specific_paper():
+    """
+    测试特定论文的搜索功能
+    用于排查为什么有些论文在原网站搜得到但在项目中搜不到
+    """
+    # 测试论文：Towards Transferable Adversarial Attacks on Vision Transformers
+    test_title = "Towards Transferable Adversarial Attacks on Vision Transformers"
+    
+    print("=" * 80)
+    print("测试 arXiv 搜索功能")
+    print(f"目标论文: {test_title}")
+    print("=" * 80)
+    
+    # 1. 测试关键词解析
+    parsed = parse_keywords(test_title)
+    print(f"原始关键词: {test_title}")
+    print(f"解析后查询: {parsed}")
+    
+    # 2. 测试不同年份的搜索
+    test_years = [2020, 2021, 2022, 2023, 2024]
+    
+    for year in test_years:
+        print(f"\n--- 测试年份 {year} ---")
+        
+        # 构建查询（模拟 search_arxiv 函数）
+        date_start = f"{year}0101"
+        date_end = f"{year}1231"
+        date_filter = f"submittedDate:[{date_start}+TO+{date_end}]"
+        query = f"({parsed})+AND+{date_filter}"
+        
+        print(f"完整查询: {query}")
+        
+        try:
+            # 尝试获取前10篇结果
+            papers, total = fetch_arxiv_batch(query, 0, 10)
+            print(f"找到论文总数: {total}")
+            print(f"返回论文数量: {len(papers)}")
+            
+            # 检查是否找到目标论文
+            found_target = False
+            for paper in papers:
+                if test_title.lower() in paper['title'].lower():
+                    print(f"✓ 找到目标论文!")
+                    print(f"  ID: {paper['id']}")
+                    print(f"  标题: {paper['title']}")
+                    print(f"  年份: {paper['year']}")
+                    print(f"  发布日期: {paper['published_date']}")
+                    found_target = True
+                    break
+            
+            if not found_target:
+                print("✗ 未找到目标论文")
+                # 显示前几篇论文标题作为参考
+                if papers:
+                    print("前几篇搜索结果:")
+                    for i, paper in enumerate(papers[:3]):
+                        print(f"  {i+1}. {paper['title'][:80]}...")
+        
+        except Exception as e:
+            print(f"搜索失败: {e}")
+    
+    # 3. 测试更宽松的搜索（不限制年份）
+    print(f"\n--- 测试不限制年份 ---")
+    try:
+        # 移除年份过滤
+        query_no_year = f"({parsed})"
+        print(f"查询（无年份限制）: {query_no_year}")
+        
+        papers, total = fetch_arxiv_batch(query_no_year, 0, 10)
+        print(f"找到论文总数: {total}")
+        print(f"返回论文数量: {len(papers)}")
+        
+        found_target = False
+        for paper in papers:
+            if test_title.lower() in paper['title'].lower():
+                print(f"✓ 找到目标论文!")
+                print(f"  ID: {paper['id']}")
+                print(f"  标题: {paper['title']}")
+                print(f"  年份: {paper['year']}")
+                print(f"  发布日期: {paper['published_date']}")
+                found_target = True
+                break
+        
+        if not found_target:
+            print("✗ 未找到目标论文")
+    
+    except Exception as e:
+        print(f"无年份搜索失败: {e}")
+    
+    # 4. 测试使用标题字段搜索
+    print(f"\n--- 测试标题字段搜索 ---")
+    try:
+        # 使用 ti: 标题搜索，正确格式
+        title_query = f'ti:"{test_title}"'
+        print(f"标题查询: {title_query}")
+        
+        papers, total = fetch_arxiv_batch(title_query, 0, 10)
+        print(f"找到论文总数: {total}")
+        print(f"返回论文数量: {len(papers)}")
+        
+        if papers:
+            for paper in papers:
+                print(f"✓ 找到论文: {paper['title']}")
+                print(f"  ID: {paper['id']}")
+                print(f"  年份: {paper['year']}")
+        else:
+            print("✗ 未找到任何论文")
+    
+    except Exception as e:
+        print(f"标题搜索失败: {e}")
+    
+    # 5. 测试标题+年份组合搜索（用户提供的有效格式）
+    print(f"\n--- 测试标题+年份组合搜索 ---")
+    test_year = 2021  # 根据用户示例
+    try:
+        date_start = f"{test_year}0101"
+        date_end = f"{test_year}1231"
+        combined_query = f'(ti:"{test_title}") AND submittedDate:[{date_start} TO {date_end}]'
+        print(f"组合查询: {combined_query}")
+        
+        papers, total = fetch_arxiv_batch(combined_query, 0, 10)
+        print(f"找到论文总数: {total}")
+        print(f"返回论文数量: {len(papers)}")
+        
+        if papers:
+            for paper in papers:
+                print(f"✓ 找到论文: {paper['title']}")
+                print(f"  ID: {paper['id']}")
+                print(f"  年份: {paper['year']}")
+                print(f"  发布日期: {paper['published_date']}")
+        else:
+            print("✗ 未找到任何论文")
+    
+    except Exception as e:
+        print(f"组合搜索失败: {e}")
+    
+    print("\n" + "=" * 80)
+    print("测试完成")
+    print("=" * 80)
+
+
+# 如果直接运行此文件，执行测试
+if __name__ == "__main__":
+    test_arxiv_search_specific_paper()
