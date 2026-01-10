@@ -1,10 +1,26 @@
-from flask import Flask
+from flask import Flask, send_from_directory
 from flask_cors import CORS
 from routes.papers import bp as papers_bp
+from routes.custom_libraries import bp as custom_libraries_bp
+import os
 
-app = Flask(__name__)
+# Flask应用配置 - 静态文件目录指向项目根目录
+app = Flask(__name__, 
+            static_folder='../',  # 项目根目录作为静态文件目录
+            static_url_path='')
 CORS(app)
 app.register_blueprint(papers_bp, url_prefix="/api")
+app.register_blueprint(custom_libraries_bp, url_prefix="/api")
+
+# 提供HTML文件的路由
+@app.route('/')
+def index():
+    return send_from_directory('..', 'index.html')
+
+@app.route('/<path:path>')
+def serve_static(path):
+    # 提供所有静态文件（HTML, JS, CSS等）
+    return send_from_directory('..', path)
 
 
 def init_databases():

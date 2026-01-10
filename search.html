@@ -315,7 +315,8 @@
                     <p class="text-gray-400 text-sm mb-4">
                         支持两种搜索模式：<br>
                         <span class="text-blue-400">• 关键词模式</span>：使用分号(;)表示「与」，逗号(,)表示「或」，自动爬取 <span class="text-orange-400">2020-2025年</span> 的论文<br>
-                        <span class="text-green-400">• 精确标题模式</span>：输入逗号分隔的完整论文标题，精确匹配（不受年份限制）
+                        <span class="text-green-400">• 精确标题模式</span>：用引号("")括住论文标题进行精确匹配（不受年份限制）<br>
+                        <span class="text-purple-400">💡 提示</span>：可以混合使用，如 <code class="text-xs bg-gray-600 px-1 rounded">"Title with, comma", keyword</code>
                     </p>
                     
                     <div class="grid grid-cols-1 gap-4 mb-4">
@@ -324,7 +325,7 @@
                             <input 
                                 type="text" 
                                 id="arxiv-keywords" 
-                                placeholder="关键词如: LLM;reasoning  或  精确标题如: Title 1, Title 2" 
+                                placeholder="关键词: LLM;reasoning  或  精确标题: &quot;Title 1&quot;, &quot;Title 2&quot;" 
                                 class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-orange-500 focus:outline-none"
                             >
                         </div>
@@ -375,6 +376,19 @@
                                     <h4 class="text-white text-sm font-medium mb-2">各年份爬取详情：</h4>
                                     <div id="arxiv-year-details-list" class="grid grid-cols-2 md:grid-cols-3 gap-2">
                                         <!-- 年份详情将通过JS动态生成 -->
+                                    </div>
+                                </div>
+                                
+                                <!-- 论文标题列表 -->
+                                <div id="arxiv-papers-list" class="mt-4 hidden">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <h4 class="text-white text-sm font-medium">检索到的论文列表：</h4>
+                                        <button onclick="arxivUtils.togglePapersList()" class="text-blue-400 hover:text-blue-300 text-xs">
+                                            <span id="papers-list-toggle-text">展开</span>
+                                        </button>
+                                    </div>
+                                    <div id="arxiv-papers-content" class="hidden max-h-96 overflow-y-auto bg-gray-800/50 rounded-lg p-3">
+                                        <!-- 论文列表将通过JS动态生成 -->
                                     </div>
                                 </div>
                             </div>
@@ -1036,7 +1050,8 @@
                             added: task.added,
                             skipped: task.skipped,
                             message: task.message,
-                            year_details: task.year_details
+                            year_details: task.year_details,
+                            papers: task.papers || []
                         });
                         
                         // 恢复按钮
@@ -1147,33 +1162,61 @@
                                 <div class="bg-gray-600/50 rounded-lg p-3">
                                     <div class="text-blue-400 text-sm font-medium mb-1">精确标题搜索</div>
                                     <div class="text-gray-300 text-xs">
-                                        找到: <span class="text-orange-400">${found}</span> 篇
-                                    </div>
-                                    <div class="text-gray-300 text-xs">
-                                        新增: <span class="text-green-400">${added}</span> | 
-                                        跳过: <span class="text-yellow-400">${skipped}</span>
+                                        找到: ${found} | 新增: ${added} | 跳过: ${skipped}
                                     </div>
                                 </div>
                             `;
                         } else {
                             html += `
                                 <div class="bg-gray-600/50 rounded-lg p-3">
-                                    <div class="text-blue-400 text-sm font-medium mb-1">${year} 年</div>
+                                    <div class="text-orange-400 text-sm font-medium mb-1">${year}年</div>
                                     <div class="text-gray-300 text-xs">
-                                        找到: <span class="text-orange-400">${found}</span> 篇
-                                    </div>
-                                    <div class="text-gray-300 text-xs">
-                                        新增: <span class="text-green-400">${added}</span> | 
-                                        跳过: <span class="text-yellow-400">${skipped}</span>
+                                        找到: ${found} | 新增: ${added} | 跳过: ${skipped}
                                     </div>
                                 </div>
                             `;
                         }
                     }
-                    
                     listDiv.innerHTML = html;
+                }
+                
+                // 显示论文标题列表
+                if (data.papers && data.papers.length > 0) {
+                    const papersDiv = document.getElementById('arxiv-papers-list');
+                    const contentDiv = document.getElementById('arxiv-papers-content');
+                    
+                    papersDiv.classList.remove('hidden');
+                    
+                    let html = '<div class="space-y-2">';
+                    data.papers.forEach((paper, index) => {
+                        const title = paper.title || '无标题';
+                        const year = paper.year || '未知年份';
+                        html += `
+                            <div class="flex items-start space-x-2 p-2 bg-gray-700/50 rounded hover:bg-gray-700 transition-colors">
+                                <span class="text-gray-500 text-xs mt-1 flex-shrink-0">${index + 1}.</span>
+                                <div class="flex-1 min-w-0">
+                                    <div class="text-gray-200 text-sm break-words">${title}</div>
+                                    <div class="text-gray-500 text-xs mt-1">${year}</div>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                    contentDiv.innerHTML = html;
+                }
+            },
+            
+            // 切换论文列表显示
+            togglePapersList() {
+                const content = document.getElementById('arxiv-papers-content');
+                const toggleText = document.getElementById('papers-list-toggle-text');
+                
+                if (content.classList.contains('hidden')) {
+                    content.classList.remove('hidden');
+                    toggleText.textContent = '收起';
                 } else {
-                    document.getElementById('arxiv-year-details').classList.add('hidden');
+                    content.classList.add('hidden');
+                    toggleText.textContent = '展开';
                 }
             },
             

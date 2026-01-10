@@ -5,6 +5,7 @@
 import json
 import os
 import re
+from sqlalchemy import text
 from utils.summaryinfo_extract import run_workflow as run_summary_workflow
 from utils.papersmethod_conclusion import upload_file, run_workflow as run_method_workflow
 from utils.download_pdf import download_pdf
@@ -199,6 +200,20 @@ def extract_single_paper(engine, paper_id: str, paper_title: str, summary: str, 
     # 第三步：标记提取完成
     update_paper_extraction(engine, paper_id, status="completed")
     
+    # 从数据库读取原始输出（使用 SQL 查询）
+    raw_summary_output = ""
+    raw_method_output = ""
+    
+    with engine.connect() as conn:
+        result = conn.execute(
+            text("SELECT raw_summary_output, raw_method_output FROM papers WHERE id = :paper_id"),
+            {"paper_id": paper_id}
+        ).fetchone()
+        
+        if result:
+            raw_summary_output = result[0] or ""
+            raw_method_output = result[1] or ""
+    
     return {
         "success": True,
         "step": "complete",
@@ -207,13 +222,15 @@ def extract_single_paper(engine, paper_id: str, paper_title: str, summary: str, 
             "metadata_list": metadata_list,
             "core_question": core_question,
             "general_phenomena": general_phenomena,
-            "method_solutions": method_data
+            "method_solutions": method_data,
+            "raw_summary_output": raw_summary_output,
+            "raw_method_output": raw_method_output
         }
     }
 
 
 def publish_to_global_db(arxiv_engine, paper_id: str, paper_title: str, 
-                         general_phenomena: list, method_solutions: dict):
+                         general_phenomena: list, method_solutions: dict, force: bool = False):
     """
     将提取结果发布到全局数据库
     
@@ -223,7 +240,25 @@ def publish_to_global_db(arxiv_engine, paper_id: str, paper_title: str,
         paper_title: 论文标题
         general_phenomena: 实验现象列表
         method_solutions: 问题-解决手段字典
+        force: 是否强制覆盖已存在的记录
     """
+    from sqlalchemy import text
+    
+    # 如果强制覆盖，先删除已存在的记录
+    if force:
+        with arxiv_engine.connect() as conn:
+            # 删除该论文的所有实验现象（使用LIKE匹配paper_ids）
+            conn.execute(
+                text("DELETE FROM general_phenomena WHERE paper_ids LIKE :paper_id"),
+                {"paper_id": f"%{paper_id}%"}
+            )
+            # 删除该论文的所有问题-解决手段（solutions是JSON，使用LIKE匹配）
+            conn.execute(
+                text("DELETE FROM problem_solutions WHERE solutions LIKE :paper_id"),
+                {"paper_id": f"%{paper_id}%"}
+            )
+            conn.commit()
+            print(f"[发布] 已删除论文 {paper_id} 的旧记录")
     
     # 发布实验现象
     for phenomenon in general_phenomena:

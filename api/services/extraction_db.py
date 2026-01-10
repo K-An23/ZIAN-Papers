@@ -74,6 +74,7 @@ def init_global_tables(engine):
             content TEXT NOT NULL,
             paper_ids TEXT,
             paper_titles TEXT,
+            source TEXT DEFAULT 'auto',
             created_at TEXT,
             updated_at TEXT
         )
@@ -85,6 +86,7 @@ def init_global_tables(engine):
             id TEXT PRIMARY KEY,
             problem TEXT NOT NULL,
             solutions TEXT NOT NULL,
+            source TEXT DEFAULT 'auto',
             created_at TEXT,
             updated_at TEXT
         )
@@ -103,6 +105,18 @@ def init_global_tables(engine):
         conn.execute(create_phenomena_table)
         conn.execute(create_solutions_table)
         conn.execute(create_analysis_table)
+        
+        # 为已存在的表添加source字段
+        try:
+            conn.execute(text("SELECT source FROM general_phenomena LIMIT 1"))
+        except:
+            conn.execute(text("ALTER TABLE general_phenomena ADD COLUMN source TEXT DEFAULT 'auto'"))
+        
+        try:
+            conn.execute(text("SELECT source FROM problem_solutions LIMIT 1"))
+        except:
+            conn.execute(text("ALTER TABLE problem_solutions ADD COLUMN source TEXT DEFAULT 'auto'"))
+        
         conn.commit()
 
 

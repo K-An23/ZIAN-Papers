@@ -441,6 +441,38 @@
       </div>
     </div>
 
+    <!-- 确认覆盖弹窗 -->
+    <div id="confirm-overwrite-modal"
+         class="fixed inset-0 bg-black bg-opacity-70 items-center justify-center z-50"
+         style="display:none">
+      <div class="bg-gradient-to-br from-gray-800 to-gray-900 rounded-2xl p-8 max-w-md w-full mx-4 shadow-2xl border border-gray-700 transform transition-all">
+        <div class="text-center mb-6">
+          <div class="w-16 h-16 bg-yellow-500 bg-opacity-20 rounded-full flex items-center justify-center mx-auto mb-4">
+            <span class="text-4xl">⚠️</span>
+          </div>
+          <h3 class="text-2xl font-bold text-white mb-2">确认覆盖</h3>
+          <p class="text-gray-300 text-sm leading-relaxed">
+            该论文已经发布过提取结果到全局数据库<br>
+            <span id="published-count" class="text-yellow-400 font-semibold"></span>
+          </p>
+          <p class="text-gray-400 text-sm mt-3">
+            是否要用当前的提取结果覆盖之前发布的内容？
+          </p>
+        </div>
+        
+        <div class="flex gap-3">
+          <button onclick="closeOverwriteModal()" 
+                  class="flex-1 px-6 py-3 rounded-lg bg-gray-700 hover:bg-gray-600 text-white font-medium transition-all duration-200 transform hover:scale-105">
+            取消
+          </button>
+          <button onclick="confirmOverwrite()" 
+                  class="flex-1 px-6 py-3 rounded-lg bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white font-medium transition-all duration-200 transform hover:scale-105 shadow-lg">
+            确认覆盖
+          </button>
+        </div>
+      </div>
+    </div>
+
     <script>
         let currentTheme = null;
         let allPapers = [];
@@ -656,7 +688,27 @@
             return html;
         }
 
-        function showSummaryModal(paper, idx) {
+        async function showSummaryModal(paper, idx) {
+            // 先从服务器重新获取最新的论文数据，确保显示最新的提取结果
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/paper_detail?paper_id=${paper.id}&conf=${paper.conf || 'arxiv'}`);
+                const result = await response.json();
+                
+                if (result.success && result.paper) {
+                    // 使用服务器返回的最新数据
+                    paper = result.paper;
+                    // 同时更新 allPapers 数组中的数据
+                    const paperIndex = allPapers.findIndex(p => p.id === paper.id);
+                    if (paperIndex !== -1) {
+                        allPapers[paperIndex] = { ...allPapers[paperIndex], ...paper };
+                    }
+                }
+            } catch (e) {
+                console.error('获取最新论文数据失败:', e);
+                // 继续使用传入的 paper 对象
+            }
+            
             currentSummaryPaper = { ...paper, idx };
             document.getElementById('summary-title').textContent = paper.title;
             
@@ -738,31 +790,57 @@
             document.getElementById('question-content').textContent = paper.core_question || '暂无';
             document.getElementById('question-editor').value = paper.core_question || '';
             
-            // 加载实验现象
+            // 加载实验现象（合并手动和自动提取的内容）
             try {
-                const phenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
-                if (phenomena.length > 0) {
-                    document.getElementById('phenomena-content').innerHTML = phenomena.map((item, idx) => 
-                        `<div class="flex items-start gap-2 p-2 bg-gray-700 rounded mb-2">
+                const autoPhenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
+                const manualPhenomena = paper.manual_phenomena ? paper.manual_phenomena.split('\n').filter(line => line.trim()) : [];
+                
+                // 合并显示：手动在前，自动在后
+                const allPhenomena = [...manualPhenomena, ...autoPhenomena];
+                
+                if (allPhenomena.length > 0) {
+                    document.getElementById('phenomena-content').innerHTML = allPhenomena.map((item, idx) => {
+                        const isManual = idx < manualPhenomena.length;
+                        const badge = isManual ? '<span class="text-xs bg-purple-600 px-2 py-0.5 rounded mr-2">手动</span>' : '<span class="text-xs bg-green-600 px-2 py-0.5 rounded mr-2">自动</span>';
+                        return `<div class="flex items-start gap-2 p-2 bg-gray-700 rounded mb-2">
                             <span class="text-xs font-semibold text-blue-400 mt-0.5">${idx + 1}.</span>
-                            <p class="text-sm text-gray-300 flex-1">${escapeHtml(item)}</p>
-                        </div>`
-                    ).join('');
+                            <div class="flex-1">
+                                ${badge}
+                                <span class="text-sm text-gray-300">${escapeHtml(item)}</span>
+                            </div>
+                        </div>`;
+                    }).join('');
                 } else {
                     document.getElementById('phenomena-content').innerHTML = '<p class="text-sm text-gray-400">暂无</p>';
                 }
-                document.getElementById('phenomena-editor').value = phenomena.join('\n');
+                
+                // 编辑框只显示自动提取的内容（手动内容在会议页面编辑）
+                document.getElementById('phenomena-editor').value = autoPhenomena.join('\n');
             } catch (e) {
                 console.error('解析 general_phenomena 失败:', e);
                 document.getElementById('phenomena-content').innerHTML = '<p class="text-sm text-red-400">解析失败</p>';
                 document.getElementById('phenomena-editor').value = paper.general_phenomena || '';
             }
             
-            // 加载问题-解决手段
+            // 加载问题-解决手段（合并手动和自动提取的内容）
             try {
-                const solutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
-                document.getElementById('solutions-content').textContent = JSON.stringify(solutions, null, 2);
-                document.getElementById('solutions-editor').value = JSON.stringify(solutions, null, 2);
+                const autoSolutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
+                const manualSolutions = paper.manual_solutions ? JSON.parse(paper.manual_solutions) : {};
+                
+                // 合并显示：手动在前，自动在后
+                const allSolutions = { ...autoSolutions };
+                Object.entries(manualSolutions).forEach(([key, value]) => {
+                    if (!allSolutions[key]) {
+                        allSolutions[key] = `[手动] ${value}`;
+                    } else {
+                        allSolutions[key] = `[手动] ${value}\n[自动] ${allSolutions[key]}`;
+                    }
+                });
+                
+                document.getElementById('solutions-content').textContent = JSON.stringify(allSolutions, null, 2);
+                
+                // 编辑框只显示自动提取的内容（手动内容在会议页面编辑）
+                document.getElementById('solutions-editor').value = JSON.stringify(autoSolutions, null, 2);
             } catch (e) {
                 document.getElementById('solutions-content').textContent = '解析失败';
                 document.getElementById('solutions-editor').value = paper.method_solutions_json || '{}';
@@ -1281,9 +1359,54 @@
         async function publishToGlobal() {
             const paper = currentSummaryPaper;
             
+            if (!paper) {
+                showNotification('请先选择一篇论文', 'error');
+                return;
+            }
+            
             try {
-                const solutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
-                const generalPhenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
+                // 首先检查是否已经发布过
+                const base = 'http://localhost:5000';
+                const checkResponse = await fetch(`${base}/api/extraction/check_published/${paper.id}`);
+                const checkResult = await checkResponse.json();
+                
+                if (!checkResult.success) {
+                    showNotification('检查发布状态失败: ' + checkResult.message, 'error');
+                    return;
+                }
+                
+                // 如果已经发布过，显示确认弹窗
+                if (checkResult.published) {
+                    const phenomenaCount = checkResult.phenomena_count || 0;
+                    const solutionsCount = checkResult.solutions_count || 0;
+                    const totalCount = checkResult.count || 0;
+                    
+                    document.getElementById('published-count').textContent = 
+                        `(共 ${totalCount} 条记录：${phenomenaCount} 个实验现象，${solutionsCount} 个问题-解决手段)`;
+                    document.getElementById('confirm-overwrite-modal').style.display = 'flex';
+                    return;
+                }
+                
+                // 如果未发布过，直接发布
+                await doPublish(false);
+                
+            } catch (e) {
+                showNotification('发布出错: ' + e.message, 'error');
+            }
+        }
+        
+        async function doPublish(force = false) {
+            const paper = currentSummaryPaper;
+            
+            try {
+                // 合并自动提取和手动编辑的内容
+                const autoSolutions = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
+                const manualSolutions = paper.manual_solutions ? JSON.parse(paper.manual_solutions) : {};
+                const allSolutions = { ...autoSolutions, ...manualSolutions };
+                
+                const autoPhenomena = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
+                const manualPhenomena = paper.manual_phenomena ? paper.manual_phenomena.split('\n').filter(line => line.trim()) : [];
+                const allPhenomena = [...manualPhenomena, ...autoPhenomena];
                 
                 const base = 'http://localhost:5000';
                 const response = await fetch(`${base}/api/extraction/publish`, {
@@ -1292,20 +1415,63 @@
                     body: JSON.stringify({
                         paper_id: paper.id,
                         paper_title: paper.title,
-                        general_phenomena: generalPhenomena,
-                        method_solutions: solutions
+                        general_phenomena: allPhenomena,
+                        method_solutions: allSolutions,
+                        force: force
                     })
                 });
                 
                 const result = await response.json();
                 if (result.success) {
-                    alert('发布到全局数据库成功！');
+                    showNotification(force ? '覆盖发布成功！' : '发布到全局数据库成功！', 'success');
                 } else {
-                    alert('发布失败: ' + result.message);
+                    showNotification('发布失败: ' + result.message, 'error');
                 }
             } catch (e) {
-                alert('发布出错: ' + e.message);
+                showNotification('发布出错: ' + e.message, 'error');
             }
+        }
+        
+        function closeOverwriteModal() {
+            document.getElementById('confirm-overwrite-modal').style.display = 'none';
+        }
+        
+        async function confirmOverwrite() {
+            closeOverwriteModal();
+            await doPublish(true);  // 强制覆盖
+        }
+        
+        function showNotification(message, type = 'info') {
+            // 简单的通知实现，可以使用更复杂的通知库
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                info: 'bg-blue-500',
+                warning: 'bg-yellow-500'
+            };
+            
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 ${colors[type]} text-white px-6 py-3 rounded-lg shadow-lg z-50 transform transition-all duration-300`;
+            notification.textContent = message;
+            notification.style.opacity = '0';
+            notification.style.transform = 'translateY(-20px)';
+            
+            document.body.appendChild(notification);
+            
+            // 淡入动画
+            setTimeout(() => {
+                notification.style.opacity = '1';
+                notification.style.transform = 'translateY(0)';
+            }, 10);
+            
+            // 3秒后淡出并移除
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.style.transform = 'translateY(-20px)';
+                setTimeout(() => {
+                    document.body.removeChild(notification);
+                }, 300);
+            }, 3000);
         }
 
         // ============ 一键提取功能 ============
@@ -1323,24 +1489,59 @@
                 return;
             }
 
+            // 先刷新论文列表，确保获取到最新添加的论文
+            try {
+                const base = 'http://localhost:5000';
+                const response = await fetch(`${base}/api/theme_papers?theme=${encodeURIComponent(currentTheme)}`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    allPapers = data.papers || [];
+                    allPapers.sort((a, b) => (b.year || 0) - (a.year || 0));
+                    console.log('[一键提取] 刷新后论文总数:', allPapers.length);
+                    console.log('[一键提取] 论文列表:', allPapers.map(p => ({
+                        id: p.id,
+                        title: p.title.substring(0, 50),
+                        has_summary: !!(p.summary && p.summary.trim()),
+                        has_pdf: !!(p.pdf_url && p.pdf_url.trim()),
+                        extraction_status: p.extraction_status || 'none'
+                    })));
+                } else {
+                    alert('刷新论文列表失败');
+                    return;
+                }
+            } catch (e) {
+                alert('刷新论文列表出错: ' + e.message);
+                return;
+            }
+
             // 过滤需要提取的论文：
             // 1. 必须有总结且有PDF链接
-            // 2. 未提取过（extraction_status不存在或为空）
+            // 2. 未提取过（extraction_status不存在、为空、为pending）
             // 3. 或提取失败（extraction_status为'failed'）
             const papersToExtract = allPapers.filter(p => {
                 const hasSummary = p.summary && p.summary.trim() && !p.summary.startsWith('[SUMMARY_FAILED]');
                 const hasPdf = p.pdf_url && p.pdf_url.trim();
                 
+                console.log(`[一键提取] 检查论文 ${p.id}: summary=${hasSummary}, pdf=${hasPdf}, status=${p.extraction_status || 'none'}`);
+                
                 // 必须有总结和PDF
-                if (!hasSummary || !hasPdf) return false;
+                if (!hasSummary || !hasPdf) {
+                    console.log(`[一键提取] 跳过论文 ${p.id}: 缺少summary或pdf`);
+                    return false;
+                }
                 
                 // 检查提取状态
                 const status = p.extraction_status;
                 
-                // 未提取过，或提取失败，需要处理
-                if (!status || status === '' || status === 'failed') return true;
+                // 未提取过（包括pending状态），或提取失败，需要处理
+                if (!status || status === '' || status === 'pending' || status === 'failed') {
+                    console.log(`[一键提取] 需要提取论文 ${p.id}: status=${status}`);
+                    return true;
+                }
                 
-                // 已成功提取，跳过
+                // 已成功提取（completed）或正在提取（processing），跳过
+                console.log(`[一键提取] 跳过论文 ${p.id}: 已提取 (status=${status})`);
                 return false;
             });
             
@@ -1423,10 +1624,14 @@
                     const result = await response.json();
                     if (result.success) {
                         successCount++;
-                        // 更新本地论文数据
+                        // 更新本地论文数据（完整更新所有提取字段）
                         paper.extraction_status = 'completed';
                         paper.metadata_json = JSON.stringify(result.data.metadata_list || []);
                         paper.core_question = result.data.core_question || '';
+                        paper.general_phenomena = JSON.stringify(result.data.general_phenomena || []);
+                        paper.method_solutions_json = JSON.stringify(result.data.method_solutions || {});
+                        paper.raw_summary_output = result.data.raw_summary_output || '';
+                        paper.raw_method_output = result.data.raw_method_output || '';
                     } else {
                         failedCount++;
                         paper.extraction_status = 'failed';

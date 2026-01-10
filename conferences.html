@@ -34,6 +34,11 @@
     .markdown-body blockquote{border-left:3px solid #00d4ff;padding-left:1em;margin-left:0;color:#a0aec0}
     .markdown-body strong{color:#00d4ff}
     .markdown-body a{color:#00d4ff;text-decoration:underline}
+    /* 表格样式 */
+    .markdown-body table{border-collapse:collapse;width:100%;margin:1em 0;border:1px solid rgba(255,255,255,0.2)}
+    .markdown-body th,.markdown-body td{border:1px solid rgba(255,255,255,0.2);padding:0.5em 1em;text-align:left}
+    .markdown-body th{background:rgba(0,212,255,0.1);font-weight:600}
+    .markdown-body tr:nth-child(even){background:rgba(255,255,255,0.03)}
     /* 主题标签样式 - 限制最大宽度 */
     .theme-badge{
       max-width: 120px;
@@ -81,7 +86,13 @@
     <!-- 第①层：会议选择 -->
     <section class="mb-6 fade-in-up">
       <div class="glass-card rounded-xl p-4">
-        <h2 class="text-lg font-semibold mb-4 text-white">选择会议</h2>
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold text-white">选择会议</h2>
+          <button onclick="openCreateLibraryModal()" 
+                  class="px-4 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-medium text-sm transition-all duration-300 flex items-center gap-2">
+            <span class="text-xl">➕</span> 创建自定义论文库
+          </button>
+        </div>
         <div id="conference-tabs" class="flex flex-wrap gap-3"></div>
       </div>
     </section>
@@ -90,9 +101,13 @@
     <section class="mb-6 fade-in-up">
       <div class="glass-card rounded-xl p-4">
         <h2 class="text-lg font-semibold mb-4 text-white">🔍 论文检索</h2>
+        <p class="text-sm text-gray-400 mb-3">
+          支持：<span class="text-blue-400">分号(;)</span>表示「与」，<span class="text-green-400">逗号(,)</span>表示「或」，
+          <span class="text-purple-400">引号("")</span>表示「精确标题」
+        </p>
         <div class="flex flex-col md:flex-row gap-3">
           <input id="search-input" type="text" 
-                 placeholder="输入关键词（多个用分号隔开，如：diffusion;transformer）"
+                 placeholder='关键词：diffusion;transformer  或  精确标题："MiroThinker: Pushing..."'
                  class="flex-1 px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
           <button onclick="doSearch()" 
                   class="px-6 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-medium">
@@ -124,6 +139,10 @@
             <button id="batch-summarize-btn" onclick="startBatchSummarize()" 
                     class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm hidden">
               🤖 一键总结
+            </button>
+            <button id="add-paper-btn" onclick="openAddPaperModal()" 
+                    class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">
+              ➕ 添加论文
             </button>
           </div>
           <div id="pagination" class="flex items-center space-x-2 text-sm"></div>
@@ -178,42 +197,90 @@
      class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
      style="display:none"
      onclick="event.stopPropagation()">
-  <div class="glass-card rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto text-white" onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto text-white" onclick="event.stopPropagation()">
     <div class="flex justify-between items-center mb-4">
-      <h3 class="text-xl font-bold">📝 论文总结</h3>
+      <h3 class="text-xl font-bold">📝 论文详情</h3>
       <button onclick="closeSummaryModal()"
               class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
     </div>
     <h4 id="summary-title" class="text-lg font-semibold text-blue-400 mb-4"></h4>
     
-    <!-- 查看模式：Markdown 渲染 -->
-    <div id="summary-view-mode">
-      <div id="summary-content" class="markdown-body text-gray-200 leading-relaxed"></div>
+    <!-- 标签页切换 -->
+    <div class="flex gap-2 mb-4 border-b border-gray-600">
+      <button id="tab-summary" onclick="switchTab('summary')" class="px-4 py-2 text-white border-b-2 border-blue-500">总结内容</button>
+      <button id="tab-manual" onclick="switchTab('manual')" class="px-4 py-2 text-gray-400 hover:text-white">手动编辑</button>
     </div>
     
-    <!-- 编辑模式：文本框 -->
-    <div id="summary-edit-mode" class="hidden">
-      <textarea id="summary-editor" 
-                class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
-                placeholder="在此编辑总结内容（支持 Markdown 格式）"></textarea>
-    </div>
-    
-    <div class="flex flex-wrap gap-3 mt-6 justify-between">
-      <div class="flex gap-2">
-        <button id="btn-regenerate" onclick="regenerateSummary()"
-                class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🔄 重新总结</button>
-        <button id="btn-edit" onclick="toggleEditMode()"
-                class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">✏️ 编辑</button>
-        <button id="btn-save" onclick="saveSummary()"
-                class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">💾 保存</button>
-        <button id="btn-cancel-edit" onclick="cancelEdit()"
-                class="px-4 py-2 rounded bg-gray-600 hover:bg-gray-500 text-white text-sm hidden">取消编辑</button>
-        <button id="btn-delete" onclick="deleteSummary()"
-                class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm">🗑️ 删除</button>
+    <!-- 总结内容标签页 -->
+    <div id="content-summary" class="tab-content">
+      <!-- 查看模式：Markdown 渲染 -->
+      <div id="summary-view-mode">
+        <div id="summary-content" class="markdown-body text-gray-200 leading-relaxed"></div>
       </div>
-      <button onclick="closeSummaryModal()"
-              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm">关闭</button>
+      
+      <!-- 编辑模式：文本框 -->
+      <div id="summary-edit-mode" class="hidden">
+        <textarea id="summary-editor" 
+                  class="w-full h-64 px-4 py-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+                  placeholder="在此编辑总结内容（支持 Markdown 格式）"></textarea>
+      </div>
+      
+      <div class="flex flex-wrap gap-3 mt-6 justify-between">
+        <div class="flex gap-2">
+          <button id="btn-regenerate" onclick="regenerateSummary()"
+                  class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🔄 重新总结</button>
+          <button id="btn-edit" onclick="toggleEditMode()"
+                  class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">✏️ 编辑</button>
+          <button id="btn-save" onclick="saveSummary()"
+                  class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm hidden">💾 保存</button>
+          <button id="btn-cancel-edit" onclick="cancelEdit()"
+                  class="px-4 py-2 rounded bg-gray-600 hover:bg-gray-500 text-white text-sm hidden">取消编辑</button>
+          <button id="btn-delete" onclick="deleteSummary()"
+                  class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm">🗑️ 删除</button>
+        </div>
+      </div>
     </div>
+    
+    <!-- 手动编辑标签页 -->
+    <div id="content-manual" class="tab-content hidden">
+      <!-- 实验现象 部分 -->
+      <div class="mb-6">
+        <div class="flex justify-between items-center mb-3">
+          <h4 class="text-lg font-semibold text-white">🔬 实验现象</h4>
+          <button onclick="addPhenomenonInput()" 
+                  class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">
+            ➕ 添加现象
+          </button>
+        </div>
+        <div id="phenomena-inputs-container" class="space-y-3 bg-gray-800 rounded-lg p-4 max-h-96 overflow-y-auto">
+          <!-- 动态生成的输入框 -->
+        </div>
+      </div>
+      
+      <!-- 问题-解决手段 部分 -->
+      <div class="mb-6">
+        <div class="flex justify-between items-center mb-3">
+          <h4 class="text-lg font-semibold text-white">🔧 问题-解决手段</h4>
+          <button onclick="addSolutionInput()" 
+                  class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm">
+            ➕ 添加配对
+          </button>
+        </div>
+        <div id="solutions-inputs-container" class="space-y-4 bg-gray-800 rounded-lg p-4 max-h-96 overflow-y-auto">
+          <!-- 动态生成的输入框配对 -->
+        </div>
+      </div>
+      
+      <div class="flex gap-3 mt-6">
+        <button onclick="saveManualContent()" 
+                class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white text-sm">💾 保存到论文</button>
+        <button onclick="publishManualToGlobal()" 
+                class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-sm">🌐 发布到全局数据库</button>
+      </div>
+    </div>
+    
+    <button onclick="closeSummaryModal()"
+            class="mt-4 w-full px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white text-sm">关闭</button>
   </div>
 </div>
 
@@ -274,6 +341,242 @@
               class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
       <button onclick="saveTheme()"
               class="px-4 py-2 rounded bg-yellow-600 hover:bg-yellow-500 text-white">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑库名弹窗 -->
+<div id="edit-library-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md w-full text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">✏️ 编辑论文库名称</h3>
+      <button onclick="closeEditLibraryModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">论文库名称 <span class="text-red-500">*</span></label>
+      <input id="edit-library-name-input" type="text" 
+             placeholder="输入新的库名称..."
+             class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">描述（可选）</label>
+      <textarea id="edit-library-desc-input"
+                rows="3"
+                placeholder="描述这个论文库的用途或来源..."
+                class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-none"></textarea>
+    </div>
+    <div class="flex gap-3 justify-end">
+      <button onclick="closeEditLibraryModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="saveLibraryEdit()"
+              class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑会议名弹窗 -->
+<div id="edit-conference-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md w-full text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">✏️ 编辑会议名称</h3>
+      <button onclick="closeEditConferenceModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">论文标题</label>
+      <p id="edit-conference-paper-title" class="text-gray-400 text-sm mb-2"></p>
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">会议/期刊名称</label>
+      <input id="edit-conference-input" type="text" 
+             placeholder="例如：ICRA 2024, Nature, CVPR 2025"
+             class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      <p class="text-xs text-gray-500 mt-1">提示：留空将显示数据库名称</p>
+    </div>
+    <div class="flex gap-3 justify-end">
+      <button onclick="closeEditConferenceModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="saveConferenceEdit()"
+              class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 创建自定义论文库弹窗 -->
+<div id="create-library-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md w-full text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">➕ 创建自定义论文库</h3>
+      <button onclick="closeCreateLibraryModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">论文库名称 <span class="text-red-500">*</span></label>
+      <input id="library-name-input" type="text" 
+             placeholder="例如：ICRA 2024、Nature 精选论文..."
+             class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+    </div>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-300 mb-2">描述（可选）</label>
+      <textarea id="library-desc-input"
+                rows="3"
+                placeholder="描述这个论文库的用途或来源..."
+                class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-none"></textarea>
+    </div>
+    <div class="flex gap-3 justify-end">
+      <button onclick="closeCreateLibraryModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="createLibrary()"
+              class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- 添加论文到自定义库弹窗 -->
+<div id="add-paper-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold">📄 添加论文</h3>
+      <button onclick="closeAddPaperModal()"
+              class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+    </div>
+    
+    <form id="add-paper-form" class="space-y-4">
+      <!-- 论文ID -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">论文ID <span class="text-red-500">*</span></label>
+        <input id="paper-id-input" type="text" required
+               placeholder="唯一标识，如：paper_001、arxiv_2401.12345"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+        <p class="text-xs text-gray-500 mt-1">提示：确保ID在库中唯一</p>
+      </div>
+      
+      <!-- 标题 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">论文标题 <span class="text-red-500">*</span></label>
+        <input id="paper-title-input" type="text" required
+               placeholder="输入完整的论文标题"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+      
+      <!-- 作者 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">作者</label>
+        <input id="paper-authors-input" type="text"
+               placeholder="作者名，多个作者用逗号分隔"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+      
+      <!-- 年份 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">年份</label>
+        <input id="paper-year-input" type="number" min="1900" max="2100"
+               placeholder="例如：2024"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+      
+      <!-- 会议名 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">所属会议/期刊</label>
+        <input id="paper-conference-input" type="text"
+               placeholder="例如：ICRA 2024, Nature, CVPR 2025"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+        <p class="text-xs text-gray-500 mt-1">提示：这将显示在论文卡片的会议标签上</p>
+      </div>
+      
+      <!-- 摘要 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">摘要</label>
+        <textarea id="paper-abstract-input" rows="4"
+                  placeholder="输入论文摘要..."
+                  class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"></textarea>
+      </div>
+      
+      <!-- TLDR -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">TLDR（简要总结）</label>
+        <textarea id="paper-tldr-input" rows="2"
+                  placeholder="一句话总结论文核心内容..."
+                  class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"></textarea>
+      </div>
+      
+      <!-- 主题领域 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">主题领域</label>
+        <input id="paper-area-input" type="text"
+               placeholder="例如：Computer Vision, NLP, Reinforcement Learning"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+      
+      <!-- 关键词 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">关键词</label>
+        <input id="paper-keywords-input" type="text"
+               placeholder="关键词，用逗号分隔"
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+      
+      <!-- PDF链接 -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">PDF链接</label>
+        <input id="paper-pdf-input" type="url"
+               placeholder="https://arxiv.org/pdf/..."
+               class="w-full px-4 py-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500">
+      </div>
+    </form>
+    
+    <div class="flex gap-3 justify-end mt-6">
+      <button onclick="closeAddPaperModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="submitAddPaper()"
+              class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-white">添加论文</button>
+    </div>
+  </div>
+</div>
+
+<!-- 右键菜单 -->
+<div id="context-menu" class="fixed hidden bg-gray-800 rounded-lg shadow-xl border border-gray-600 py-1 z-[100]" style="min-width: 150px;">
+  <button id="context-edit" class="w-full px-4 py-2 text-left text-white hover:bg-gray-700 flex items-center gap-2">
+    <span>✏️</span> 编辑库名
+  </button>
+  <button id="context-delete" class="w-full px-4 py-2 text-left text-red-400 hover:bg-gray-700 flex items-center gap-2">
+    <span>🗑️</span> 删除论文库
+  </button>
+</div>
+
+<!-- 删除确认对话框 -->
+<div id="delete-confirm-modal"
+     class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50 no-auto-close"
+     style="display:none"
+     onclick="event.stopPropagation()">
+  <div class="glass-card rounded-xl p-6 max-w-md w-full text-white" onclick="event.stopPropagation()">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-xl font-bold text-red-400">⚠️ 确认删除</h3>
+    </div>
+    <p class="text-gray-300 mb-6">
+      您确定要删除论文库 <span id="delete-library-name" class="text-blue-400 font-semibold"></span> 吗？
+    </p>
+    <p class="text-sm text-gray-400 mb-6">
+      此操作将永久删除该论文库及其中的所有论文，无法恢复。
+    </p>
+    <div class="flex gap-3 justify-end">
+      <button onclick="closeDeleteConfirmModal()"
+              class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-white">取消</button>
+      <button onclick="confirmDeleteLibrary()"
+              class="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white">确认删除</button>
     </div>
   </div>
 </div>
@@ -346,10 +649,21 @@ document.addEventListener('DOMContentLoaded', () => {
 /********************************************************************
  *  ① 渲染会议标签
  *******************************************************************/
-function renderConferences() {
+async function renderConferences() {
   const box = document.getElementById('conference-tabs');
   box.innerHTML = '';
-  Object.keys(CONF_CONFIG).forEach(k => {
+  
+  // 清理 CONF_CONFIG 中的旧自定义库配置
+  const predefinedKeys = ['all', 'iclr', 'neurips', 'icml', 'aaai', 'cvpr', 'iccv', 'eccv', 'colm', 'acl', 'arxiv'];
+  Object.keys(CONF_CONFIG).forEach(key => {
+    if (!predefinedKeys.includes(key)) {
+      delete CONF_CONFIG[key];
+    }
+  });
+  
+  // 先渲染预定义的会议
+  predefinedKeys.forEach(k => {
+    if (!CONF_CONFIG[k]) return;
     const btn = document.createElement('button');
     btn.className = 'px-4 py-2 rounded-full border border-transparent text-sm hover:border-blue-500 focus:outline-none';
     btn.textContent = CONF_CONFIG[k].name;
@@ -357,9 +671,51 @@ function renderConferences() {
     btn.onclick = () => selectConf(k, btn);
     box.appendChild(btn);
   });
-  // box.querySelector('button').click(); // 默认选中第一个
-  // 默认选中 ICLR（第二个）
-  box.querySelectorAll('button')[1].click();
+  
+  // 加载自定义论文库
+  try {
+    const res = await fetch('/api/custom-libraries');
+    const data = await res.json();
+    if (data.success && data.libraries) {
+      data.libraries.forEach(lib => {
+        // 将自定义库添加到配置中
+        CONF_CONFIG[lib.id] = {
+          name: `📚 ${lib.name}`,
+          years: [],
+          dbFile: lib.id,
+          isCustom: true,
+          description: lib.description,
+          paper_count: lib.paper_count
+        };
+        
+        // 创建按钮
+        const btn = document.createElement('button');
+        btn.className = 'px-4 py-2 rounded-full border border-transparent text-sm hover:border-blue-500 focus:outline-none';
+        btn.textContent = `📚 ${lib.name}`;
+        btn.dataset.conf = lib.id;
+        btn.dataset.libName = lib.name;  // 保存库名用于右键菜单
+        btn.onclick = () => selectConf(lib.id, btn);
+        
+        // 添加右键菜单事件
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          showContextMenu(e, lib.id, lib.name);
+        });
+        
+        box.appendChild(btn);
+      });
+    }
+  } catch (err) {
+    console.error('加载自定义论文库失败:', err);
+  }
+  
+  // 只在初次加载时（activeConf 为默认值）才自动选中 ICLR
+  if (activeConf === 'iclr' && !document.querySelector('#conference-tabs button.bg-blue-600')) {
+    const iclrBtn = box.querySelector('button[data-conf="iclr"]');
+    if (iclrBtn) {
+      iclrBtn.click();
+    }
+  }
 }
 
 function selectConf(conf, btn) {
@@ -367,9 +723,17 @@ function selectConf(conf, btn) {
   btn.classList.add('bg-blue-600', 'text-white');
   activeConf = conf;
   renderYears();
-  // clearPapers();
-    // 如果是"全部"，直接加载
-  if (CONF_CONFIG[conf].isAll) {
+  
+  // 显示/隐藏"添加论文"按钮
+  const addPaperBtn = document.getElementById('add-paper-btn');
+  if (CONF_CONFIG[conf]?.isCustom) {
+    addPaperBtn.classList.remove('hidden');
+  } else {
+    addPaperBtn.classList.add('hidden');
+  }
+  
+  // 如果是"全部"或"自定义库"，直接加载
+  if (CONF_CONFIG[conf].isAll || CONF_CONFIG[conf].isCustom) {
     activeYear = null;
     page = 1;
     loadPapers();
@@ -437,10 +801,16 @@ async function loadPapers() {
 
   const base = 'http://localhost:5000';
   
-  // 构建 URL
-  let url = `${base}/api/papers?conf=${activeConf}&page=${page}&size=${PAGE_SIZE}`;
-  if (activeYear) url += `&year=${activeYear}`;
-  if (searchKeywords) url += `&keywords=${encodeURIComponent(searchKeywords)}`;
+  // 构建 URL - 自定义库使用不同的API
+  let url;
+  if (CONF_CONFIG[activeConf]?.isCustom) {
+    url = `${base}/api/custom-libraries/${activeConf}/papers?page=${page}&pageSize=${PAGE_SIZE}`;
+    if (searchKeywords) url += `&keywords=${encodeURIComponent(searchKeywords)}`;
+  } else {
+    url = `${base}/api/papers?conf=${activeConf}&page=${page}&size=${PAGE_SIZE}`;
+    if (activeYear) url += `&year=${activeYear}`;
+    if (searchKeywords) url += `&keywords=${encodeURIComponent(searchKeywords)}`;
+  }
   
   console.log('Fetching:', url);  // 调试用
   
@@ -462,6 +832,8 @@ async function loadPapers() {
     let titleText = '';
     if (CONF_CONFIG[activeConf].isAll) {
       titleText = `全部论文（${data.total}篇）`;
+    } else if (CONF_CONFIG[activeConf].isCustom) {
+      titleText = `${CONF_CONFIG[activeConf].name}（${data.total}篇）`;
     } else {
       titleText = `${CONF_CONFIG[activeConf].name} ${activeYear || ''} 论文集（${data.total}篇）`;
     }
@@ -512,14 +884,28 @@ function renderMarkdownWithMath(text) {
   const mathPlaceholders = [];
   let placeholderIndex = 0;
   
-  // 先保护块级公式 $$...$$
+  // 1. 先保护 LaTeX 块级公式 \[...\]
+  text = text.replace(/\\\[([\s\S]*?)\\\]/g, (match, formula) => {
+    const placeholder = `%%MATH_BLOCK_${placeholderIndex++}%%`;
+    mathPlaceholders.push({ placeholder, formula: formula.trim(), display: true });
+    return placeholder;
+  });
+  
+  // 2. 保护块级公式 $$...$$
   text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match, formula) => {
     const placeholder = `%%MATH_BLOCK_${placeholderIndex++}%%`;
     mathPlaceholders.push({ placeholder, formula: formula.trim(), display: true });
     return placeholder;
   });
   
-  // 再保护行内公式 $...$（排除货币符号等情况）
+  // 3. 保护 LaTeX 行内公式 \(...\)
+  text = text.replace(/\\\(([\s\S]*?)\\\)/g, (match, formula) => {
+    const placeholder = `%%MATH_INLINE_${placeholderIndex++}%%`;
+    mathPlaceholders.push({ placeholder, formula: formula.trim(), display: false });
+    return placeholder;
+  });
+  
+  // 4. 保护行内公式 $...$（排除货币符号等情况）
   text = text.replace(/\$([^\$\n]+?)\$/g, (match, formula) => {
     // 跳过看起来像货币的情况
     if (/^\d/.test(formula.trim())) return match;
@@ -557,8 +943,12 @@ function showSummary(paperId, title, summary, conf) {
   contentEl.innerHTML = renderMarkdownWithMath(summary || '');
   document.getElementById('summary-editor').value = summary || '';
   
-  // 重置为查看模式
+  // 加载手动编辑内容
+  loadManualContent(paperId, conf);
+  
+  // 重置为查看模式和总结标签页
   isEditMode = false;
+  switchTab('summary');
   document.getElementById('summary-view-mode').classList.remove('hidden');
   document.getElementById('summary-edit-mode').classList.add('hidden');
   document.getElementById('btn-edit').classList.remove('hidden');
@@ -569,6 +959,297 @@ function showSummary(paperId, title, summary, conf) {
   document.getElementById('summary-modal').style.display = 'flex';
 }
 
+function switchTab(tabName) {
+  // 切换标签按钮样式
+  const tabs = ['summary', 'manual'];
+  tabs.forEach(tab => {
+    const btn = document.getElementById(`tab-${tab}`);
+    const content = document.getElementById(`content-${tab}`);
+    
+    if (tab === tabName) {
+      btn.classList.remove('text-gray-400', 'hover:text-white');
+      btn.classList.add('text-white', 'border-b-2', 'border-blue-500');
+      content.classList.remove('hidden');
+    } else {
+      btn.classList.remove('text-white', 'border-b-2', 'border-blue-500');
+      btn.classList.add('text-gray-400', 'hover:text-white');
+      content.classList.add('hidden');
+    }
+  });
+}
+
+async function loadManualContent(paperId, conf) {
+  const base = 'http://localhost:5000';
+  try {
+    const response = await fetch(`${base}/api/paper_detail?paper_id=${paperId}&conf=${conf}`);
+    const result = await response.json();
+    
+    if (result.success && result.paper) {
+      const paper = result.paper;
+      
+      // 清空容器
+      document.getElementById('phenomena-inputs-container').innerHTML = '';
+      document.getElementById('solutions-inputs-container').innerHTML = '';
+      
+      // 加载实验现象
+      if (paper.manual_phenomena) {
+        const phenomenaList = paper.manual_phenomena.split('\n').filter(line => line.trim());
+        phenomenaList.forEach(phenomenon => {
+          addPhenomenonInput(phenomenon);
+        });
+      }
+      
+      // 加载问题-解决手段
+      if (paper.manual_solutions) {
+        try {
+          const solutions = JSON.parse(paper.manual_solutions);
+          Object.entries(solutions).forEach(([problem, solution]) => {
+            addSolutionInput(problem, solution);
+          });
+        } catch (e) {
+          console.error('解析 manual_solutions 失败:', e);
+        }
+      }
+      
+      // 如果没有任何内容，添加空白输入框
+      if (!paper.manual_phenomena && !paper.manual_solutions) {
+        addPhenomenonInput();
+        addSolutionInput();
+      }
+    }
+  } catch (e) {
+    console.error('加载手动内容失败:', e);
+    // 添加空白输入框
+    addPhenomenonInput();
+    addSolutionInput();
+  }
+}
+
+let phenomenonCounter = 0;
+let solutionCounter = 0;
+
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+function addPhenomenonInput(value = '') {
+  const container = document.getElementById('phenomena-inputs-container');
+  const id = `phenomenon-${phenomenonCounter++}`;
+  
+  const div = document.createElement('div');
+  div.className = 'flex gap-2 items-start';
+  div.innerHTML = `
+    <div class="flex-1">
+      <input type="text" 
+             id="${id}" 
+             value="${escapeHtml(value)}"
+             class="w-full px-4 py-2 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+             placeholder="例如：观察到模型在小样本场景下表现优异">
+    </div>
+    <button onclick="removePhenomenonInput('${id}')" 
+            class="px-3 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm whitespace-nowrap">
+      🗑️ 删除
+    </button>
+  `;
+  
+  container.appendChild(div);
+}
+
+function removePhenomenonInput(id) {
+  const input = document.getElementById(id);
+  if (input) {
+    input.parentElement.parentElement.remove();
+  }
+}
+
+function addSolutionInput(problem = '', solution = '') {
+  const container = document.getElementById('solutions-inputs-container');
+  const id = `solution-${solutionCounter++}`;
+  
+  const div = document.createElement('div');
+  div.className = 'border border-gray-600 rounded-lg p-3 bg-gray-750';
+  div.innerHTML = `
+    <div class="flex justify-between items-center mb-2">
+      <span class="text-sm text-gray-400">问题-解决方案配对</span>
+      <button onclick="removeSolutionInput('${id}')" 
+              class="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">
+        🗑️ 删除
+      </button>
+    </div>
+    <div id="${id}" class="space-y-2">
+      <input type="text" 
+             class="solution-problem w-full px-4 py-2 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+             value="${escapeHtml(problem)}"
+             placeholder="问题描述，例如：模型在长序列上性能下降">
+      <textarea 
+             class="solution-answer w-full px-4 py-2 rounded-lg bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 resize-y"
+             rows="3"
+             placeholder="解决方案，例如：引入位置编码和注意力机制优化">${escapeHtml(solution)}</textarea>
+    </div>
+  `;
+  
+  container.appendChild(div);
+}
+
+function removeSolutionInput(id) {
+  const container = document.getElementById(id);
+  if (container) {
+    container.parentElement.remove();
+  }
+}
+
+async function saveManualContent() {
+  if (!currentSummaryPaper) return;
+  
+  // 收集所有实验现象
+  const phenomenaInputs = document.querySelectorAll('#phenomena-inputs-container input[type="text"]');
+  const phenomenaList = Array.from(phenomenaInputs)
+    .map(input => input.value.trim())
+    .filter(val => val);
+  
+  // 收集所有问题-解决手段配对
+  const solutionContainers = document.querySelectorAll('#solutions-inputs-container > div');
+  const solutionsDict = {};
+  
+  solutionContainers.forEach(container => {
+    const problemInput = container.querySelector('.solution-problem');
+    const solutionInput = container.querySelector('.solution-answer');
+    
+    if (problemInput && solutionInput) {
+      const problem = problemInput.value.trim();
+      const solution = solutionInput.value.trim();
+      
+      if (problem && solution) {
+        solutionsDict[problem] = solution;
+      }
+    }
+  });
+  
+  const phenomena = phenomenaList.join('\n');
+  const solutions = JSON.stringify(solutionsDict);
+  
+  const base = 'http://localhost:5000';
+  
+  try {
+    const response = await fetch(`${base}/api/manual_content`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentSummaryPaper.id,
+        conf: currentSummaryPaper.conf,
+        manual_phenomena: phenomena,
+        manual_solutions: solutions
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      alert('保存成功！');
+    } else {
+      alert('保存失败：' + result.message);
+    }
+  } catch (e) {
+    alert('保存失败：' + e.message);
+  }
+}
+
+async function publishManualToGlobal() {
+  if (!currentSummaryPaper) return;
+  
+  // 收集所有实验现象
+  const phenomenaInputs = document.querySelectorAll('#phenomena-inputs-container input[type="text"]');
+  const phenomenaList = Array.from(phenomenaInputs)
+    .map(input => input.value.trim())
+    .filter(val => val);
+  
+  // 收集所有问题-解决手段配对
+  const solutionContainers = document.querySelectorAll('#solutions-inputs-container > div');
+  const solutionsDict = {};
+  
+  solutionContainers.forEach(container => {
+    const problemInput = container.querySelector('.solution-problem');
+    const solutionInput = container.querySelector('.solution-answer');
+    
+    if (problemInput && solutionInput) {
+      const problem = problemInput.value.trim();
+      const solution = solutionInput.value.trim();
+      
+      if (problem && solution) {
+        solutionsDict[problem] = solution;
+      }
+    }
+  });
+  
+  if (phenomenaList.length === 0 && Object.keys(solutionsDict).length === 0) {
+    alert('请至少填写一个实验现象或问题-解决手段');
+    return;
+  }
+  
+  const phenomena = phenomenaList.join('\n');
+  const solutions = JSON.stringify(solutionsDict);
+  
+  // 先保存到论文表
+  const base = 'http://localhost:5000';
+  
+  try {
+    await fetch(`${base}/api/manual_content`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentSummaryPaper.id,
+        conf: currentSummaryPaper.conf,
+        manual_phenomena: phenomena,
+        manual_solutions: solutions
+      })
+    });
+  } catch (e) {
+    console.error('保存失败:', e);
+  }
+  
+  // 检查是否已发布
+  let checkResult = { exists: false };
+  try {
+    const checkResponse = await fetch(`${base}/api/extraction/check_published/${currentSummaryPaper.id}`);
+    checkResult = await checkResponse.json();
+    
+    if (checkResult.exists || checkResult.published) {
+      if (!confirm('该论文已发布到全局数据库，是否覆盖？')) {
+        return;
+      }
+    }
+  } catch (e) {
+    console.error('检查发布状态失败:', e);
+  }
+  
+  // 发布到全局数据库
+  try {
+    const response = await fetch(`${base}/api/extraction/publish_manual`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper_id: currentSummaryPaper.id,
+        paper_title: currentSummaryPaper.title,
+        conf: currentSummaryPaper.conf,
+        manual_phenomena: phenomena,
+        manual_solutions: solutions,
+        force: checkResult.exists || checkResult.published
+      })
+    });
+    
+    const result = await response.json();
+    if (result.success) {
+      alert('发布成功！');
+    } else {
+      alert('发布失败：' + result.message);
+    }
+  } catch (e) {
+    alert('发布失败：' + e.message);
+  }
+}
+
 // 通过 paperId 从全局对象获取数据并显示总结
 function showSummaryById(paperId, conf) {
   const p = window.papersData[paperId];
@@ -576,8 +1257,14 @@ function showSummaryById(paperId, conf) {
     console.error('Paper not found:', paperId);
     return;
   }
+  
+  // 使用 source_lib 作为真实的库ID（如果存在）
+  // 否则使用传入的 conf 参数
+  const actualLibId = p.source_lib || conf;
+  
+  console.log('[showSummaryById] paperId:', paperId, 'conf:', conf, 'p.source_lib:', p.source_lib, 'actualLibId:', actualLibId);
   const summary = window.paperSummaries[paperId] || p.summary || '';
-  showSummary(paperId, p.title, summary, conf);
+  showSummary(paperId, p.title, summary, actualLibId);
 }
 
 function closeSummaryModal() {
@@ -610,6 +1297,12 @@ async function saveSummary() {
   
   const newSummary = document.getElementById('summary-editor').value;
   const base = 'http://localhost:5000';
+  
+  console.log('[saveSummary] 准备保存:', {
+    paper_id: currentSummaryPaper.id,
+    conf: currentSummaryPaper.conf,
+    summary_length: newSummary.length
+  });
   
   try {
     const response = await fetch(`${base}/api/update_summary`, {
@@ -846,7 +1539,15 @@ async function fetchAllThemes() {
 fetchAllThemes();
 
 function editTheme(paperId, conf) {
-  currentThemePaper = { id: paperId, conf: conf };
+  // 从全局数据中获取论文信息
+  const p = window.papersData[paperId];
+  
+  // 使用 source_lib 作为真实的库ID（如果存在）
+  const actualLibId = p && p.source_lib ? p.source_lib : conf;
+  
+  console.log('[editTheme] paperId:', paperId, 'conf:', conf, 'p.source_lib:', p?.source_lib, 'actualLibId:', actualLibId);
+  
+  currentThemePaper = { id: paperId, conf: actualLibId };
   window.paperThemes = window.paperThemes || {};
   const currentTheme = window.paperThemes[paperId] || '';
   
@@ -1161,7 +1862,18 @@ function renderPapers(list) {
   box.innerHTML = list.map((p, idx) => {
     // 使用 !! 强制转换为布尔值，避免将整个 summary 内容放入 HTML 属性
     const hasSummary = !!(p.summary && p.summary.trim());
+    // paperConf 用于显示，paperLibId 用于API调用（保存编辑等）
     const paperConf = p.conf || activeConf;
+    // 优先使用 source_lib（在"全部"视图中），否则使用当前选中的库ID
+    // 如果都没有，从 paper_id 推断（自定义库的 paper_id 可能包含会议名）
+    let paperLibId = p.source_lib || activeConf;
+    
+    // 如果 paperLibId 是显示用的会议名（大写或包含 📚），尝试从 activeConf 获取
+    if (paperLibId && (paperLibId.includes('📚') || (paperLibId.toUpperCase() === paperLibId && paperLibId.length < 20))) {
+      paperLibId = activeConf;
+    }
+    
+    console.log('[renderPapers] paper:', p.id, 'source_lib:', p.source_lib, 'activeConf:', activeConf, 'final paperLibId:', paperLibId);
     
     // 检测是否是失败状态（检查多种可能的格式）
     const isFailed = hasSummary && (
@@ -1195,10 +1907,10 @@ function renderPapers(list) {
     let summaryBadge = '';
     if (hasSummary) {
       if (isFailed) {
-        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperConf}')" 
+        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperLibId}')" 
                 class="px-2 py-1 bg-red-600 text-white text-xs rounded-full hover:bg-red-500 whitespace-nowrap flex-shrink-0">❌ 总结失败</button>`;
       } else {
-        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperConf}')" 
+        summaryBadge = `<button onclick="event.stopPropagation(); showSummaryById('${p.id}', '${paperLibId}')" 
                 class="px-2 py-1 bg-green-600 text-white text-xs rounded-full hover:bg-green-500 whitespace-nowrap flex-shrink-0">✅ 已总结</button>`;
       }
     }
@@ -1211,7 +1923,7 @@ function renderPapers(list) {
     const safeTheme = truncatedTheme.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const fullTheme = displayTheme.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const themeBadge = hasSummary
-      ? `<button onclick="event.stopPropagation(); editTheme('${p.id}', '${paperConf}')"
+      ? `<button onclick="event.stopPropagation(); editTheme('${p.id}', '${paperLibId}')"
                 title="${fullTheme}"
                 class="theme-badge px-2 py-1 ${currentTheme ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-gray-600 hover:bg-gray-500'} text-white text-xs rounded-full max-w-[100px] overflow-hidden whitespace-nowrap flex-shrink-0">
           🏷️ ${safeTheme}
@@ -1242,10 +1954,14 @@ function renderPapers(list) {
          data-conf="${paperConf}"
          data-title="${escapedTitle}"
          data-has-summary="${hasSummary}"
+         data-conference="${p.conference || ''}"
          onclick="showDetailById('${p.id}')">
       <div class="flex items-center justify-between mb-3">
         <div class="flex items-center gap-2">
-          <span class="px-2 py-1 bg-purple-600 text-white text-xs rounded-full font-medium">${paperConf.toUpperCase()}</span>
+          <button onclick="event.stopPropagation(); editConferenceName('${p.id}', '${paperConf}', '${escapedTitle}')" 
+                  class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white text-xs rounded-full font-medium transition-all">
+            ${(p.conference || paperConf).toUpperCase()}
+          </button>
           <span class="px-2 py-1 bg-blue-600 text-white text-xs rounded-full">${p.year}</span>
           <span class="summary-badge-container">${summaryBadge}</span>
           <span class="theme-badge-container">${themeBadge}</span>
@@ -1451,8 +2167,8 @@ async function doBatchSummarize() {
     }
     
     const paper = papers[i];
-    // 获取论文所属会议（优先使用paper.conf，适用于"全部"模式）
-    const paperConf = paper.conf ? paper.conf.toLowerCase() : currentConf;
+    // 获取论文所属会议（使用source_lib获取真实的库ID，不使用显示名称conf）
+    const paperConf = paper.source_lib || (activeConf === 'all' ? null : activeConf);
     
     // 更新进度
     updateProgress(completed, total, `正在处理论文 ${i + 1}/${total}: ${paper.title.substring(0, 40)}...`);
@@ -1546,6 +2262,374 @@ function updateProgress(current, total, status) {
   document.getElementById('progress-bar').style.width = `${percent}%`;
   document.getElementById('progress-count').textContent = `${current}/${total}`;
   document.getElementById('progress-status').textContent = status;
+}
+
+/********************************************************************
+ *  自定义论文库功能
+ *******************************************************************/
+let currentCustomLibId = null;
+
+// 打开创建论文库弹窗
+function openCreateLibraryModal() {
+  document.getElementById('library-name-input').value = '';
+  document.getElementById('library-desc-input').value = '';
+  document.getElementById('create-library-modal').style.display = 'flex';
+}
+
+// 关闭创建论文库弹窗
+function closeCreateLibraryModal() {
+  document.getElementById('create-library-modal').style.display = 'none';
+}
+
+// 创建论文库
+async function createLibrary() {
+  const name = document.getElementById('library-name-input').value.trim();
+  const description = document.getElementById('library-desc-input').value.trim();
+  
+  if (!name) {
+    alert('请输入论文库名称');
+    return;
+  }
+  
+  try {
+    const res = await fetch('/api/custom-libraries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description })
+    });
+    
+    const data = await res.json();
+    
+    if (data.success) {
+      alert(`✅ 论文库 "${name}" 创建成功！`);
+      closeCreateLibraryModal();
+      // 重新渲染会议列表
+      renderConferences();
+    } else {
+      alert(`❌ 创建失败: ${data.error}`);
+    }
+  } catch (err) {
+    console.error('创建论文库失败:', err);
+    alert(`❌ 创建失败: ${err.message}`);
+  }
+}
+
+// 删除自定义论文库
+async function deleteCustomLibrary(libId, libName) {
+  if (!confirm(`确定要删除论文库 "${libName}" 吗？\n\n删除后将无法恢复！`)) {
+    return;
+  }
+  
+  try {
+    const res = await fetch(`/api/custom-libraries/${libId}`, {
+      method: 'DELETE'
+    });
+    
+    const data = await res.json();
+    
+    if (data.success) {
+      alert(`✅ 论文库 "${libName}" 已删除`);
+      // 如果当前选中的就是这个库，清空显示
+      if (activeConf === libId) {
+        clearPapers();
+        activeConf = 'iclr';
+      }
+      // 重新渲染会议列表
+      renderConferences();
+    } else {
+      alert(`❌ 删除失败: ${data.error}`);
+    }
+  } catch (err) {
+    console.error('删除论文库失败:', err);
+    alert(`❌ 删除失败: ${err.message}`);
+  }
+}
+
+/********************************************************************
+ *  右键菜单功能
+ *******************************************************************/
+let contextMenuLibId = null;
+let contextMenuLibName = null;
+
+// 显示右键菜单
+function showContextMenu(event, libId, libName) {
+  const menu = document.getElementById('context-menu');
+  contextMenuLibId = libId;
+  contextMenuLibName = libName;
+  
+  // 定位菜单
+  menu.style.left = `${event.pageX}px`;
+  menu.style.top = `${event.pageY}px`;
+  menu.classList.remove('hidden');
+  
+  // 点击页面其他地方关闭菜单
+  setTimeout(() => {
+    document.addEventListener('click', hideContextMenu);
+  }, 0);
+}
+
+// 隐藏右键菜单
+function hideContextMenu() {
+  const menu = document.getElementById('context-menu');
+  menu.classList.add('hidden');
+  document.removeEventListener('click', hideContextMenu);
+}
+
+// 打开删除确认对话框
+function openDeleteConfirmModal() {
+  hideContextMenu();
+  document.getElementById('delete-library-name').textContent = contextMenuLibName;
+  document.getElementById('delete-confirm-modal').style.display = 'flex';
+}
+
+// 关闭删除确认对话框
+function closeDeleteConfirmModal() {
+  document.getElementById('delete-confirm-modal').style.display = 'none';
+  contextMenuLibId = null;
+  contextMenuLibName = null;
+}
+
+// 确认删除
+async function confirmDeleteLibrary() {
+  closeDeleteConfirmModal();
+  await deleteCustomLibrary(contextMenuLibId, contextMenuLibName);
+}
+
+// 右键菜单事件监听
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('context-edit').addEventListener('click', () => {
+    hideContextMenu();
+    editLibraryName(contextMenuLibId);
+  });
+  
+  document.getElementById('context-delete').addEventListener('click', () => {
+    openDeleteConfirmModal();
+  });
+});
+
+// 打开添加论文弹窗
+function openAddPaperModal() {
+  if (!CONF_CONFIG[activeConf]?.isCustom) {
+    alert('请先选择一个自定义论文库');
+    return;
+  }
+  
+  currentCustomLibId = activeConf;
+  
+  // 清空表单
+  document.getElementById('paper-id-input').value = '';
+  document.getElementById('paper-title-input').value = '';
+  document.getElementById('paper-authors-input').value = '';
+  document.getElementById('paper-year-input').value = new Date().getFullYear();
+  document.getElementById('paper-abstract-input').value = '';
+  document.getElementById('paper-tldr-input').value = '';
+  document.getElementById('paper-area-input').value = '';
+  document.getElementById('paper-keywords-input').value = '';
+  document.getElementById('paper-pdf-input').value = '';
+  document.getElementById('paper-conference-input').value = '';  // 清空会议名输入框
+  
+  document.getElementById('add-paper-modal').style.display = 'flex';
+}
+
+// 关闭添加论文弹窗
+function closeAddPaperModal() {
+  document.getElementById('add-paper-modal').style.display = 'none';
+  currentCustomLibId = null;
+}
+
+// 提交添加论文
+async function submitAddPaper() {
+  const paperData = {
+    id: document.getElementById('paper-id-input').value.trim(),
+    title: document.getElementById('paper-title-input').value.trim(),
+    authors: document.getElementById('paper-authors-input').value.trim(),
+    year: parseInt(document.getElementById('paper-year-input').value) || null,
+    conference: document.getElementById('paper-conference-input').value.trim(),  // 新增会议名
+    abstract: document.getElementById('paper-abstract-input').value.trim(),
+    TLDR: document.getElementById('paper-tldr-input').value.trim(),
+    primary_area: document.getElementById('paper-area-input').value.trim(),
+    keywords: document.getElementById('paper-keywords-input').value.trim(),
+    pdf_url: document.getElementById('paper-pdf-input').value.trim()
+  };
+  
+  // 验证必填字段
+  if (!paperData.id) {
+    alert('请输入论文ID');
+    return;
+  }
+  if (!paperData.title) {
+    alert('请输入论文标题');
+    return;
+  }
+  
+  try {
+    const res = await fetch(`/api/custom-libraries/${currentCustomLibId}/papers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(paperData)
+    });
+    
+    const data = await res.json();
+    
+    if (data.success) {
+      alert(`✅ 论文 "${paperData.title}" 添加成功！`);
+      closeAddPaperModal();
+      // 刷新论文列表
+      loadPapers();
+    } else {
+      alert(`❌ 添加失败: ${data.error}`);
+    }
+  } catch (err) {
+    console.error('添加论文失败:', err);
+    alert(`❌ 添加失败: ${err.message}`);
+  }
+}
+
+/********************************************************************
+ *  编辑功能：库名和会议名
+ *******************************************************************/
+let editingLibraryId = null;
+let editingPaperId = null;
+let editingPaperConf = null;
+
+// 编辑库名 - 在自定义库按钮上右键点击或添加编辑按钮
+function editLibraryName(libId) {
+  const lib = CONF_CONFIG[libId];
+  if (!lib || !lib.isCustom) {
+    alert('只能编辑自定义论文库');
+    return;
+  }
+  
+  editingLibraryId = libId;
+  document.getElementById('edit-library-name-input').value = lib.name.replace('📚 ', '');
+  document.getElementById('edit-library-desc-input').value = lib.description || '';
+  document.getElementById('edit-library-modal').style.display = 'flex';
+}
+
+function closeEditLibraryModal() {
+  document.getElementById('edit-library-modal').style.display = 'none';
+  editingLibraryId = null;
+}
+
+async function saveLibraryEdit() {
+  const name = document.getElementById('edit-library-name-input').value.trim();
+  const description = document.getElementById('edit-library-desc-input').value.trim();
+  
+  if (!name) {
+    alert('请输入库名称');
+    return;
+  }
+  
+  try {
+    const res = await fetch(`/api/custom-libraries/${editingLibraryId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description })
+    });
+    
+    const data = await res.json();
+    
+    if (data.success) {
+      alert(`✅ 库名称已更新为 "${name}"`);
+      closeEditLibraryModal();
+      
+      // 保存当前选中的会议ID
+      const currentConf = activeConf;
+      
+      // 重新加载会议列表
+      await renderConferences();
+      
+      // 如果之前选中的是正在编辑的库，重新选中它
+      if (currentConf === editingLibraryId) {
+        const btn = document.querySelector(`#conference-tabs button[data-conf="${editingLibraryId}"]`);
+        if (btn) {
+          btn.click();
+        }
+      }
+    } else {
+      alert(`❌ 更新失败: ${data.error}`);
+    }
+  } catch (err) {
+    console.error('更新库名失败:', err);
+    alert(`❌ 更新失败: ${err.message}`);
+  }
+}
+
+// 编辑会议名
+function editConferenceName(paperId, conf, title) {
+  editingPaperId = paperId;
+  editingPaperConf = conf;
+  
+  const paper = window.papersData[paperId];
+  document.getElementById('edit-conference-paper-title').textContent = title;
+  document.getElementById('edit-conference-input').value = paper?.conference || '';
+  document.getElementById('edit-conference-modal').style.display = 'flex';
+}
+
+function closeEditConferenceModal() {
+  document.getElementById('edit-conference-modal').style.display = 'none';
+  editingPaperId = null;
+  editingPaperConf = null;
+}
+
+async function saveConferenceEdit() {
+  const conference = document.getElementById('edit-conference-input').value.trim();
+  
+  try {
+    // 判断是否是自定义库
+    const isCustomLib = CONF_CONFIG[editingPaperConf]?.isCustom;
+    
+    let res, data;
+    if (isCustomLib) {
+      // 自定义库使用PUT更新
+      res = await fetch(`/api/custom-libraries/${editingPaperConf}/papers/${editingPaperId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conference })
+      });
+      data = await res.json();
+    } else {
+      // 会议论文库使用现有的更新API
+      res = await fetch(`/api/papers/${editingPaperId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          conf: editingPaperConf,
+          conference: conference 
+        })
+      });
+      data = await res.json();
+    }
+    
+    if (data.success) {
+      // 更新全局数据
+      if (window.papersData[editingPaperId]) {
+        window.papersData[editingPaperId].conference = conference;
+      }
+      
+      // 直接更新DOM中的会议名标签
+      const cards = document.querySelectorAll('.search-result-item');
+      cards.forEach(card => {
+        if (card.dataset.paperId === editingPaperId) {
+          const confBtn = card.querySelector('.bg-purple-600, .bg-purple-500');
+          if (confBtn) {
+            const displayName = conference || editingPaperConf;
+            confBtn.textContent = displayName.toUpperCase();
+            // 更新data属性
+            card.dataset.conference = conference;
+          }
+        }
+      });
+      
+      alert(`✅ 会议名称已更新${conference ? '为 "' + conference + '"' : '（已清空）'}`);
+      closeEditConferenceModal();
+    } else {
+      alert(`❌ 更新失败: ${data.error}`);
+    }
+  } catch (err) {
+    console.error('更新会议名失败:', err);
+    alert(`❌ 更新失败: ${err.message}`);
+  }
 }
 
 </script>

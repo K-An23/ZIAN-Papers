@@ -35,9 +35,79 @@ def papers():
     return jsonify({"total": total, "papers": papers})
 
 
+@bp.get("/paper_detail")
+def paper_detail():
+    """
+    获取单篇论文的详细信息（包括最新的提取结果）
+    参数: paper_id, conf
+    """
+    paper_id = request.args.get("paper_id")
+    conf = request.args.get("conf", "arxiv")
+    
+    if not paper_id:
+        return jsonify({"success": False, "message": "缺少 paper_id 参数"})
+    
+    try:
+        from sqlalchemy import text
+        from db import get_engine
+        
+        # 检查是否是自定义库
+        if conf.startswith('custom_'):
+            from services.custom_library_service import custom_library_manager
+            try:
+                # 使用自定义库管理器获取论文
+                Session = custom_library_manager.get_session(conf)
+                if not Session:
+                    return jsonify({"success": False, "message": "自定义库不存在"})
+                
+                session = Session()
+                try:
+                    paper = session.execute(
+                        text("SELECT * FROM papers WHERE id = :id"),
+                        {"id": paper_id}
+                    ).fetchone()
+                    
+                    if paper:
+                        paper_dict = dict(paper._mapping)
+                        return jsonify({"success": True, "paper": paper_dict})
+                    else:
+                        return jsonify({"success": False, "message": "论文不存在"})
+                finally:
+                    session.close()
+            except Exception as e:
+                return jsonify({"success": False, "message": str(e)})
+        else:
+            # 会议库
+            engine = get_engine(conf)
+            if not engine:
+                return jsonify({"success": False, "message": f"数据库 {conf} 不存在"})
+            
+            with engine.connect() as conn:
+                paper = conn.execute(
+                    text("SELECT * FROM papers WHERE id = :id"),
+                    {"id": paper_id}
+                ).fetchone()
+                
+                if paper:
+                    paper_dict = dict(paper._mapping)
+                    return jsonify({"success": True, "paper": paper_dict})
+                else:
+                    return jsonify({"success": False, "message": "论文不存在"})
+    
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
 @bp.get("/search-papers")
 def search_papers_by_title():
-    """搜索论文标题（支持所有会议，多关键词搜索）"""
+    """搜索论文标题（支持所有会议，多关键词搜索，支持引号精确匹配）
+    
+    语法:
+    - 用引号括住的内容会进行精确标题匹配，如: "Title with, comma"
+    - 多个引号标题用逗号分隔表示OR，如: "Title 1", "Title 2"
+    - 不带引号的关键词进行模糊搜索
+    - 可以混合使用: "Exact Title", keyword1, keyword2
+    """
     query = request.args.get("query", "").strip()
     limit = int(request.args.get("limit", 10))
     exact = request.args.get("exact", "false").lower() == "true"  # 是否精确匹配
@@ -47,7 +117,127 @@ def search_papers_by_title():
     
     results = []
     
-    # 精确匹配模式
+    # 检查是否包含引号（英文或中文）
+    import re
+    pattern_en = r'"[^"]+"'  # 英文双引号
+    pattern_cn = r'"[^"]+"'  # 中文双引号
+    has_quotes = bool(re.search(pattern_en, query)) or bool(re.search(pattern_cn, query))
+    
+    # 如果有引号，提取引号内容作为精确搜索
+    if has_quotes:
+        from services.arxiv_service import extract_quoted_strings
+        quoted_titles, remaining_keywords = extract_quoted_strings(query)
+        
+        # 调试日志
+        print(f"[搜索] 检测到引号语法")
+        print(f"[搜索] 提取的标题: {quoted_titles}")
+        print(f"[搜索] 剩余关键词: {remaining_keywords}")
+        
+        # 搜索引号括住的标题（精确匹配）
+        for title in quoted_titles:
+            title = title.strip()
+            if not title:
+                continue
+            for conf_name, engine in engines.items():
+                if not engine:
+                    continue
+                try:
+                    from sqlalchemy import text, inspect
+                    
+                    inspector = inspect(engine)
+                    columns = [col['name'] for col in inspector.get_columns('papers')]
+                    has_conf = 'conf' in columns
+                    
+                    if has_conf:
+                        sql = text("""
+                            SELECT id, title, authors, year, pdf_url, summary, conf
+                            FROM papers
+                            WHERE title = :title
+                            LIMIT 1
+                        """)
+                    else:
+                        sql = text("""
+                            SELECT id, title, authors, year, pdf_url, summary
+                            FROM papers
+                            WHERE title = :title
+                            LIMIT 1
+                        """)
+                    
+                    with engine.connect() as conn:
+                        rows = conn.execute(sql, {"title": title}).fetchall()
+                        for row in rows:
+                            paper = {
+                                "id": row[0],
+                                "title": row[1],
+                                "authors": row[2],
+                                "year": row[3],
+                                "pdf_url": row[4],
+                                "summary": row[5],
+                                "conf": row[6] if has_conf else conf_name
+                            }
+                            results.append(paper)
+                except Exception as e:
+                    print(f"[API] 精确搜索 {conf_name} 标题 '{title}' 时出错: {e}")
+                    continue
+        
+        # 搜索剩余关键词（模糊匹配）
+        if remaining_keywords:
+            keywords = [kw.strip().lower() for kw in remaining_keywords.split() if kw.strip()]
+            if keywords:
+                for conf_name, engine in engines.items():
+                    if not engine:
+                        continue
+                    try:
+                        from sqlalchemy import text, inspect
+                        inspector = inspect(engine)
+                        columns = [col['name'] for col in inspector.get_columns('papers')]
+                        has_conf = 'conf' in columns
+                        
+                        where_clauses = ["LOWER(title) LIKE :kw" + str(i) for i in range(len(keywords))]
+                        where_sql = " AND ".join(where_clauses)
+                        
+                        if has_conf:
+                            sql = text(f"""
+                                SELECT id, title, authors, year, pdf_url, summary, conf
+                                FROM papers
+                                WHERE {where_sql}
+                                LIMIT :limit
+                            """)
+                        else:
+                            sql = text(f"""
+                                SELECT id, title, authors, year, pdf_url, summary
+                                FROM papers
+                                WHERE {where_sql}
+                                LIMIT :limit
+                            """)
+                        
+                        params = {f"kw{i}": f"%{kw}%" for i, kw in enumerate(keywords)}
+                        params["limit"] = limit
+                        
+                        with engine.connect() as conn:
+                            rows = conn.execute(sql, params).fetchall()
+                            for row in rows:
+                                paper = {
+                                    "id": row[0],
+                                    "title": row[1],
+                                    "authors": row[2],
+                                    "year": row[3],
+                                    "pdf_url": row[4],
+                                    "summary": row[5],
+                                    "conf": row[6] if has_conf else conf_name
+                                }
+                                # 避免重复
+                                if not any(p['id'] == paper['id'] and p['conf'] == paper['conf'] for p in results):
+                                    results.append(paper)
+                    except Exception as e:
+                        print(f"[API] 模糊搜索 {conf_name} 时出错: {e}")
+                        continue
+        
+        # 如果已经通过引号搜索找到了结果，或者没有剩余关键词，直接返回
+        # 避免继续执行后面的模糊搜索逻辑
+        return jsonify({"success": True, "papers": results[:limit]})
+    
+    # 精确匹配模式（旧逻辑，保持兼容）
     if exact:
         for conf_name, engine in engines.items():
             if not engine:
@@ -272,6 +462,180 @@ def delete_summary():
         return jsonify({"success": True, "message": "删除成功"})
     else:
         return jsonify({"success": False, "message": "删除失败"})
+
+
+@bp.post("/manual_content")
+def save_manual_content():
+    """
+    保存手动编辑的内容（实验现象和问题-解决手段）
+    请求体: {"paper_id": "...", "conf": "...", "manual_phenomena": "...", "manual_solutions": "..."}
+    """
+    data = request.get_json()
+    paper_id = data.get("paper_id")
+    conf = data.get("conf", "").lower()
+    manual_phenomena = data.get("manual_phenomena", "")
+    manual_solutions = data.get("manual_solutions", "")
+    
+    if not paper_id or not conf:
+        return jsonify({"success": False, "message": "缺少paper_id或conf参数"})
+    
+    engine = engines.get(conf)
+    if not engine:
+        return jsonify({"success": False, "message": f"不支持的数据库: {conf}"})
+    
+    try:
+        # 确保字段存在
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            # 检查manual_phenomena字段
+            try:
+                conn.execute(text("SELECT manual_phenomena FROM papers LIMIT 1"))
+            except:
+                conn.execute(text("ALTER TABLE papers ADD COLUMN manual_phenomena TEXT DEFAULT ''"))
+                conn.commit()
+            
+            # 检查manual_solutions字段
+            try:
+                conn.execute(text("SELECT manual_solutions FROM papers LIMIT 1"))
+            except:
+                conn.execute(text("ALTER TABLE papers ADD COLUMN manual_solutions TEXT DEFAULT ''"))
+                conn.commit()
+            
+            # 更新数据
+            conn.execute(
+                text("""
+                    UPDATE papers 
+                    SET manual_phenomena = :phenomena, manual_solutions = :solutions
+                    WHERE id = :paper_id
+                """),
+                {
+                    "phenomena": manual_phenomena,
+                    "solutions": manual_solutions,
+                    "paper_id": paper_id
+                }
+            )
+            conn.commit()
+        
+        return jsonify({"success": True, "message": "保存成功"})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.post("/extraction/publish_manual")
+def publish_manual():
+    """
+    发布手动编辑的内容到全局数据库
+    请求体: {"paper_id": "...", "paper_title": "...", "conf": "...", 
+             "manual_phenomena": "...", "manual_solutions": "...", "force": false}
+    """
+    data = request.get_json()
+    paper_id = data.get("paper_id")
+    paper_title = data.get("paper_title")
+    conf = data.get("conf", "").lower()
+    manual_phenomena = data.get("manual_phenomena", "")
+    manual_solutions = data.get("manual_solutions", "")
+    force = data.get("force", False)
+    
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        from sqlalchemy import text
+        import json
+        
+        # 解析手动内容
+        phenomena_list = []
+        if manual_phenomena.strip():
+            # 按行分割，每行是一个现象
+            phenomena_list = [line.strip() for line in manual_phenomena.strip().split('\n') if line.strip()]
+        
+        solutions_dict = {}
+        if manual_solutions.strip():
+            try:
+                solutions_dict = json.loads(manual_solutions)
+            except:
+                return jsonify({"success": False, "message": "问题-解决手段格式错误，请使用JSON格式"})
+        
+        with arxiv_engine.connect() as conn:
+            # 如果force=True，先删除已有记录
+            if force:
+                conn.execute(
+                    text("DELETE FROM general_phenomena WHERE paper_ids LIKE :paper_id"),
+                    {"paper_id": f"%{paper_id}%"}
+                )
+                conn.execute(
+                    text("DELETE FROM problem_solutions WHERE solutions LIKE :paper_id"),
+                    {"paper_id": f"%{paper_id}%"}
+                )
+                conn.commit()
+            
+            # 插入实验现象（标记为手动编辑）
+            for phenomenon in phenomena_list:
+                conn.execute(
+                    text("""
+                        INSERT INTO general_phenomena (content, paper_ids, paper_titles, source, created_at, updated_at)
+                        VALUES (:content, :paper_ids, :paper_titles, :source, datetime('now'), datetime('now'))
+                    """),
+                    {
+                        "content": phenomenon,
+                        "paper_ids": paper_id,
+                        "paper_titles": paper_title,
+                        "source": "manual"  # 标记为手动编辑
+                    }
+                )
+            
+            # 插入问题-解决手段（标记为手动编辑）
+            for problem, solution in solutions_dict.items():
+                conn.execute(
+                    text("""
+                        INSERT INTO problem_solutions (problem, solutions, source, created_at, updated_at)
+                        VALUES (:problem, :solutions, :source, datetime('now'), datetime('now'))
+                    """),
+                    {
+                        "problem": problem,
+                        "solutions": json.dumps({paper_id: {"solution": solution, "title": paper_title}}),
+                        "source": "manual"  # 标记为手动编辑
+                    }
+                )
+            
+            conn.commit()
+        
+        return jsonify({"success": True, "message": "发布成功"})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.put("/papers/<paper_id>")
+def update_paper_conference(paper_id):
+    """
+    更新论文的会议名称
+    请求体: {"conf": "...", "conference": "..."}
+    """
+    data = request.get_json()
+    conf = data.get("conf", "").lower()
+    conference = data.get("conference", "")
+    
+    if not conf:
+        return jsonify({"success": False, "message": "缺少conf参数"})
+    
+    try:
+        engine = engines.get(conf)
+        if not engine:
+            return jsonify({"success": False, "message": f"未知的数据库: {conf}"})
+        
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(
+                text("UPDATE papers SET conference = :conference WHERE id = :paper_id"),
+                {"conference": conference, "paper_id": paper_id}
+            )
+            conn.commit()
+        
+        return jsonify({"success": True, "message": "更新成功"})
+    except Exception as e:
+        print(f"[API] 更新会议名失败: {e}")
+        return jsonify({"success": False, "message": str(e)})
 
 
 @bp.post("/update_theme")
@@ -914,21 +1278,63 @@ def update_extraction(conf, paper_id):
 def publish_extraction():
     """
     手动发布提取结果到全局数据库
-    请求体: {"paper_id": "...", "paper_title": "...", "general_phenomena": [...], "method_solutions": {...}}
+    请求体: {"paper_id": "...", "paper_title": "...", "general_phenomena": [...], "method_solutions": {...}, "force": false}
+    force: 是否强制覆盖已存在的记录
     """
     data = request.get_json()
     paper_id = data.get("paper_id")
     paper_title = data.get("paper_title")
     general_phenomena = data.get("general_phenomena", [])
     method_solutions = data.get("method_solutions", {})
+    force = data.get("force", False)  # 是否强制覆盖
     
     arxiv_engine = engines.get("arxiv")
     if not arxiv_engine:
         return jsonify({"success": False, "message": "arxiv 数据库未配置"})
     
     try:
-        publish_to_global_db(arxiv_engine, paper_id, paper_title, general_phenomena, method_solutions)
+        publish_to_global_db(arxiv_engine, paper_id, paper_title, general_phenomena, method_solutions, force)
         return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+
+@bp.get("/extraction/check_published/<paper_id>")
+def check_published(paper_id):
+    """
+    检查论文是否已发布到全局数据库
+    返回: {"success": true, "published": true/false, "count": 记录数}
+    """
+    arxiv_engine = engines.get("arxiv")
+    if not arxiv_engine:
+        return jsonify({"success": False, "message": "arxiv 数据库未配置"})
+    
+    try:
+        from sqlalchemy import text
+        
+        with arxiv_engine.connect() as conn:
+            # 检查实验现象表（paper_ids可能包含多个ID，用逗号分隔或JSON数组）
+            phenomena_count = conn.execute(
+                text("SELECT COUNT(*) FROM general_phenomena WHERE paper_ids LIKE :paper_id"),
+                {"paper_id": f"%{paper_id}%"}
+            ).scalar()
+            
+            # 检查问题-解决手段表（solutions是JSON，包含paper_id）
+            solutions_count = conn.execute(
+                text("SELECT COUNT(*) FROM problem_solutions WHERE solutions LIKE :paper_id"),
+                {"paper_id": f"%{paper_id}%"}
+            ).scalar()
+            
+            total_count = phenomena_count + solutions_count
+            published = total_count > 0
+            
+            return jsonify({
+                "success": True,
+                "published": published,
+                "count": total_count,
+                "phenomena_count": phenomena_count,
+                "solutions_count": solutions_count
+            })
     except Exception as e:
         return jsonify({"success": False, "message": str(e)})
 

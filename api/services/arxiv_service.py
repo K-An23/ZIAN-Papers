@@ -48,7 +48,8 @@ class CrawlTaskManager:
                 "end_time": None,
                 "error": None,
                 "year_details": {},  # 每个年份的详细结果 {year: {found: x, added: y, skipped: z}}
-                "search_mode": None  # "exact_title" 或 "keyword"
+                "search_mode": None,  # "exact_title" 或 "keyword"
+                "papers": []  # 存储检索到的论文标题列表
             }
         return task_id
     
@@ -88,22 +89,76 @@ task_manager = CrawlTaskManager()
 
 # ============ 关键词解析 ============
 
+def extract_quoted_strings(text: str) -> tuple:
+    """
+    提取引号括住的字符串，并返回剩余文本
+    
+    Args:
+        text: 输入文本，如 '"Title 1", keyword, "Title 2"'
+    
+    Returns:
+        (quoted_list, remaining_text)
+        - quoted_list: 引号括住的内容列表
+        - remaining_text: 移除引号内容后的文本
+    
+    示例:
+        '"Title with, comma", keyword' -> (['Title with, comma'], 'keyword')
+    """
+    import re
+    
+    # 检测使用的引号类型，优先使用主要类型
+    # 避免英文和中文引号交叉匹配导致重复
+    matches = []
+    remaining = text
+    
+    # 统计各种引号的数量
+    en_quote_count = text.count('"')
+    cn_quote_count = text.count('"') + text.count('"')
+    
+    # 根据引号数量选择合适的模式
+    if en_quote_count >= cn_quote_count:
+        # 主要使用英文双引号 "text"
+        pattern = r'"([^"]+)"'
+        matches = re.findall(pattern, text)
+        remaining = re.sub(pattern, '', remaining)
+    else:
+        # 主要使用中文引号 "text" 或 "text"
+        # 同时匹配左右中文引号
+        pattern = r'[""]([^""]+)[""]'
+        matches = re.findall(pattern, text)
+        remaining = re.sub(pattern, '', remaining)
+    
+    # 清理多余的逗号和分号
+    remaining = re.sub(r'[,;]+', lambda m: m.group()[0] if len(m.group()) > 0 else '', remaining)
+    remaining = remaining.strip().strip(',;').strip()
+    
+    return matches, remaining
+
+
 def parse_keywords(keywords) -> str:
     """
-    解析关键词字符串，支持分号(;)表示AND，逗号(,)表示OR
+    解析关键词字符串，支持分号(;)表示AND，逗号(,)表示OR，引号("")表示精确标题
     
-    智能检测：
-    1. 如果包含逗号分隔的完整论文标题（每个部分长度>50且词数>5），视为精确标题搜索列表
-    2. 如果是单个完整的论文标题（包含多个词且长度较长），使用标题搜索 ti:
-    3. 否则使用全文搜索 all:
+    语法规则：
+    1. **引号语法（推荐）**：用 "" 或 "" 括住的内容视为精确论文标题
+       - 引号内的逗号、分号等不会被解析为分隔符
+       - 多个引号标题之间用逗号分隔表示OR关系
     
-    例如:
-        "On improving adversarial transferability, Towards Transferable Adversarial Attacks" 
-            -> 精确标题列表匹配（OR关系）
-        "Towards Transferable Adversarial Attacks on Vision Transformers" 
-            -> ti:"Towards Transferable Adversarial Attacks on Vision Transformers"
-        "LLM;reasoning" -> (all:LLM AND all:reasoning)
-        "LLM,GPT" -> (all:LLM OR all:GPT)
+    2. **关键词语法**：
+       - 分号(;) 表示 AND
+       - 逗号(,) 表示 OR
+       - 空格表示 AND
+    
+    3. **自动检测**（无引号时）：
+       - 如果文本很长（>50字符且>5个词），视为单个标题
+       - 如果逗号分隔的多个部分都很长，视为标题列表
+    
+    示例:
+        '"Title with, comma here"' -> ti:"Title with, comma here"
+        '"Title 1", "Title 2"' -> (ti:"Title 1") OR (ti:"Title 2")
+        '"Long title", keyword1, keyword2' -> (ti:"Long title") OR all:keyword1 OR all:keyword2
+        'LLM;reasoning' -> (all:LLM AND all:reasoning)
+        'LLM,GPT' -> (all:LLM OR all:GPT)
     """
     # 支持列表（多组 OR）或字符串
     if not keywords:
@@ -114,49 +169,70 @@ def parse_keywords(keywords) -> str:
         if not kw:
             return ""
         
-        # 检测是否为逗号分隔的精确标题列表
-        # 条件：包含逗号 且 至少有一个部分满足标题特征（长度>40且词数>4）
-        if ',' in kw and ';' not in kw:
-            parts = [p.strip() for p in kw.split(',') if p.strip()]
-            # 检查是否大部分部分都像标题
-            title_like_count = sum(1 for p in parts if len(p) > 40 and len(p.split()) > 4)
-            if title_like_count >= len(parts) * 0.5:  # 至少一半像标题
-                # 这是精确标题列表，使用OR关系
-                title_queries = [f'ti:"{p}"' for p in parts]
-                return "+OR+".join([f"({q})" for q in title_queries])
+        # Step 1: 提取引号括住的内容
+        quoted_titles, remaining = extract_quoted_strings(kw)
         
-        # 智能检测是否为单个完整论文标题
-        # 条件：长度>50字符 且 包含>5个词 且 不含分号等特殊分隔符
-        word_count = len(kw.split())
-        is_long_title = len(kw) > 50 and word_count > 5 and ';' not in kw
+        all_queries = []
         
-        if is_long_title:
-            # 使用标题精确搜索
-            return f'ti:"{kw}"'
+        # Step 2: 处理引号括住的标题（精确匹配）
+        for title in quoted_titles:
+            title = title.strip()
+            if title:
+                all_queries.append(f'ti:"{title}"')
         
-        # 原有逻辑：支持分号AND，逗号OR
-        if ';' in kw:
-            and_parts = [p.strip() for p in kw.split(';') if p.strip()]
-            parsed_parts = []
-            for part in and_parts:
-                if ',' in part:
-                    or_terms = [t.strip() for t in part.split(',') if t.strip()]
-                    or_query = "+OR+".join([f"all:{t}" for t in or_terms])
-                    parsed_parts.append(f"({or_query})")
+        # Step 3: 处理剩余的关键词部分
+        if remaining:
+            # 检测是否为逗号分隔的精确标题列表（兼容旧逻辑）
+            if ',' in remaining and ';' not in remaining:
+                parts = [p.strip() for p in remaining.split(',') if p.strip()]
+                # 检查是否大部分部分都像标题
+                title_like_count = sum(1 for p in parts if len(p) > 40 and len(p.split()) > 4)
+                if title_like_count >= len(parts) * 0.5:  # 至少一半像标题
+                    # 这是精确标题列表，使用OR关系
+                    for p in parts:
+                        all_queries.append(f'ti:"{p}"')
                 else:
-                    words = part.split()
-                    if len(words) > 1:
-                        and_query = "+AND+".join([f"all:{w}" for w in words])
-                        parsed_parts.append(f"({and_query})")
+                    # 关键词OR
+                    for term in parts:
+                        term = term.strip()
+                        if term:
+                            all_queries.append(f"all:{term}")
+            # 智能检测是否为单个完整论文标题
+            elif len(remaining) > 50 and len(remaining.split()) > 5 and ';' not in remaining:
+                all_queries.append(f'ti:"{remaining}"')
+            # 支持分号AND，逗号OR
+            elif ';' in remaining:
+                and_parts = [p.strip() for p in remaining.split(';') if p.strip()]
+                parsed_parts = []
+                for part in and_parts:
+                    if ',' in part:
+                        or_terms = [t.strip() for t in part.split(',') if t.strip()]
+                        or_query = "+OR+".join([f"all:{t}" for t in or_terms])
+                        parsed_parts.append(f"({or_query})")
                     else:
-                        parsed_parts.append(f"all:{part}")
-            return "+AND+".join(parsed_parts)
-        elif ',' in kw:
-            or_terms = [t.strip() for t in kw.split(',') if t.strip()]
-            return "+OR+".join([f"all:{t}" for t in or_terms])
-        else:
-            words = kw.split()
-            return "+AND+".join([f"all:{w}" for w in words])
+                        words = part.split()
+                        if len(words) > 1:
+                            and_query = "+AND+".join([f"all:{w}" for w in words])
+                            parsed_parts.append(f"({and_query})")
+                        else:
+                            parsed_parts.append(f"all:{part}")
+                if parsed_parts:
+                    all_queries.append("+AND+".join(parsed_parts))
+            elif ',' in remaining:
+                or_terms = [t.strip() for t in remaining.split(',') if t.strip()]
+                for term in or_terms:
+                    all_queries.append(f"all:{term}")
+            else:
+                words = remaining.split()
+                if words:
+                    all_queries.append("+AND+".join([f"all:{w}" for w in words]))
+        
+        # Step 4: 合并所有查询（引号标题和关键词之间用OR连接）
+        if not all_queries:
+            return ""
+        if len(all_queries) == 1:
+            return all_queries[0]
+        return "+OR+".join([f"({q})" for q in all_queries])
 
     if isinstance(keywords, list):
         parts = [p for p in (parse_one(str(k)) for k in keywords) if p]
@@ -394,6 +470,7 @@ def search_arxiv_exact_titles(titles: List[str], progress_callback: Optional[Cal
             progress_callback(i, len(titles), f"正在搜索标题 {i+1}/{len(titles)}...")
         
         # 使用标题精确搜索（不加年份限制）
+        # 注意: arXiv API 的 ti: 搜索对大小写不敏感
         query = f'ti:"{title}"'
         print(f"[arXiv] 精确标题搜索: {query}")
         
@@ -639,9 +716,22 @@ def detect_search_mode(keywords: str) -> tuple:
         - "exact_title": 精确标题搜索, parsed_data = [title1, title2, ...]
         - "keyword": 关键词搜索, parsed_data = keywords_string
     """
+    import re
     keywords = keywords.strip()
     
-    # 检测是否为逗号分隔的精确标题列表
+    # 优先检测是否包含引号（引号语法）
+    pattern_en = r'"[^"]+"'  # 英文双引号
+    pattern_cn = r'"[^"]+"'  # 中文双引号
+    has_quotes = bool(re.search(pattern_en, keywords)) or bool(re.search(pattern_cn, keywords))
+    
+    if has_quotes:
+        # 提取引号内容
+        quoted_titles, remaining = extract_quoted_strings(keywords)
+        if quoted_titles:
+            # 如果有引号标题，使用精确标题模式
+            return "exact_title", quoted_titles
+    
+    # 检测是否为逗号分隔的精确标题列表（旧逻辑，保持兼容）
     if ',' in keywords and ';' not in keywords:
         parts = [p.strip() for p in keywords.split(',') if p.strip()]
         # 检查是否大部分部分都像标题（长度>40且词数>4）
@@ -794,6 +884,9 @@ def run_crawl_task(task_id: str, keywords: str, years: any, engine, engines_dict
         if skipped_conf > 0:
             message += f"，会议库已存在 {skipped_conf} 篇"
         
+        # 提取论文标题列表
+        paper_titles = [{"title": p.get("title", ""), "year": p.get("year", "")} for p in papers]
+        
         task_manager.update_task(task_id,
                                  status="completed",
                                  end_time=datetime.now(),
@@ -804,6 +897,7 @@ def run_crawl_task(task_id: str, keywords: str, years: any, engine, engines_dict
                                  skipped_conference=skipped_conf,
                                  total_found=len(papers),
                                  year_details=year_details,
+                                 papers=paper_titles,
                                  message=message)
         
         print(f"[arXiv] 任务 {task_id} 完成: 新增 {added}，arXiv跳过 {skipped_arxiv}，会议跳过 {skipped_conf}")
