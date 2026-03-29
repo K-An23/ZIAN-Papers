@@ -6,8 +6,12 @@ random.seed(42)
 
 def run_workflow(input_data, user, response_mode="blocking"):
     workflow_url = "http://localhost/v1/workflows/run"
+    
+    # 从环境变量获取 API Key
+    api_key = os.getenv("DIFY_SUMMARY_EXTRACT_API_KEY", "your_api_key_here")
+    
     headers = {
-        "Authorization": "Bearer app-O2JRlZQBFk6UQ8Ivjkzaus8O",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
 

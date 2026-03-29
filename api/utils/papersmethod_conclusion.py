@@ -23,8 +23,12 @@ logger = logging.getLogger(__name__)
 
 def upload_file(file_path, user):
     upload_url = "http://localhost/v1/files/upload"
+    
+    # 从环境变量获取 API Key
+    api_key = os.getenv("DIFY_PAPERS_METHOD_CONCLUSION_API_KEY", "your_api_key_here")
+    
     headers = {
-        "Authorization": "Bearer app-ZpjZRvoKvAFvFp7i550W9Ss3",
+        "Authorization": f"Bearer {api_key}",
     }
 
     try:
@@ -55,8 +59,12 @@ def upload_file(file_path, user):
 
 def run_workflow(file_id, user, response_mode="blocking"):
     workflow_url = "http://localhost/v1/workflows/run"
+    
+    # 从环境变量获取 API Key
+    api_key = os.getenv("DIFY_PAPERS_METHOD_CONCLUSION_API_KEY", "your_api_key_here")
+    
     headers = {
-        "Authorization": "Bearer app-ZpjZRvoKvAFvFp7i550W9Ss3",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
 
