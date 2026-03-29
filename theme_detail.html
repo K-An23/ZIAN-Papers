@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -493,7 +493,7 @@
 
         async function loadThemeData() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme_papers?theme=${encodeURIComponent(currentTheme)}`);
                 const data = await response.json();
 
@@ -691,7 +691,7 @@
         async function showSummaryModal(paper, idx) {
             // 先从服务器重新获取最新的论文数据，确保显示最新的提取结果
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/paper_detail?paper_id=${paper.id}&conf=${paper.conf || 'arxiv'}`);
                 const result = await response.json();
                 
@@ -880,7 +880,7 @@
             if (!currentSummaryPaper) return;
             
             const newSummary = document.getElementById('summary-editor').value;
-            const base = 'http://localhost:5000';
+            const base = '';
             
             try {
                 const response = await fetch(`${base}/api/update_summary`, {
@@ -919,7 +919,7 @@
             if (!currentSummaryPaper) return;
             if (!confirm('确定要删除这条总结吗？')) return;
             
-            const base = 'http://localhost:5000';
+            const base = '';
             
             try {
                 const response = await fetch(`${base}/api/delete_summary`, {
@@ -955,7 +955,7 @@
             btn.disabled = true;
             btn.textContent = '⏳ 生成中...';
             
-            const base = 'http://localhost:5000';
+            const base = '';
             
             try {
                 const response = await fetch(`${base}/api/summarize`, {
@@ -1057,7 +1057,7 @@
             const phenomenaJson = JSON.stringify(phenomenaList);
             
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf}/${currentSummaryPaper.id}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1209,7 +1209,7 @@
                 // 验证 JSON 格式
                 JSON.parse(newValue);
                 
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1246,7 +1246,7 @@
         async function saveCoreQuestion() {
             const newValue = document.getElementById('question-editor').value;
             
-            const base = 'http://localhost:5000';
+            const base = '';
             const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1283,7 +1283,7 @@
                 // 验证 JSON 格式
                 JSON.parse(newValue);
                 
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/extraction/${currentSummaryPaper.conf.toLowerCase()}/${currentSummaryPaper.id}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1317,7 +1317,7 @@
             btn.textContent = '⏳ 提取中...';
             
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/extract/paper`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1366,7 +1366,7 @@
             
             try {
                 // 首先检查是否已经发布过
-                const base = 'http://localhost:5000';
+                const base = '';
                 const checkResponse = await fetch(`${base}/api/extraction/check_published/${paper.id}`);
                 const checkResult = await checkResponse.json();
                 
@@ -1408,7 +1408,7 @@
                 const manualPhenomena = paper.manual_phenomena ? paper.manual_phenomena.split('\n').filter(line => line.trim()) : [];
                 const allPhenomena = [...manualPhenomena, ...autoPhenomena];
                 
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/extraction/publish`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1491,7 +1491,7 @@
 
             // 先刷新论文列表，确保获取到最新添加的论文
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme_papers?theme=${encodeURIComponent(currentTheme)}`);
                 const data = await response.json();
                 
@@ -1608,7 +1608,7 @@
                 progressBar.style.width = `${progress}%`;
 
                 try {
-                    const base = 'http://localhost:5000';
+                    const base = '';
                     const response = await fetch(`${base}/api/extract/paper`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -1689,7 +1689,7 @@
         
         async function loadTrendAnalysis() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme-analysis/${encodeURIComponent(currentTheme)}`);
                 const result = await response.json();
                 
@@ -1704,7 +1704,7 @@
         
         async function loadMetadataStats() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme-metadata-stats/${encodeURIComponent(currentTheme)}`);
                 const result = await response.json();
                 
@@ -1939,7 +1939,7 @@
             const content = document.getElementById('trend-editor').value;
             
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme-analysis/${encodeURIComponent(currentTheme)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1965,7 +1965,7 @@
             btn.textContent = '⏳ 生成中...';
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/theme_summary`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -339,7 +339,7 @@
 
         async function loadAllSolutions() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/problem-solutions`);
                 const result = await response.json();
 
@@ -359,7 +359,7 @@
             const query = document.getElementById('search-input').value.trim();
             
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const url = query ? `${base}/api/problem-solutions?search=${encodeURIComponent(query)}` : `${base}/api/problem-solutions`;
                 const response = await fetch(url);
                 const result = await response.json();
@@ -571,7 +571,7 @@
             
             for (const id of ids) {
                 try {
-                    const response = await fetch(`http://localhost:5000/api/problem-solutions/${id}`, {
+                    const response = await fetch(`/api/problem-solutions/${id}`, {
                         method: 'DELETE'
                     });
                     
@@ -650,7 +650,7 @@
         // 显示论文摘要弹窗
         async function showPaperSummary(paperId, paperTitle) {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 // 使用精确匹配查找论文
                 const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(paperTitle)}&limit=1&exact=true`);
                 const data = await response.json();
@@ -815,7 +815,7 @@
             const newSolutions = editSolutionsList.filter(s => s.solution.trim());
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/problem-solutions/${currentSolution.id}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -849,7 +849,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/problem-solutions/${currentSolution.id}`, {
                     method: 'DELETE'
                 });
@@ -886,7 +886,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/problem-solutions/merge`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1006,7 +1006,7 @@
             // 延迟搜索
             searchTimeout = setTimeout(async () => {
                 try {
-                    const base = 'http://localhost:5000';
+                    const base = '';
                     const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(query)}&limit=10`);
                     const data = await response.json();
 
@@ -1065,7 +1065,7 @@
             const solutions = createSolutionsList.filter(s => s.solution.trim());
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/problem-solutions`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

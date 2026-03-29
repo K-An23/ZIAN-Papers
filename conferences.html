@@ -799,7 +799,7 @@ async function loadPapers() {
   if (loading) loading.classList.remove('hidden');
   if (container) container.innerHTML = '';
 
-  const base = 'http://localhost:5000';
+  const base = '';
   
   // 构建 URL - 自定义库使用不同的API
   let url;
@@ -979,7 +979,7 @@ function switchTab(tabName) {
 }
 
 async function loadManualContent(paperId, conf) {
-  const base = 'http://localhost:5000';
+  const base = '';
   try {
     const response = await fetch(`${base}/api/paper_detail?paper_id=${paperId}&conf=${conf}`);
     const result = await response.json();
@@ -1131,7 +1131,7 @@ async function saveManualContent() {
   const phenomena = phenomenaList.join('\n');
   const solutions = JSON.stringify(solutionsDict);
   
-  const base = 'http://localhost:5000';
+  const base = '';
   
   try {
     const response = await fetch(`${base}/api/manual_content`, {
@@ -1192,7 +1192,7 @@ async function publishManualToGlobal() {
   const solutions = JSON.stringify(solutionsDict);
   
   // 先保存到论文表
-  const base = 'http://localhost:5000';
+  const base = '';
   
   try {
     await fetch(`${base}/api/manual_content`, {
@@ -1296,7 +1296,7 @@ async function saveSummary() {
   if (!currentSummaryPaper) return;
   
   const newSummary = document.getElementById('summary-editor').value;
-  const base = 'http://localhost:5000';
+  const base = '';
   
   console.log('[saveSummary] 准备保存:', {
     paper_id: currentSummaryPaper.id,
@@ -1342,7 +1342,7 @@ async function deleteSummary() {
   if (!currentSummaryPaper) return;
   if (!confirm('确定要删除这篇论文的总结吗？')) return;
   
-  const base = 'http://localhost:5000';
+  const base = '';
   
   try {
     const response = await fetch(`${base}/api/delete_summary`, {
@@ -1372,7 +1372,7 @@ async function regenerateSummary() {
   if (!currentSummaryPaper) return;
   if (!confirm('确定要重新生成这篇论文的总结吗？这将覆盖现有内容。')) return;
   
-  const base = 'http://localhost:5000';
+  const base = '';
   const paper = currentSummaryPaper;
   
   // 需要获取 pdf_url，从页面卡片中找
@@ -1478,7 +1478,7 @@ async function updateCardFailedStatus(paperId, errorMsg, paperConf) {
   
   // 保存到数据库，这样刷新后仍能看到失败状态（无论卡片是否在当前页面）
   try {
-    const base = 'http://localhost:5000';
+    const base = '';
     await fetch(`${base}/api/update_summary`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1525,7 +1525,7 @@ let allThemes = []; // 缓存所有主题列表
 // 获取所有主题列表
 async function fetchAllThemes() {
   try {
-    const response = await fetch('http://localhost:5000/api/themes');
+    const response = await fetch('/api/themes');
     const data = await response.json();
     if (data.success) {
       allThemes = data.themes.map(t => t.name);
@@ -1610,7 +1610,7 @@ async function saveTheme() {
   const selectValue = document.getElementById('theme-select').value;
   const newTheme = customInput || selectValue;
   
-  const base = 'http://localhost:5000';
+  const base = '';
   
   try {
     const response = await fetch(`${base}/api/update_theme`, {
@@ -1735,7 +1735,7 @@ function closeNewThemeModal() {
 }
 
 async function triggerThemeCrawl(theme) {
-  const base = 'http://localhost:5000';
+  const base = '';
   closeNewThemeModal();
   
   try {
@@ -1762,7 +1762,7 @@ async function triggerThemeCrawl(theme) {
 
 // 保存关键词并触发历史爬取（如果未填写关键词则退回到普通触发）
 async function triggerThemeCrawlWithKeywords(theme) {
-  const base = 'http://localhost:5000';
+  const base = '';
   const ta = document.getElementById('new-theme-keywords');
   const txt = ta ? ta.value.trim() : '';
   const groups = txt ? txt.split(/\r?\n/).map(s => s.trim()).filter(s => s) : [];
@@ -2071,7 +2071,7 @@ async function confirmBatchSummarize() {
 
 async function fetchAllPapers() {
   // 获取所有论文（使用一个足够大的 size）
-  const base = 'http://localhost:5000';
+  const base = '';
   const totalPapers = window.currentTotalPapers || 0;
   
   let url = `${base}/api/papers?conf=${activeConf}&page=1&size=${totalPapers}`;
@@ -2154,7 +2154,7 @@ async function doBatchSummarize() {
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   
-  const base = 'http://localhost:5000';
+  const base = '';
   
   // 获取当前会议（用于写入数据库）
   const currentConf = activeConf === 'all' ? null : activeConf;

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -430,7 +430,7 @@
 
         async function loadAllPhenomena() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/phenomena`);
                 const result = await response.json();
 
@@ -450,7 +450,7 @@
             const query = document.getElementById('search-input').value.trim();
             
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const url = query ? `${base}/api/phenomena?search=${encodeURIComponent(query)}` : `${base}/api/phenomena`;
                 const response = await fetch(url);
                 const result = await response.json();
@@ -652,7 +652,7 @@
             
             for (const id of ids) {
                 try {
-                    const response = await fetch(`http://localhost:5000/api/phenomena/${id}`, {
+                    const response = await fetch(`/api/phenomena/${id}`, {
                         method: 'DELETE'
                     });
                     
@@ -752,7 +752,7 @@
             // 延迟搜索以避免频繁请求
             searchTimeout = setTimeout(async () => {
                 try {
-                    const base = 'http://localhost:5000';
+                    const base = '';
                     const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(query)}&limit=10`);
                     const result = await response.json();
                     
@@ -827,7 +827,7 @@
 
         async function savePaperSources() {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const paperIds = selectedPapers.map(p => p.id);
                 const paperTitles = selectedPapers.map(p => p.title);
                 
@@ -908,7 +908,7 @@
         
         async function showPaperSummary(paperId, title) {
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 // 使用精确匹配模式搜索论文
                 const response = await fetch(`${base}/api/search-papers?query=${encodeURIComponent(title)}&exact=true`);
                 const result = await response.json();
@@ -953,7 +953,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/phenomena/${currentPhenomenon.id}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -981,7 +981,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/phenomena/${currentPhenomenon.id}`, {
                     method: 'DELETE'
                 });
@@ -1018,7 +1018,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/phenomena/merge`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1057,7 +1057,7 @@
             }
 
             try {
-                const base = 'http://localhost:5000';
+                const base = '';
                 const response = await fetch(`${base}/api/phenomena`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

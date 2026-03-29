@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -885,7 +885,7 @@
                         const h = parseInt(settings.crawlHour);
                         const m = parseInt(settings.crawlMinute);
                         if (!isNaN(h) && !isNaN(m)) {
-                            const resp = await fetch('http://localhost:5000/api/crawler/schedule', {
+                            const resp = await fetch('/api/crawler/schedule', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ hour: h, minute: m })
@@ -939,7 +939,7 @@
 
             async loadScheduleFromServer() {
                 try {
-                    const resp = await fetch('http://localhost:5000/api/crawler/schedule');
+                    const resp = await fetch('/api/crawler/schedule');
                     if (!resp.ok) return;
                     const data = await resp.json();
                     if (data.success) {

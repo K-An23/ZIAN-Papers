@@ -163,4 +163,36 @@
 
 ---
 
+## 🛠️ 安装与运行指南
+
+### 1. 环境准备
+确保您的机器上安装了 Python 3.8+ 版本。
+
+### 2. 克隆仓库
+```bash
+git clone https://github.com/K-An23/ZIAN-Papers.git
+cd ZIAN-Papers
+```
+
+### 3. 安装依赖
+强烈建议使用虚拟环境（如 `venv` 或 `conda`）来安装项目依赖。在项目根目录下执行：
+```bash
+pip install -r requirements.txt
+```
+
+### 4. 环境配置
+在项目根目录下创建一个 `.env` 文件，并填入您的 Dify API Key：
+```env
+DIFY_API_KEY=your_dify_api_key_here
+```
+*(注意：请不要将含真实凭据的 `.env` 提交到版本库，项目已配置 `.gitignore` 来忽略它)*
+
+### 5. 启动项目
+后端 API 和静态文件服务由 Flask 提供。在终端中运行：
+```bash
+python api/app.py
+```
+服务启动后，打开浏览器访问 [http://localhost:5000](http://localhost:5000) 即可使用完整的项目。
+
+
 **学术论文动态分析平台** - 让学术研究更智能、更高效！

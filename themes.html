@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -331,7 +331,7 @@
 
             // 从服务器加载主题
             async loadThemesFromServer() {
-                const base = 'http://localhost:5000';
+                const base = '';
                 console.log('正在加载主题...', `${base}/api/themes`);
                 
                 const response = await fetch(`${base}/api/themes`);
@@ -613,7 +613,7 @@
 
             async saveThemeKeywords(themeName, keywords) {
                 try {
-                    const base = 'http://localhost:5000';
+                    const base = '';
                     const resp = await fetch(`${base}/api/theme/keywords`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },

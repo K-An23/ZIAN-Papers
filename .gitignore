@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Databases & Cache files
+db/*.db
+db/crawl_status.json
+db/today_stats.json
+cache/
+logs/
+
+# Optional: IDE
+.vscode/
+.idea/
+*.swp
+*.DS_Store

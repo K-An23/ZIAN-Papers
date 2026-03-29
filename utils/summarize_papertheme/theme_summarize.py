@@ -6,8 +6,12 @@ random.seed(42)
 
 def run_workflow(input_data, user, response_mode="blocking"):
     workflow_url = "http://localhost/v1/workflows/run"
+    
+    # 从环境变量获取 Dify API Key（本地测试可通过 .env 或直接设置）
+    api_key = os.getenv("DIFY_API_KEY", "your_dify_api_key_here")
+    
     headers = {
-        "Authorization": "Bearer app-TjxfFuJDmuXgQ7uiHoJcSCKL",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
 

@@ -3,6 +3,9 @@ from flask_cors import CORS
 from routes.papers import bp as papers_bp
 from routes.custom_libraries import bp as custom_libraries_bp
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Flask应用配置 - 静态文件目录指向项目根目录
 app = Flask(__name__, 
@@ -94,4 +97,4 @@ if __name__ == "__main__":
     init_databases()
     # 初始化调度器
     init_scheduler()
-    app.run(debug=True, port=5000, use_reloader=False)
+    app.run(host='0.0.0.0', debug=True, port=5000, use_reloader=False)
