@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主题管理 - 学术论文动态分析平台</title>
+    <!-- 全站主题偏好（深色模式/动画效果），需尽早加载以避免闪烁，详见 theme-init.js 注释 -->
+    <link rel="stylesheet" href="theme.css?v=20260802-2">
+<script src="theme-init.js?v=20260811-1"></script>
+<script src="state-persist.js?v=20260811-1"></script>
+<script src="dialog.js?v=20260811-1"></script>
+<script src="api-client.js?v=20260902-1"></script>
+<script src="render-utils.js?v=20260819-1"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 20px 40px rgba(0, 212, 255, 0.2);
+        }
+        
+        /* text-gradient 已由公共 theme.css 统一为青-蓝-紫渐变 */
+        
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .nav-link:hover {
+color: #22d3ee;
+        }
+
+        .nav-link.active::after
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+background: #22d3ee;
+        }
+
+        .status-indicator
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .theme-card {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .theme-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            transition: left 0.5s;
+        }
+        
+        .theme-card:hover::before {
+            left: 100%;
+        }
+        
+        /* 批量操作模式样式 */
+        .batch-checkbox {
+            display: none;
+            position: absolute;
+            top: 0.75rem;
+            right: 0.75rem;
+            width: 1.25rem;
+            height: 1.25rem;
+            cursor: pointer;
+            accent-color: #a78bfa;
+            z-index: 10;
+        }
+        body.batch-mode .batch-checkbox { display: block; }
+        body.batch-mode .theme-card { border: 2px solid transparent; }
+        body.batch-mode .theme-card.selected { border-color: #a78bfa; }
+        
+        #batch-toolbar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(17, 24, 39, 0.95);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(167, 139, 250, 0.3);
+            padding: 0.75rem 1.5rem;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 50;
+            box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+        }
+        #batch-toolbar.is-active { display: flex; }
+        #batch-toolbar .batch-info { font-size: 0.875rem; color: #cbd5e1; }
+        #batch-toolbar .batch-actions { display: flex; gap: 0.5rem; }
+        
+        .edit-panel {
+            transform: translateX(100%);
+            transition: transform 0.3s ease;
+        }
+        
+        .edit-panel.active {
+            transform: translateX(0);
+        }
+        
+        .trend-up {
+            color: #10b981;
+        }
+        
+        .trend-down {
+            color: #ef4444;
+        }
+        
+        .trend-stable {
+            color: #6b7280;
+        }
+
+        /* ── 主题子树目录布局 ── */
+        .themes-layout {
+            display: flex;
+            gap: 1.5rem;
+            align-items: flex-start;
+        }
+        .themes-sidebar {
+            width: 260px;
+            flex-shrink: 0;
+            position: sticky;
+            top: 5rem;
+            max-height: calc(100vh - 6rem);
+            overflow-y: auto;
+        }
+        .themes-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        /* 树形目录节点样式 */
+        .tree-node {
+            user-select: none;
+        }
+        .tree-folder {
+            cursor: pointer;
+            padding: 0.5rem 0.75rem;
+            border-radius: 0.5rem;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.875rem;
+            color: #e2e8f0;
+        }
+        .tree-folder:hover {
+            background: rgba(255,255,255,0.08);
+        }
+        .tree-folder.active {
+            background: rgba(34,211,238,0.15);
+            color: #22d3ee;
+        }
+        .tree-folder .toggle-icon {
+            font-size: 0.7rem;
+            transition: transform 0.2s;
+            width: 0.85rem;
+            text-align: center;
+        }
+        .tree-folder.expanded .toggle-icon {
+            transform: rotate(90deg);
+        }
+        .tree-children {
+            margin-left: 1.1rem;
+            border-left: 1px solid rgba(255,255,255,0.08);
+            padding-left: 0.4rem;
+            display: none;
+        }
+        .tree-children.shown {
+            display: block;
+        }
+        .tree-leaf {
+            padding: 0.35rem 0.75rem;
+            border-radius: 0.4rem;
+            cursor: pointer;
+            transition: background 0.2s;
+            font-size: 0.8rem;
+            color: #94a3b8;
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .tree-leaf:hover {
+            background: rgba(255,255,255,0.06);
+            color: #e2e8f0;
+        }
+        .tree-leaf.active {
+            background: rgba(167,139,250,0.15);
+            color: #a78bfa;
+        }
+        .tree-badge {
+            font-size: 0.65rem;
+            background: rgba(255,255,255,0.1);
+            padding: 0 0.35rem;
+            border-radius: 0.4rem;
+            color: #94a3b8;
+        }
+        /* 文件夹行内的“＋新建子文件夹”小按钮 */
+        .tree-sub-add {
+            margin-left: auto;
+            background: rgba(255,255,255,0.08);
+            color: #22d3ee;
+            border: none;
+            cursor: pointer;
+            width: 1.15rem;
+            height: 1.15rem;
+            line-height: 1;
+            border-radius: 0.25rem;
+            font-size: 0.85rem;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0.6;
+            padding: 0;
+        }
+        .tree-sub-add:hover {
+            opacity: 1;
+            background: rgba(34,211,238,0.25);
+        }
+
+        /* 右键菜单 */
+        .context-menu {
+            position: fixed;
+            z-index: 100;
+            background: rgba(17,24,39,0.98);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 0.5rem;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            min-width: 160px;
+            padding: 0.3rem 0;
+            display: none;
+        }
+        .context-menu.shown { display: block; }
+        .context-menu-item {
+            padding: 0.5rem 1rem;
+            font-size: 0.8rem;
+            color: #e2e8f0;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .context-menu-item:hover {
+            background: rgba(34,211,238,0.15);
+            color: #22d3ee;
+        }
+        .context-menu-item.danger:hover {
+            background: rgba(239,68,68,0.15);
+            color: #f87171;
+        }
+        .context-menu-divider {
+            height: 1px;
+            background: rgba(255,255,255,0.1);
+            margin: 0.25rem 0;
+        }
+
+        /* 拖拽样式 */
+        .tree-leaf.dragging { opacity: 0.4; }
+        .tree-folder.drag-over {
+            background: rgba(34,211,238,0.2);
+            outline: 1px dashed rgba(34,211,238,0.5);
+        }
+
+        @media (max-width: 768px) {
+            .themes-layout { flex-direction: column; }
+            .themes-sidebar { width: 100%; position: relative; top: 0; max-height: 300px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-6">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文集</a>
+                        <a href="index.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="themes.html" class="nav-link active text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="phenomena.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">实验现象</a>
+                        <a href="solutions.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">问题解决</a>
+                        <a href="config.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center text-xs text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+    <main class="pt-20 pb-8">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <!-- 页面标题 -->
+            <section class="mb-8 fade-in-up">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h1 class="text-4xl font-bold text-white mb-2">主题管理</h1>
+                        <p class="text-xl text-gray-300">管理学术主题分类，编辑主题信息，查看详细分析</p>
+                    </div>
+                    <div class="flex space-x-3">
+                        <button onclick="window.themeUtils.batchOperations()" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+                            📦 批量操作
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 最近查看的主题提示条：从详情页跳到其他页面后，通过导航栏“主题管理”会自动跳回该主题；
+                 此处仅在用户主动访问本列表页时展示提示，方便一键回去或清除记录查看全部主题。 -->
+            <div id="last-theme-banner" class="hidden mb-5 glass-card rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+                <div class="text-sm text-gray-300">
+                    上次正在查看主题：<span id="last-theme-name" class="text-white font-semibold"></span>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button onclick="window.themeUtils.continueLastTheme()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded-lg">继续查看</button>
+                    <button onclick="window.themeUtils.dismissLastTheme()" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg">忽略</button>
+                </div>
+            </div>
+
+            <div id="ingest-task-banner" class="hidden mb-5"></div>
+
+            <aside id="ingest-progress-drawer" class="hidden fixed right-0 top-0 h-full w-full max-w-xl bg-gray-900 border-l border-gray-700 shadow-2xl z-50 overflow-y-auto p-6">
+                <div id="ingest-progress-content"></div>
+            </aside>
+
+            <!-- 推送论文表单抽屉：替代原先连续四次 prompt() 弹窗的粗糙交互 -->
+            <div id="ingest-form-overlay" class="hidden fixed inset-0 bg-black bg-opacity-50 z-40" onclick="window.themeUtils.closeIngestForm()"></div>
+            <aside id="ingest-form-drawer" class="edit-panel fixed right-0 top-0 h-full w-full max-w-xl bg-gray-900 border-l border-gray-700 shadow-2xl z-50 overflow-y-auto p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-bold text-white">推送论文到主题</h3>
+                    <button onclick="window.themeUtils.closeIngestForm()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                </div>
+                <form id="ingest-form" class="space-y-5" onsubmit="return window.themeUtils.submitIngestForm(event)">
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-2">主题名称 <span class="text-red-400">*</span></label>
+                        <input type="text" id="ingest-form-theme" required
+                               class="w-full bg-gray-700 text-white rounded-lg p-2.5 border border-gray-600 focus:border-blue-500 focus:outline-none"
+                               placeholder="主题会在首篇论文写入后自动出现">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-2">论文列表（JSON 数组） <span class="text-red-400">*</span></label>
+                        <textarea id="ingest-form-papers" required rows="10"
+                                  class="w-full bg-gray-700 text-white rounded-lg p-2.5 border border-gray-600 focus:border-blue-500 focus:outline-none font-mono text-sm"
+                                  placeholder='[{"title": "论文标题", "arxiv_id": "2303.11366", "authors": "...", "abstract": "...", "year": 2024}]'></textarea>
+                        <p id="ingest-form-papers-hint" class="text-xs text-gray-500 mt-1">每项至少需要 title；可选 arxiv_id、authors、abstract、pdf_url、year、agent_summary。</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-2">主题关键词（可选，用英文逗号分隔）</label>
+                        <input type="text" id="ingest-form-keywords"
+                               class="w-full bg-gray-700 text-white rounded-lg p-2.5 border border-gray-600 focus:border-blue-500 focus:outline-none"
+                               placeholder="例如: adversarial attack, robustness">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-2">主题调研综述（可选）</label>
+                        <textarea id="ingest-form-analysis" rows="4"
+                                  class="w-full bg-gray-700 text-white rounded-lg p-2.5 border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                  placeholder="可留空，之后也可以在主题详情页补充"></textarea>
+                    </div>
+                    <div class="flex items-center space-x-2 pt-2">
+                        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium">提交推送</button>
+                        <button type="button" onclick="window.themeUtils.closeIngestForm()" class="bg-gray-700 hover:bg-gray-600 text-white px-5 py-2.5 rounded-lg">取消</button>
+                    </div>
+                </form>
+            </aside>
+
+            <!-- 主题统计概览 -->
+            <section class="mb-8 fade-in-up">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-gray-400 text-sm">总主题数</p>
+                                <p id="stat-theme-count" class="text-3xl font-bold text-white">0</p>
+                            </div>
+                            <div class="text-4xl">📂</div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-gray-400 text-sm">标注论文总数</p>
+                                <p id="stat-paper-count" class="text-3xl font-bold text-purple-400">0</p>
+                            </div>
+                            <div class="text-4xl">📄</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题筛选和搜索 -->
+            <section class="mb-6 fade-in-up">
+                <div class="glass-card rounded-xl p-4">
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between space-y-3 md:space-y-0">
+                        <div class="flex items-center space-x-4">
+                            <div class="relative">
+                                <input 
+                                    type="text" 
+                                    id="theme-search" 
+                                    placeholder="搜索主题..." 
+                                    class="pl-10 pr-4 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none w-64"
+                                >
+                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <span class="text-gray-400">🔍</span>
+                                </div>
+                            </div>
+                            <select id="theme-filter" class="px-4 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                <option value="all">所有状态</option>
+                                <option value="hot">热门主题</option>
+                                <option value="growing">增长中</option>
+                                <option value="stable">稳定</option>
+                                <option value="declining">下降</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <span class="text-gray-400 text-sm">排序：</span>
+                            <select id="theme-sort" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-sm">
+                                <option value="count">按论文数量</option>
+                                <option value="growth">按增长率</option>
+                                <option value="name">按名称</option>
+                                <option value="trend">按趋势</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 主题树形目录 + 卡片区域 -->
+            <section class="mb-8 fade-in-up">
+                <div class="themes-layout">
+                    <!-- 左侧侧边栏：树形目录 -->
+                    <aside class="themes-sidebar glass-card rounded-xl p-3">
+                        <div class="flex items-center justify-between mb-3 px-1">
+                            <span class="text-sm font-semibold text-gray-300">📁 主题目录</span>
+                            <button onclick="window.themeUtils.createGroupDialog()" class="text-xs text-cyan-400 hover:underline" title="新建分组">＋ 新建</button>
+                        </div>
+                        <div id="theme-tree"></div>
+                    </aside>
+
+                    <!-- 右侧内容区：主题卡片 -->
+                    <div class="themes-content">
+                        <div id="themes-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            <!-- 加载状态 -->
+                            <div class="col-span-full text-center py-12">
+                                <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mb-4"></div>
+                                <div class="text-gray-400">正在加载主题...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 编辑侧边栏 -->
+            <div id="edit-sidebar" class="fixed right-0 top-0 h-full w-96 bg-gray-800 shadow-2xl z-50 edit-panel">
+                <div class="p-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-xl font-bold text-white">编辑主题</h3>
+                        <button onclick="window.themeUtils.closeEditPanel()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <div id="edit-form">
+                        <!-- 编辑表单将通过JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 主题关系图 -->
+            <section class="mb-8 fade-in-up">
+                <div class="glass-card rounded-xl p-6">
+                    <h2 class="text-2xl font-bold text-white mb-6 flex items-center">
+                        <span class="mr-3">🔗</span>
+                        主题关联分析
+                    </h2>
+                    <div class="chart-container">
+                        <div id="theme-relation-chart" style="height: 500px;"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 批量操作浮动工具栏 -->
+    <div id="batch-toolbar">
+        <div class="batch-info">
+            <span id="batch-selected-count">0</span> 个主题已选中
+            <button onclick="window.themeUtils.toggleSelectAll()" id="batch-select-all-btn" class="ml-4 text-sm text-cyan-400 hover:underline">全选</button>
+        </div>
+        <div class="batch-actions">
+            <button onclick="window.themeUtils.batchDeleteSelected()" class="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">🗑️ 批量删除</button>
+            <button onclick="window.themeUtils.exitBatchMode()" class="bg-gray-600 hover:bg-gray-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">取消</button>
+        </div>
+    </div>
+
+    <!-- 右键菜单 -->
+    <div id="context-menu" class="context-menu"></div>
+
+    <!-- 页脚 -->
+    <footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="text-center">
+                <p class="text-gray-400">© 2025 学术论文动态分析平台. 实时追踪AI领域最新研究进展.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript -->
+    <script src="main.js?v=20260811-1"></script>
+    <script src="ingest-progress.js?v=20260819-1"></script>
+    <script>
+        // HTML 转义（统一实现见 render-utils.js），用于防止主题名称/描述/关键词等
+        // 用户可控内容拼接进 innerHTML 时引入 XSS。
+        function escapeHtml(text) {
+            return RenderUtils.escapeHtml(text);
+        }
+
+        // 主题管理专用功能 - 覆盖 main.js 中的定义
+        window.themeUtils = {
+            // 当前编辑的主题ID
+            currentEditId: null,
+            allThemes: [],
+            totalPapers: 0,
+            // 分组树数据
+            groupTree: null,
+            // 当前选中的分组/主题（用于过滤右侧卡片）
+            selectedGroup: null,   // group_id | 'ungrouped' | null（全部）
+            selectedTheme: null,    // 单个主题名 | null
+            // 展开状态
+            expandedGroups: new Set(),
+
+            // 将当前主题列表 + 搜索框内容写入 sessionStorage，供切换回本页时直接恢复。
+            persistState() {
+                const searchInput = document.getElementById('theme-search');
+                PageState.save('themes', {
+                    searchQuery: searchInput ? searchInput.value : '',
+                    allThemes: this.allThemes,
+                    totalPapers: this.totalPapers,
+                });
+            },
+
+            // 显示“上次查看的主题”提示条（如果有未过期的记录）。
+            // 用户可选择“继续查看”跳回详情页，或“忽略”清除记录并留在列表页。
+            showLastThemeBannerIfAny() {
+                if (!window.PageState) return;
+                const remembered = window.PageState.getRememberedTheme();
+                const banner = document.getElementById('last-theme-banner');
+                if (!banner) return;
+                if (remembered) {
+                    document.getElementById('last-theme-name').textContent = remembered;
+                    banner.classList.remove('hidden');
+                } else {
+                    banner.classList.add('hidden');
+                }
+            },
+
+            continueLastTheme() {
+                const remembered = window.PageState && window.PageState.getRememberedTheme();
+                if (remembered) {
+                    window.location.href = `theme_detail.html?theme=${encodeURIComponent(remembered)}`;
+                }
+            },
+
+            dismissLastTheme() {
+                if (window.PageState) window.PageState.forgetViewedTheme();
+                const banner = document.getElementById('last-theme-banner');
+                if (banner) banner.classList.add('hidden');
+            },
+
+            // 初始化主题页面
+            async initThemesPage() {
+                this.bindContextMenuDismiss();
+                this.showLastThemeBannerIfAny();
+                try {
+                    // 优先尝试恢复上次的状态（30 分钟内有效），避免切换页面后结果丢失。
+                    const cached = PageState.load('themes', 30 * 60 * 1000);
+                    if (cached) {
+                        if (cached.searchQuery) {
+                            const si = document.getElementById('theme-search');
+                            if (si) si.value = cached.searchQuery;
+                        }
+                        if (Array.isArray(cached.allThemes) && cached.allThemes.length) {
+                            this.allThemes = cached.allThemes;
+                            this.totalPapers = cached.totalPapers || 0;
+                            this.renderThemesGrid();
+                            this.updateStats();
+                            this.initThemeRelationChart();
+                            this.initFilters();
+                            this.initAnimations();
+                            PageState.restoreScroll('themes');
+                            // 后台静默刷新最新数据，避免显示过期内容。
+                            this.loadThemesFromServer().then(() => {
+                                this.renderThemesGrid();
+                                this.updateStats();
+                                this.persistState();
+                            }).catch(err => console.error('后台刷新失败:', err));
+                            return;
+                        }
+                    }
+                    await this.loadThemesFromServer();
+                    this.renderThemesGrid();
+                    this.updateStats();
+                    this.initThemeRelationChart();
+                    this.initFilters();
+                    this.initAnimations();
+                } catch (e) {
+                    console.error('初始化失败:', e);
+                    // 显示错误信息
+                    const grid = document.getElementById('themes-grid');
+                    if (grid) {
+                        grid.innerHTML = `
+                            <div class="text-center py-12 col-span-full">
+                                <div class="text-6xl mb-4">❌</div>
+                                <div class="text-red-400 mb-2">加载失败</div>
+                                <div class="text-gray-500 text-sm">${e.message}</div>
+                                <div class="text-gray-600 text-xs mt-2">请确保后端服务正在运行 (localhost:8000)</div>
+                            </div>`;
+                    }
+                }
+            },
+
+            // 更新统计数据
+            updateStats() {
+                const themeCountEl = document.getElementById('stat-theme-count');
+                const paperCountEl = document.getElementById('stat-paper-count');
+                
+                if (themeCountEl) {
+                    themeCountEl.textContent = this.allThemes.length;
+                }
+                if (paperCountEl) {
+                    paperCountEl.textContent = this.totalPapers || 0;
+                }
+            },
+
+            // 从 V1 API 加载主题
+            async loadThemesFromServer() {
+                console.log('正在加载主题...', '/api/v1/themes');
+                
+                const result = await api.themes.list();
+                const themes = result.data || [];
+                console.log('主题数据:', themes);
+                
+                if (result.success) {
+                    this.allThemes = themes.map((theme, idx) => ({
+                        id: idx + 1,
+                        name: theme.name,
+                        icon: '📌',
+                        description: `共 ${theme.paper_count || 0} 篇论文`,
+                        count: theme.paper_count || 0,
+                        color: `hsl(${idx * 50}, 70%, 50%)`,
+                        keywords: theme.keywords || [],
+                        growth_rate: theme.growth_rate || 0,
+                        monthly_trend: theme.monthly_trend || 0
+                    }));
+                    this.totalPapers = this.allThemes.reduce((total, theme) => total + theme.count, 0);
+                    console.log('解析后的主题:', this.allThemes);
+                    // 加载分组树（侧边栏目录），并在加载完成后渲染树
+                    this.loadGroupTree();
+                } else {
+                    console.warn('返回数据格式不正确:', result);
+                    this.allThemes = [];
+                    this.totalPapers = 0;
+                }
+            },
+
+            // 渲染主题网格
+            renderThemesGrid(themes = this.allThemes) {
+                const grid = document.getElementById('themes-grid');
+                if (!grid) {
+                    console.error('找不到 themes-grid 元素');
+                    return;
+                }
+
+                if (!themes.length) {
+                    grid.innerHTML = `
+                        <div class="text-center py-12 col-span-full">
+                            <div class="text-6xl mb-4">📭</div>
+                            <div class="text-gray-400 mb-2">暂无主题数据</div>
+                            <div class="text-gray-500 text-sm">请先在论文列表中为论文添加主题标签</div>
+                        </div>`;
+                    return;
+                }
+
+                console.log('渲染主题卡片:', themes.length, '个');
+
+                const html = themes.map(theme => {
+                    const safeName = escapeHtml(theme.name);
+                    const safeDescription = escapeHtml(theme.description);
+                    const safeKeywords = escapeHtml((Array.isArray(theme.keywords) ? theme.keywords.join('; ') : (theme.keywords || '')).slice(0, 50));
+                    const nameAttr = theme.name.replace(/"/g, '&quot;');
+                    const nameJs = theme.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return `
+                    <div class="glass-card rounded-xl p-6 hover-card theme-card cursor-pointer relative" data-theme-id="${theme.id}" data-theme-name="${nameAttr}" onclick="window.themeUtils.viewThemeDetail('${nameJs}')">
+                        <input type="checkbox" class="batch-checkbox" data-theme-name="${nameAttr}" onchange="window.themeUtils.onBatchCheckboxChange(this)" onclick="event.stopPropagation()" />
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="text-4xl">${theme.icon}</div>
+                            <div class="text-2xl font-bold text-blue-400">${theme.count}</div>
+                        </div>
+                        
+                        <h3 class="text-xl font-bold text-white mb-2">${safeName}</h3>
+                        <p class="text-gray-400 text-sm mb-4">${safeDescription}</p>
+                        
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-1">
+                                <div class="w-3 h-3 rounded-full" style="background-color: ${theme.color}"></div>
+                                <span class="text-xs text-gray-400">点击查看详情</span>
+                            </div>
+                            <span class="text-xs text-gray-500">→</span>
+                        </div>
+                        <div class="mt-3 flex items-center justify-between">
+                            <div class="text-xs text-gray-400">关键词: <span class="text-sm text-gray-200">${safeKeywords}</span></div>
+                            <button onclick="event.stopPropagation(); window.themeUtils.openEditPanel('${nameJs}')" class="text-xs text-blue-400 hover:underline">编辑关键词</button>
+                        </div>
+                        <div class="mt-2 flex items-center justify-end gap-3 border-t border-gray-700/60 pt-2">
+                            <button onclick="event.stopPropagation(); window.themeUtils.renameTheme('${nameJs}')" class="text-xs text-gray-400 hover:text-cyan-400">✏️ 重命名</button>
+                            <button onclick="event.stopPropagation(); window.themeUtils.deleteTheme('${nameJs}')" class="text-xs text-gray-400 hover:text-red-400">🗑️ 删除</button>
+                        </div>
+                    </div>
+                `;
+                }).join('');
+
+                grid.innerHTML = html;
+            },
+
+            // 在新标签页中打开主题详情
+            viewThemeDetail(themeName) {
+                const url = `theme_detail.html?theme=${encodeURIComponent(themeName)}`;
+                const win = window.open(url, '_blank');
+                if (win) win.opener = null; // 避免新页面通过 window.opener 操作本页
+            },
+
+            // 初始化主题关系图（基于真实共现数据）
+            async initThemeRelationChart() {
+                const chartContainer = document.getElementById('theme-relation-chart');
+                if (!chartContainer) return;
+
+                const chart = echarts.init(chartContainer);
+
+                // 显示加载中
+                chart.setOption({
+                    backgroundColor: 'transparent',
+                    title: {
+                        text: '加载中...',
+                        left: 'center',
+                        top: 'center',
+                        textStyle: { color: '#94a3b8', fontSize: 14, fontWeight: 'normal' }
+                    }
+                });
+
+                try {
+                    const res = await api.themes.getRelationships();
+                    if (!res.success || !res.data) {
+                        chart.setOption({
+                            backgroundColor: 'transparent',
+                            title: {
+                                text: '暂无关联数据',
+                                left: 'center',
+                                top: 'center',
+                                textStyle: { color: '#6b7280', fontSize: 14, fontWeight: 'normal' }
+                            }
+                        });
+                        return;
+                    }
+
+                    const { nodes: rawNodes, links: rawLinks } = res.data;
+
+                    if (!rawNodes.length) {
+                        chart.setOption({
+                            backgroundColor: 'transparent',
+                            title: {
+                                text: '暂无主题数据',
+                                left: 'center',
+                                top: 'center',
+                                textStyle: { color: '#6b7280', fontSize: 14, fontWeight: 'normal' }
+                            }
+                        });
+                        return;
+                    }
+
+                    // 为每个节点生成颜色，节点大小与论文数成正比
+                    const maxCount = Math.max(...rawNodes.map(n => n.paper_count), 1);
+                    const nodes = rawNodes.map((node, idx) => ({
+                        name: node.name,
+                        value: node.paper_count,
+                        symbolSize: Math.max(20, Math.min(80, (node.paper_count / maxCount) * 60 + 20)),
+                        itemStyle: { color: `hsl(${idx * 47 % 360}, 70%, 55%)` }
+                    }));
+
+                    // 边的宽度与关联强度成正比
+                    const links = rawLinks.map(link => ({
+                        source: link.source,
+                        target: link.target,
+                        value: link.strength,
+                        coOccurrence: link.co_occurrence,
+                        lineStyle: {
+                            width: Math.max(1, Math.min(8, link.strength * 8 + 1))
+                        }
+                    }));
+
+                    const option = {
+                        backgroundColor: 'transparent',
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+                            borderColor: '#22d3ee',
+                            borderWidth: 1,
+                            textStyle: { color: '#fff', fontSize: 12 },
+                            formatter: (params) => {
+                                if (params.dataType === 'edge') {
+                                    const d = params.data;
+                                    return `${d.source} ↔ ${d.target}<br/>共现: ${d.coOccurrence} 篇<br/>强度: ${(d.value * 100).toFixed(1)}%`;
+                                }
+                                const d = params.data;
+                                return `${d.name}<br/>论文数: ${d.value}`;
+                            }
+                        },
+                        series: [{
+                            type: 'graph',
+                            layout: 'force',
+                            data: nodes,
+                            links: links,
+                            roam: true,
+                            force: {
+                                repulsion: 300,
+                                gravity: 0.08,
+                                edgeLength: [60, 200],
+                                layoutAnimation: true
+                            },
+                            label: {
+                                show: true,
+                                position: 'bottom',
+                                color: '#e2e8f0',
+                                fontSize: 11,
+                                formatter: (p) => {
+                                    const name = p.data.name || '';
+                                    return name.length > 12 ? name.slice(0, 12) + '…' : name;
+                                }
+                            },
+                            lineStyle: {
+                                color: 'rgba(34, 211, 238, 0.25)',
+                                curveness: 0.15
+                            },
+                            emphasis: {
+                                focus: 'adjacency',
+                                lineStyle: {
+                                    color: '#22d3ee',
+                                    width: 4
+                                },
+                                label: { fontSize: 13, fontWeight: 'bold' }
+                            }
+                        }]
+                    };
+
+                    chart.setOption(option, { notMerge: true });
+                } catch (e) {
+                    console.error('加载主题关联数据失败:', e);
+                    chart.setOption({
+                        backgroundColor: 'transparent',
+                        title: {
+                            text: '关联数据加载失败',
+                            subtext: e.message || '请检查后端服务',
+                            left: 'center',
+                            top: 'center',
+                            textStyle: { color: '#f87171', fontSize: 14, fontWeight: 'normal' },
+                            subtextStyle: { color: '#6b7280', fontSize: 12 }
+                        }
+                    });
+                }
+            },
+
+            // 初始化筛选器
+            initFilters() {
+                const searchInput = document.getElementById('theme-search');
+                if (searchInput) {
+                    searchInput.addEventListener('input', () => this.applyFilters());
+                }
+                
+                const filterSelect = document.getElementById('theme-filter');
+                if (filterSelect) {
+                    filterSelect.addEventListener('change', () => this.applyFilters());
+                }
+                
+                const sortSelect = document.getElementById('theme-sort');
+                if (sortSelect) {
+                    sortSelect.addEventListener('change', () => this.applyFilters());
+                }
+            },
+
+            // 应用筛选和排序
+            applyFilters() {
+                const searchInput = document.getElementById('theme-search');
+                const searchTerm = searchInput ? searchInput.value.toLowerCase() : '';
+                const sortBy = document.getElementById('theme-sort')?.value || 'count';
+                const filterBy = document.getElementById('theme-filter')?.value || 'all';
+
+                let result = [...this.allThemes];
+
+                // 0. 分组/主题选择过滤（子树目录点击）
+                result = this.getFilteredBySelection(result);
+
+                // 1. 搜索过滤（按主题名或关键词匹配）
+                if (searchTerm) {
+                    result = result.filter(t =>
+                        t.name.toLowerCase().includes(searchTerm) ||
+                        (t.keywords || []).some(k => k.toLowerCase().includes(searchTerm))
+                    );
+                }
+
+                // 2. 分类过滤
+                if (filterBy !== 'all') {
+                    result = result.filter(t => {
+                        switch (filterBy) {
+                            case 'hot': return (t.count || 0) >= 10;
+                            case 'growing': return (t.growth_rate || 0) > 0.1;
+                            case 'stable': return Math.abs(t.growth_rate || 0) <= 0.1;
+                            case 'declining': return (t.growth_rate || 0) < -0.1;
+                            default: return true;
+                        }
+                    });
+                }
+
+                // 3. 排序
+                switch (sortBy) {
+                    case 'count':
+                        result.sort((a, b) => (b.count || 0) - (a.count || 0));
+                        break;
+                    case 'growth':
+                        result.sort((a, b) => (b.growth_rate || 0) - (a.growth_rate || 0));
+                        break;
+                    case 'name':
+                        result.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+                        break;
+                    case 'trend':
+                        result.sort((a, b) => (b.monthly_trend || 0) - (a.monthly_trend || 0));
+                        break;
+                }
+
+                this.filteredThemes = result;
+                this.renderThemesGrid(result);
+                this.persistState();
+            },
+
+            // 初始化动画
+            initAnimations() {
+                anime({
+                    targets: '.fade-in-up',
+                    translateY: [50, 0],
+                    opacity: [0, 1],
+                    duration: 800,
+                    delay: anime.stagger(100),
+                    easing: 'easeOutQuart'
+                });
+            },
+
+            // 其他操作函数：打开推送论文表单抽屉（替代原先连续四次 prompt() 弹窗）
+            openIngestDialog() {
+                const overlay = document.getElementById('ingest-form-overlay');
+                const drawer = document.getElementById('ingest-form-drawer');
+                const form = document.getElementById('ingest-form');
+                if (!overlay || !drawer || !form) return;
+                form.reset();
+                overlay.classList.remove('hidden');
+                drawer.classList.add('active');
+                requestAnimationFrame(() => {
+                    const themeInput = document.getElementById('ingest-form-theme');
+                    if (themeInput) themeInput.focus();
+                });
+            },
+
+            closeIngestForm() {
+                const overlay = document.getElementById('ingest-form-overlay');
+                const drawer = document.getElementById('ingest-form-drawer');
+                if (overlay) overlay.classList.add('hidden');
+                if (drawer) drawer.classList.remove('active');
+            },
+
+            submitIngestForm(event) {
+                event.preventDefault();
+                const themeName = document.getElementById('ingest-form-theme').value.trim();
+                const paperText = document.getElementById('ingest-form-papers').value.trim();
+                const keywordText = document.getElementById('ingest-form-keywords').value.trim();
+                const analysis = document.getElementById('ingest-form-analysis').value.trim();
+                const hint = document.getElementById('ingest-form-papers-hint');
+
+                if (!themeName) {
+                    if (window.PlatformDialog) window.PlatformDialog.toast('请输入主题名称', 'error');
+                    return false;
+                }
+                let papers;
+                try {
+                    papers = JSON.parse(paperText);
+                    if (!Array.isArray(papers) || !papers.length) throw new Error('必须是非空数组');
+                } catch (error) {
+                    if (hint) {
+                        hint.textContent = `论文 JSON 无效：${error.message}`;
+                        hint.classList.add('text-red-400');
+                        hint.classList.remove('text-gray-500');
+                    }
+                    if (window.PlatformDialog) window.PlatformDialog.toast(`论文 JSON 无效：${error.message}`, 'error');
+                    return false;
+                }
+                if (hint) {
+                    hint.textContent = '每项至少需要 title；可选 arxiv_id、authors、abstract、pdf_url、year、agent_summary。';
+                    hint.classList.remove('text-red-400');
+                    hint.classList.add('text-gray-500');
+                }
+                this.closeIngestForm();
+                this.submitIngest(themeName, papers, keywordText, analysis);
+                return false;
+            },
+
+            async submitIngest(themeName, papers, keywordText, analysis) {
+                try {
+                    const result = await api.themes.ingest(themeName, {
+                        papers,
+                        keywords: keywordText ? keywordText.split(',').map(item => item.trim()).filter(Boolean) : null,
+                        analysis: analysis || null,
+                        auto_summarize: true
+                    });
+                    if (!result.success) throw new Error(result.message || '提交失败');
+                    window.ThemeIngestProgress.start(result.data.id);
+                } catch (error) {
+                    console.error('提交主题导入失败:', error);
+                    if (window.PlatformDialog) {
+                        window.PlatformDialog.toast(`提交失败：${error.message}`, 'error');
+                    }
+                }
+            },
+
+            batchOperations() {
+                if (document.body.classList.contains('batch-mode')) {
+                    this.exitBatchMode();
+                    return;
+                }
+                this.enterBatchMode();
+            },
+
+            // 进入批量操作模式
+            enterBatchMode() {
+                document.body.classList.add('batch-mode');
+                const toolbar = document.getElementById('batch-toolbar');
+                if (toolbar) toolbar.classList.add('is-active');
+                this.updateBatchSelectedCount();
+                PlatformDialog.toast('已进入批量操作模式，勾选主题后可批量删除', 'info');
+            },
+
+            // 退出批量操作模式
+            exitBatchMode() {
+                document.body.classList.remove('batch-mode');
+                const toolbar = document.getElementById('batch-toolbar');
+                if (toolbar) toolbar.classList.remove('is-active');
+                // 清空所有选中状态
+                document.querySelectorAll('.batch-checkbox').forEach(cb => {
+                    cb.checked = false;
+                    const card = cb.closest('.theme-card');
+                    if (card) card.classList.remove('selected');
+                });
+                this.updateBatchSelectedCount();
+            },
+
+            // checkbox 状态变化处理
+            onBatchCheckboxChange(checkbox) {
+                const card = checkbox.closest('.theme-card');
+                if (card) {
+                    card.classList.toggle('selected', checkbox.checked);
+                }
+                this.updateBatchSelectedCount();
+            },
+
+            // 更新选中计数
+            updateBatchSelectedCount() {
+                const checked = document.querySelectorAll('.batch-checkbox:checked');
+                const countEl = document.getElementById('batch-selected-count');
+                if (countEl) countEl.textContent = checked.length;
+            },
+
+            // 全选/取消全选
+            toggleSelectAll() {
+                const checkboxes = document.querySelectorAll('.batch-checkbox');
+                const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+                checkboxes.forEach(cb => {
+                    cb.checked = !allChecked;
+                    const card = cb.closest('.theme-card');
+                    if (card) card.classList.toggle('selected', cb.checked);
+                });
+                this.updateBatchSelectedCount();
+                const btn = document.getElementById('batch-select-all-btn');
+                if (btn) btn.textContent = allChecked ? '全选' : '取消全选';
+            },
+
+            // 批量删除选中主题
+            async batchDeleteSelected() {
+                const checked = document.querySelectorAll('.batch-checkbox:checked');
+                const themeNames = Array.from(checked).map(cb => cb.dataset.themeName).filter(Boolean);
+                if (!themeNames.length) {
+                    PlatformDialog.toast('请先勾选要删除的主题', 'warning');
+                    return;
+                }
+                const confirmed = await PlatformDialog.confirm({
+                    icon: '⚠️',
+                    title: '批量删除主题',
+                    message: `确定要删除选中的 ${themeNames.length} 个主题吗？\n\n这些主题下的论文不会被删除，仅会移除其主题标签；主题的关键词配置与分析报告也会一并删除，此操作不可撤销。`,
+                    confirmText: '确认批量删除',
+                    danger: true,
+                });
+                if (!confirmed) return;
+
+                // 顺序删除多个主题期间禁用触发按钮，避免用户误以为"没反应"而重复点击，
+                // 导致同一批主题被重复提交删除请求。
+                const triggerBtn = document.querySelector('.batch-actions button[onclick*="batchDeleteSelected"]');
+                const originalText = triggerBtn ? triggerBtn.textContent : '';
+                if (triggerBtn) {
+                    triggerBtn.disabled = true;
+                    triggerBtn.textContent = '删除中…';
+                }
+
+                let succeeded = 0;
+                let failed = 0;
+                try {
+                    for (const themeName of themeNames) {
+                        try {
+                            const data = await api.themes.remove(themeName);
+                            if (data.success) {
+                                succeeded++;
+                                if (window.PageState && window.PageState.getRememberedTheme() === themeName) {
+                                    window.PageState.forgetViewedTheme();
+                                }
+                            } else {
+                                failed++;
+                                console.error(`删除主题「${themeName}」失败:`, data.message);
+                            }
+                        } catch (e) {
+                            failed++;
+                            console.error(`删除主题「${themeName}」异常:`, e);
+                        }
+                    }
+                } finally {
+                    if (triggerBtn) {
+                        triggerBtn.disabled = false;
+                        triggerBtn.textContent = originalText;
+                    }
+                }
+                PlatformDialog.toast(`批量删除完成：成功 ${succeeded} 个，失败 ${failed} 个`, failed > 0 ? 'warning' : 'success');
+                this.exitBatchMode();
+                await this.loadThemesFromServer();
+                this.renderThemesGrid();
+                this.updateStats();
+                this.persistState();
+            },
+
+            openEditPanel(themeName) {
+                const panel = document.getElementById('edit-sidebar');
+                const form = document.getElementById('edit-form');
+                if (!panel || !form) return;
+                panel.classList.add('active');
+
+                // 查找现有关键词组
+                const theme = this.allThemes.find(t => t.name === themeName) || { keywords: [] };
+                const groups = Array.isArray(theme.keywords) ? theme.keywords.slice() : [];
+
+                const groupsHtml = groups.map((g, i) => `
+                    <div class="mb-2 flex items-center" data-idx="${i}">
+                        <input type="text" class="group-input flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" value="${(g||'').replace(/"/g,'&quot;')}">
+                        <button class="remove-group bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded">删除</button>
+                    </div>
+                `).join('');
+
+                form.innerHTML = `
+                    <div class="mb-4">
+                        <label class="block text-sm text-gray-300 mb-2">主题名称</label>
+                        <div class="text-white font-semibold">${themeName}</div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="block text-sm text-gray-300 mb-2">搜索词组（输入短语，后端会按空格切分并去标点）</label>
+                        <div id="groups-container">${groupsHtml}</div>
+                        <div class="mt-2 flex items-center">
+                            <input id="new-group-input" type="text" class="flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" placeholder="例如: VLLM Jailbreak">
+                            <button id="add-group-btn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg">＋ 添加</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button id="save-theme-keywords" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">保存</button>
+                        <button onclick="window.themeUtils.closeEditPanel()" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg">取消</button>
+                    </div>
+                `;
+
+                // 绑定添加/删除/保存事件
+                const addBtn = document.getElementById('add-group-btn');
+                const newInput = document.getElementById('new-group-input');
+                const container = document.getElementById('groups-container');
+
+                addBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const val = newInput.value.trim();
+                    if (!val) return;
+                    const idx = container.children.length;
+                    const div = document.createElement('div');
+                    div.className = 'mb-2 flex items-center';
+                    div.innerHTML = `<input type="text" class="group-input flex-1 bg-gray-700 text-white rounded-lg p-2 mr-2" value="${val.replace(/"/g,'&quot;')}"><button class="remove-group bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded">删除</button>`;
+                    container.appendChild(div);
+                    newInput.value = '';
+                    div.querySelector('.remove-group').addEventListener('click', () => div.remove());
+                });
+
+                // 删除按钮绑定
+                container.querySelectorAll('.remove-group').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.target.closest('div').remove();
+                    });
+                });
+
+                const saveBtn = document.getElementById('save-theme-keywords');
+                saveBtn.addEventListener('click', async () => {
+                    // 收集所有组
+                    const inputs = Array.from(container.querySelectorAll('.group-input'));
+                    const vals = inputs.map(i => i.value.trim()).filter(v => v);
+                    await window.themeUtils.saveThemeKeywords(themeName, vals);
+                });
+            },
+
+            closeEditPanel() {
+                const panel = document.getElementById('edit-sidebar');
+                if (!panel) return;
+                panel.classList.remove('active');
+                const form = document.getElementById('edit-form');
+                if (form) form.innerHTML = '';
+            },
+
+            async saveThemeKeywords(themeName, keywords) {
+                try {
+                    const data = await api.themes.setKeywords(themeName, keywords);
+                    if (data.success) {
+                        // 更新本地缓存并刷新列表
+                        const idx = this.allThemes.findIndex(t => t.name === themeName);
+                        if (idx !== -1) {
+                            this.allThemes[idx].keywords = keywords || '';
+                        }
+                        this.renderThemesGrid();
+                        this.closeEditPanel();
+                        PlatformDialog.toast('保存成功', 'success');
+                    } else {
+                        PlatformDialog.toast('保存失败: ' + (data.message || '未知错误'), 'error');
+                    }
+                } catch (e) {
+                    console.error(e);
+                    PlatformDialog.toast('保存失败: ' + e.message, 'error');
+                }
+            },
+
+            // 重命名主题：弹窗输入新名称，调用后端批量更新该主题下所有论文的 theme 字段，
+            // 并同步迁移关键词配置与趋势分析记录。
+            async renameTheme(themeName) {
+                const newName = await PlatformDialog.prompt({
+                    icon: '✏️',
+                    title: '重命名主题',
+                    message: `将主题「${themeName}」重命名为：`,
+                    defaultValue: themeName,
+                    confirmText: '确认重命名',
+                });
+                if (newName === null || !newName.trim() || newName.trim() === themeName) return;
+
+                try {
+                    const data = await api.themes.rename(themeName, newName.trim());
+                    if (data.success) {
+                        PlatformDialog.toast(`重命名成功，共更新 ${data.data.affected_papers} 篇论文`, 'success');
+                        await this.loadThemesFromServer();
+                        this.renderThemesGrid();
+                        this.updateStats();
+                        this.persistState();
+                    } else {
+                        PlatformDialog.toast('重命名失败: ' + (data.message || '未知错误'), 'error');
+                    }
+                } catch (e) {
+                    console.error(e);
+                    PlatformDialog.toast('重命名失败: ' + e.message, 'error');
+                }
+            },
+
+            // 删除主题：清空所有关联论文的 theme 字段（论文本身保留），并移除关键词与趋势分析记录。
+            async deleteTheme(themeName) {
+                const theme = this.allThemes.find(t => t.name === themeName);
+                const count = theme ? theme.count : '若干';
+                const confirmed = await PlatformDialog.confirm({
+                    icon: '⚠️',
+                    title: '删除主题',
+                    message: `确定要删除主题「${themeName}」吗？\n\n该主题下 ${count} 篇论文不会被删除，仅会移除其主题标签；主题的关键词配置与趋势分析报告也会一并删除，此操作不可撤销。`,
+                    confirmText: '确认删除',
+                    danger: true,
+                });
+                if (!confirmed) return;
+
+                try {
+                    const data = await api.themes.remove(themeName);
+                    if (data.success) {
+                        PlatformDialog.toast(`删除成功，共清空 ${data.data.affected_papers} 篇论文的主题标签`, 'success');
+                        // 若刚好是"最近查看的主题"，一并清除记录，避免导航栏跳到已删除的主题
+                        if (window.PageState && window.PageState.getRememberedTheme() === themeName) {
+                            window.PageState.forgetViewedTheme();
+                        }
+                        await this.loadThemesFromServer();
+                        this.renderThemesGrid();
+                        this.updateStats();
+                        this.persistState();
+                    } else {
+                        PlatformDialog.toast('删除失败: ' + (data.message || '未知错误'), 'error');
+                    }
+                } catch (e) {
+                    console.error(e);
+                    PlatformDialog.toast('删除失败: ' + e.message, 'error');
+                }
+            },
+
+            // ──────────────────────────────────────────────
+            // 主题分组（子树目录）相关方法
+            // ──────────────────────────────────────────────
+
+            // 加载分组树
+            async loadGroupTree() {
+                try {
+                    const result = await api.themes.getGroups();
+                    if (result.success) {
+                        this.groupTree = result.data;
+                        this.renderThemeTree();
+                    }
+                } catch (e) {
+                    console.error('加载分组树失败:', e);
+                    // 静默失败会让分组目录树一直空白，用户容易误以为"还没有创建分组"
+                    // 而重复尝试创建，因此这里必须给出明确提示。
+                    if (window.PlatformDialog) {
+                        window.PlatformDialog.toast('加载主题分组失败: ' + (e.message || '网络错误'), 'error');
+                    }
+                }
+            },
+
+            // 渲染左侧树形目录（支持文件夹下嵌套子文件夹）
+            renderThemeTree() {
+                const container = document.getElementById('theme-tree');
+                if (!container || !this.groupTree) return;
+
+                const groups = this.groupTree.groups || [];
+                const ungrouped = this.groupTree.ungrouped || [];
+                const rootGroups = groups.filter(g => this.isRootGroup(g));
+                let html = '';
+
+                // "全部主题" 虚拟节点
+                html += `
+                    <div class="tree-node mb-1">
+                        <div class="tree-folder ${this.selectedGroup === null && !this.selectedTheme ? 'active' : ''}" onclick="window.themeUtils.selectAllThemes()">
+                            <span class="toggle-icon">📂</span>
+                            <span>全部主题</span>
+                            <span class="tree-badge">${this.allThemes.length}</span>
+                        </div>
+                    </div>
+                `;
+
+                // 用户创建的分组（顶级文件夹，内部递归渲染子文件夹与主题）
+                for (const group of rootGroups) {
+                    html += this.renderGroupNode(group, 0);
+                }
+
+                // 未分组
+                html += `
+                    <div class="tree-node mb-1">
+                        <div class="tree-folder ${this.expandedGroups.has('ungrouped') ? 'expanded' : ''} ${this.selectedGroup === 'ungrouped' ? 'active' : ''}"
+                             onclick="window.themeUtils.toggleFolder('ungrouped')"
+                             ondragover="window.themeUtils.onDragOver(event, this)"
+                             ondragleave="window.themeUtils.onDragLeave(event, this)"
+                             ondrop="window.themeUtils.onDrop(event, null)">
+                            <span class="toggle-icon">▶</span>
+                            <span>📦 未分组</span>
+                            <span class="tree-badge">${ungrouped.length}</span>
+                        </div>
+                        <div class="tree-children ${this.expandedGroups.has('ungrouped') ? 'shown' : ''}">
+                `;
+                for (const themeName of ungrouped) {
+                    const themeData = this.allThemes.find(t => t.name === themeName);
+                    const count = themeData ? themeData.count : 0;
+                    const isActiveTheme = this.selectedTheme === themeName;
+                    html += `
+                        <div class="tree-leaf ${isActiveTheme ? 'active' : ''}"
+                             onclick="window.themeUtils.selectTheme('${themeName.replace(/'/g, "\\'")}')"
+                             oncontextmenu="window.themeUtils.showThemeContextMenu(event, '${themeName.replace(/'/g, "\\'")}')"
+                             draggable="true"
+                             ondragstart="window.themeUtils.onDragStart(event, '${themeName.replace(/'/g, "\\'")}')"
+                             ondragend="window.themeUtils.onDragEnd(event)">
+                            <span>📄</span>
+                            <span class="truncate">${themeName.replace(/</g,'&lt;')}</span>
+                            <span class="tree-badge">${count}</span>
+                        </div>
+                    `;
+                }
+                if (!ungrouped.length) {
+                    html += `<div class="tree-leaf" style="cursor:default;opacity:0.5"><span>— 空 —</span></div>`;
+                }
+                html += `</div></div>`;
+
+                container.innerHTML = html;
+            },
+
+            // 判断分组是否为顶级（无父分组；父分组已被删除的“孤儿”分组自动升级为顶级）
+            isRootGroup(group) {
+                const pid = group.parent_id;
+                if (!pid) return true;
+                const groups = (this.groupTree && this.groupTree.groups) || [];
+                return !groups.some(g => g.id === pid);
+            },
+
+            // 获取某分组的直接子分组
+            childGroupsOf(parentId) {
+                const groups = (this.groupTree && this.groupTree.groups) || [];
+                return groups.filter(g => (g.parent_id || null) === parentId);
+            },
+
+            // 递归渲染一个分组（文件夹）节点：先渲染子文件夹，再渲染组内主题
+            renderGroupNode(group, depth) {
+                if (depth > 15) return ''; // 兜底，防止数据异常导致无限递归
+                const isExpanded = this.expandedGroups.has(group.id);
+                const isActive = this.selectedGroup === group.id;
+                const children = this.childGroupsOf(group.id);
+                const hasChildren = children.length > 0;
+                const hasThemes = (group.theme_names || []).length > 0;
+                let html = `
+                    <div class="tree-node mb-1">
+                        <div class="tree-folder ${isExpanded ? 'expanded' : ''} ${isActive ? 'active' : ''}"
+                             onclick="window.themeUtils.toggleFolder('${group.id}')"
+                             oncontextmenu="window.themeUtils.showFolderContextMenu(event, '${group.id}', '${group.name.replace(/'/g, "\\'")}')"
+                             ondragover="window.themeUtils.onDragOver(event, this)"
+                             ondragleave="window.themeUtils.onDragLeave(event, this)"
+                             ondrop="window.themeUtils.onDrop(event, '${group.id}')">
+                            <span class="toggle-icon">▶</span>
+                            <span>📁 ${group.name.replace(/</g,'&lt;')}</span>
+                            <span class="tree-badge">${hasThemes ? group.theme_names.length : ''}</span>
+                            <button type="button" class="tree-sub-add" title="在此文件夹下新建子文件夹"
+                                    onclick="event.stopPropagation(); window.themeUtils.createGroupDialog('${group.id}', '${group.name.replace(/'/g, "\\'")}')">＋</button>
+                        </div>
+                        <div class="tree-children ${isExpanded ? 'shown' : ''}" id="children-${group.id}">
+                `;
+                for (const child of children) {
+                    html += this.renderGroupNode(child, depth + 1);
+                }
+                for (const themeName of group.theme_names || []) {
+                    const themeData = this.allThemes.find(t => t.name === themeName);
+                    const count = themeData ? themeData.count : 0;
+                    const isActiveTheme = this.selectedTheme === themeName;
+                    html += `
+                        <div class="tree-leaf ${isActiveTheme ? 'active' : ''}"
+                             onclick="window.themeUtils.selectTheme('${themeName.replace(/'/g, "\\'")}')"
+                             oncontextmenu="window.themeUtils.showThemeContextMenu(event, '${themeName.replace(/'/g, "\\'")}')"
+                             draggable="true"
+                             ondragstart="window.themeUtils.onDragStart(event, '${themeName.replace(/'/g, "\\'")}')"
+                             ondragend="window.themeUtils.onDragEnd(event)">
+                            <span>📄</span>
+                            <span class="truncate">${themeName.replace(/</g,'&lt;')}</span>
+                            <span class="tree-badge">${count}</span>
+                        </div>
+                    `;
+                }
+                if (!hasThemes && !hasChildren) {
+                    html += `<div class="tree-leaf" style="cursor:default;opacity:0.5"><span>— 空 —</span></div>`;
+                }
+                html += `</div></div>`;
+                return html;
+            },
+
+            // 扁平化分组列表（含深度），用于“移动到分组”菜单按层级缩进展示
+            flattenGroupList() {
+                const groups = (this.groupTree && this.groupTree.groups) || [];
+                const out = [];
+                const walk = (node, depth) => {
+                    out.push({ id: node.id, name: node.name, depth });
+                    for (const child of this.childGroupsOf(node.id)) {
+                        walk(child, depth + 1);
+                    }
+                };
+                for (const root of groups.filter(g => this.isRootGroup(g))) {
+                    walk(root, 0);
+                }
+                return out;
+            },
+
+            // 展开/收起文件夹
+            toggleFolder(groupId) {
+                if (this.expandedGroups.has(groupId)) {
+                    this.expandedGroups.delete(groupId);
+                } else {
+                    this.expandedGroups.add(groupId);
+                }
+                // 点击文件夹名称时，右侧显示该文件夹下所有主题
+                this.selectGroup(groupId);
+            },
+
+            // 选中分组 → 右侧显示该分组下的所有主题卡片
+            selectGroup(groupId) {
+                this.selectedGroup = groupId;
+                this.selectedTheme = null;
+                this.renderThemeTree();
+                this.applyFilters();
+            },
+
+            // 选中"全部主题"
+            selectAllThemes() {
+                this.selectedGroup = null;
+                this.selectedTheme = null;
+                this.renderThemeTree();
+                this.applyFilters();
+            },
+
+            // 选中单个主题 → 右侧只显示该主题的卡片
+            selectTheme(themeName) {
+                this.selectedTheme = themeName;
+                this.selectedGroup = null;
+                this.renderThemeTree();
+                this.applyFilters();
+            },
+
+            // 重写 applyFilters 中的过滤逻辑，叠加分组/主题过滤
+            getFilteredBySelection(themes) {
+                if (this.selectedTheme) {
+                    return themes.filter(t => t.name === this.selectedTheme);
+                }
+                if (this.selectedGroup === 'ungrouped') {
+                    const ungrouped = (this.groupTree && this.groupTree.ungrouped) || [];
+                    return themes.filter(t => ungrouped.includes(t.name));
+                }
+                if (this.selectedGroup) {
+                    const group = (this.groupTree && this.groupTree.groups || []).find(g => g.id === this.selectedGroup);
+                    if (group) {
+                        // 选中文件夹时展示其直接主题 + 全部子文件夹内的主题
+                        const names = new Set();
+                        const collect = (g) => {
+                            (g.theme_names || []).forEach(n => names.add(n));
+                            this.childGroupsOf(g.id).forEach(collect);
+                        };
+                        collect(group);
+                        return themes.filter(t => names.has(t.name));
+                    }
+                }
+                return themes;
+            },
+
+            // ── 右键菜单 ──
+
+            hideContextMenu() {
+                const menu = document.getElementById('context-menu');
+                if (menu) {
+                    menu.classList.remove('shown');
+                    menu.innerHTML = '';
+                }
+            },
+
+            // 绑定一次全局事件：点击菜单以外的区域 / 滚动 / 窗口缩放 / Esc 时自动关闭右键菜单
+            bindContextMenuDismiss() {
+                if (this._contextMenuBound) return;
+                this._contextMenuBound = true;
+                const menu = document.getElementById('context-menu');
+                document.addEventListener('click', (e) => {
+                    if (menu && menu.classList.contains('shown') && !menu.contains(e.target)) {
+                        this.hideContextMenu();
+                    }
+                });
+                document.addEventListener('scroll', () => {
+                    if (menu && menu.classList.contains('shown')) this.hideContextMenu();
+                }, true);
+                window.addEventListener('resize', () => {
+                    if (menu && menu.classList.contains('shown')) this.hideContextMenu();
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && menu && menu.classList.contains('shown')) {
+                        this.hideContextMenu();
+                    }
+                });
+            },
+
+            showFolderContextMenu(event, groupId, groupName) {
+                event.preventDefault();
+                event.stopPropagation();
+                const menu = document.getElementById('context-menu');
+                if (!menu) return;
+
+                const isUngrouped = groupId === 'ungrouped';
+                menu.innerHTML = `
+                    <div class="context-menu-item" onclick="window.themeUtils.toggleFolder('${groupId}'); window.themeUtils.hideContextMenu();">
+                        ${this.expandedGroups.has(groupId) ? '收起' : '展开'}
+                    </div>
+                    <div class="context-menu-item" onclick="window.themeUtils.selectGroup('${groupId}'); window.themeUtils.hideContextMenu();">
+                        查看组内主题
+                    </div>
+                    ${!isUngrouped ? `
+                        <div class="context-menu-divider"></div>
+                        <div class="context-menu-item" onclick="window.themeUtils.createGroupDialog('${groupId}', '${groupName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                            📁 新建子文件夹
+                        </div>
+                        <div class="context-menu-divider"></div>
+                        <div class="context-menu-item" onclick="window.themeUtils.renameGroupDialog('${groupId}', '${groupName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                            ✏️ 重命名分组
+                        </div>
+                        <div class="context-menu-item danger" onclick="window.themeUtils.deleteGroupConfirm('${groupId}', '${groupName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                            🗑️ 删除分组
+                        </div>
+                    ` : ''}
+                `;
+                menu.style.left = event.clientX + 'px';
+                menu.style.top = event.clientY + 'px';
+                menu.classList.add('shown');
+            },
+
+            showThemeContextMenu(event, themeName) {
+                event.preventDefault();
+                event.stopPropagation();
+                const menu = document.getElementById('context-menu');
+                if (!menu) return;
+
+                // 构建移动到分组选项（含子文件夹，按层级缩进展示）
+                const groupList = this.flattenGroupList();
+                let moveItems = '';
+                if (groupList.length > 0) {
+                    moveItems = '<div class="context-menu-divider"></div>';
+                    for (const g of groupList) {
+                        const indent = '　'.repeat(g.depth);
+                        moveItems += `
+                            <div class="context-menu-item" onclick="window.themeUtils.moveThemeToGroup('${themeName.replace(/'/g, "\\'")}', '${g.id}'); window.themeUtils.hideContextMenu();">
+                                → ${indent}${g.name.replace(/</g,'&lt;')}
+                            </div>
+                        `;
+                    }
+                }
+                moveItems += `
+                    <div class="context-menu-item" onclick="window.themeUtils.moveThemeToGroup('${themeName.replace(/'/g, "\\'")}', null); window.themeUtils.hideContextMenu();">
+                        → 移入未分组
+                    </div>
+                `;
+
+                menu.innerHTML = `
+                    <div class="context-menu-item" onclick="window.themeUtils.viewThemeDetail('${themeName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                        📖 查看详情
+                    </div>
+                    <div class="context-menu-item" onclick="window.themeUtils.openEditPanel('${themeName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                        ✏️ 编辑关键词
+                    </div>
+                    <div class="context-menu-item" onclick="window.themeUtils.renameTheme('${themeName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                        🏷️ 重命名主题
+                    </div>
+                    ${moveItems}
+                    <div class="context-menu-divider"></div>
+                    <div class="context-menu-item danger" onclick="window.themeUtils.deleteTheme('${themeName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
+                        🗑️ 删除主题
+                    </div>
+                `;
+                menu.style.left = event.clientX + 'px';
+                menu.style.top = event.clientY + 'px';
+                menu.classList.add('shown');
+            },
+
+            // ── 拖拽 ──
+
+            onDragStart(event, themeName) {
+                event.dataTransfer.setData('text/plain', themeName);
+                event.target.classList.add('dragging');
+            },
+
+            onDragEnd(event) {
+                if (event.target) event.target.classList.remove('dragging');
+                document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+            },
+
+            onDragOver(event, element) {
+                event.preventDefault();
+                element.classList.add('drag-over');
+            },
+
+            onDragLeave(event, element) {
+                element.classList.remove('drag-over');
+            },
+
+            async onDrop(event, groupId) {
+                event.preventDefault();
+                const themeName = event.dataTransfer.getData('text/plain');
+                if (!themeName) return;
+                document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+                await this.moveThemeToGroup(themeName, groupId);
+            },
+
+            // 将主题移入分组
+            async moveThemeToGroup(themeName, groupId) {
+                try {
+                    const result = await api.themes.assignThemeToGroup(themeName, groupId);
+                    if (result.success) {
+                        PlatformDialog.toast(`主题「${themeName}」已移动`, 'success');
+                        await this.loadGroupTree();
+                    } else {
+                        PlatformDialog.toast('移动失败: ' + (result.message || ''), 'error');
+                    }
+                } catch (e) {
+                    PlatformDialog.toast('移动失败: ' + e.message, 'error');
+                }
+            },
+
+            // ── 分组 CRUD 对话框 ──
+
+            // 新建分组（parentId 非空时在指定文件夹下创建子文件夹）
+            async createGroupDialog(parentId = null, parentName = '') {
+                const isSub = !!parentId;
+                const name = await PlatformDialog.prompt({
+                    icon: '📁',
+                    title: isSub ? '新建子文件夹' : '新建分组',
+                    message: isSub
+                        ? `将在文件夹「${parentName}」下创建子文件夹，请输入名称：`
+                        : '请输入分组名称：',
+                    defaultValue: '',
+                    confirmText: '创建',
+                });
+                if (!name || !name.trim()) return;
+                try {
+                    const result = await api.themes.createGroup(name.trim(), parentId);
+                    if (result.success) {
+                        PlatformDialog.toast(isSub ? '子文件夹创建成功' : '分组创建成功', 'success');
+                        if (parentId) this.expandedGroups.add(parentId);
+                        await this.loadGroupTree();
+                    } else {
+                        PlatformDialog.toast('创建失败: ' + (result.message || ''), 'error');
+                    }
+                } catch (e) {
+                    PlatformDialog.toast('创建失败: ' + e.message, 'error');
+                }
+            },
+
+            async renameGroupDialog(groupId, oldName) {
+                const newName = await PlatformDialog.prompt({
+                    icon: '✏️',
+                    title: '重命名分组',
+                    message: `将分组「${oldName}」重命名为：`,
+                    defaultValue: oldName,
+                    confirmText: '确认',
+                });
+                if (!newName || !newName.trim() || newName.trim() === oldName) return;
+                try {
+                    const result = await api.themes.renameGroup(groupId, newName.trim());
+                    if (result.success) {
+                        PlatformDialog.toast('分组重命名成功', 'success');
+                        await this.loadGroupTree();
+                    } else {
+                        PlatformDialog.toast('重命名失败: ' + (result.message || ''), 'error');
+                    }
+                } catch (e) {
+                    PlatformDialog.toast('重命名失败: ' + e.message, 'error');
+                }
+            },
+
+            async deleteGroupConfirm(groupId, groupName) {
+                const confirmed = await PlatformDialog.confirm({
+                    icon: '⚠️',
+                    title: '删除分组',
+                    message: `确定要删除分组「${groupName}」吗？\n\n其下的子文件夹会一并删除；组内主题不会被删除，会自动移入"未分组"。`,
+                    confirmText: '确认删除',
+                    danger: true,
+                });
+                if (!confirmed) return;
+                try {
+                    const result = await api.themes.deleteGroup(groupId);
+                    if (result.success) {
+                        PlatformDialog.toast('分组已删除', 'success');
+                        await this.loadGroupTree();
+                        // 若当前选中的文件夹（或其祖先）已被删除，回到“全部主题”
+                        const groups = (this.groupTree && this.groupTree.groups) || [];
+                        const stillSelected = this.selectedGroup && groups.some(g => g.id === this.selectedGroup);
+                        if (!stillSelected) {
+                            this.selectedGroup = null;
+                            this.renderThemeTree();
+                        }
+                        this.applyFilters();
+                    } else {
+                        PlatformDialog.toast('删除失败: ' + (result.message || ''), 'error');
+                    }
+                } catch (e) {
+                    PlatformDialog.toast('删除失败: ' + e.message, 'error');
+                }
+            }
+        };
+
+        // 页面加载完成后初始化
+        window.PAGE_STATE_KEY = 'themes';
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function() {
+                window.themeUtils.initThemesPage();
+                window.ThemeIngestProgress.restore();
+            });
+        } else {
+            window.themeUtils.initThemesPage();
+            window.ThemeIngestProgress.restore();
+        }
+
+        // 当其他页面更新了主题关键词时（通过 localStorage 通知），重新加载主题数据以同步卡片显示
+        window.addEventListener('storage', (e) => {
+            try {
+                if (e.key === 'themes_update_payload' && e.newValue) {
+                    const payload = JSON.parse(e.newValue);
+                    console.log('[themes] 收到 payload，更新本地卡片:', payload);
+                    const idx = window.themeUtils.allThemes.findIndex(t => t.name === payload.theme);
+                    if (idx !== -1) {
+                        window.themeUtils.allThemes[idx].keywords = payload.keywords || [];
+                        window.themeUtils.renderThemesGrid();
+                        return;
+                    }
+                }
+            } catch(err) {
+                console.error('[themes] 处理 payload 失败', err);
+            }
+
+            if (e.key === 'themes_update_ts') {
+                console.log('[themes] 收到 themes_update_ts 通知，重新加载主题数据');
+                window.themeUtils.loadThemesFromServer().then(() => window.themeUtils.renderThemesGrid()).catch(err => console.error(err));
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+# 当前架构：FastAPI 单体应用直接托管 backend/static/ 下的前端页面
+# （见 app/main.py 中 StaticFiles 挂载），不需要单独的前端/nginx 容器。
+# 若未来把前端重写为 Vue/React 等独立构建产物，再恢复 nginx 反向代理服务。
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: zian-papers-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      # 业务数据与运行时配置均保留在宿主机，容器重建后仍可恢复。
+      - ./db:/app/db
+      - ./logs:/app/logs
+      - ./cache:/app/cache
+      - ./runtime:/app/runtime
+    environment:
+      - APP_DEBUG=false
+      - APP_LOG_LEVEL=INFO
+      - ZIAN_DB_DIR=/app/db
+      - ZIAN_RUNTIME_SETTINGS_PATH=/app/runtime/runtime_settings.json
+      - DB_ARXIV_PATH=/app/db/arxiv.db
+      - ARXIV_REQUEST_DELAY=3.0
+      - SCHEDULER_DAILY_CRAWL_HOUR=2
+      - SCHEDULER_DAILY_CRAWL_MINUTE=0
+    env_file:
+      - .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # 可选: Redis 缓存服务（当前代码尚未接入，预留给未来的缓存/限流场景）
+  redis:
+    image: redis:7-alpine
+    container_name: zian-papers-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  redis_data:

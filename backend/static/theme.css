@@ -1,0 +1,164 @@
+/*
+ * 全站「用户设置」主题偏好的公共样式表。
+ * 由「系统配置」页的「深色模式 / 动画效果」开关控制，偏好保存在 localStorage
+ * （key: academic_platform_ui_preferences），跨页面共享同一份 body class。
+ *
+ * 使用方式：所有静态页面均需在 <head> 中引入本文件，并在最早时机执行
+ * theme-init.js（见 theme-init.js 内联脚本片段）为 <body> 打上对应 class，
+ * 避免出现“先深色渲染、切走页面又变回深色”的问题。
+ */
+
+/*
+ * 七个主导航页面共享的基础视觉规范。
+ * 页面仍可保留业务专属组件样式；以下规则统一页面宽度、青紫品牌色、导航和表单焦点。
+ */
+:root {
+    --platform-cyan: #22d3ee;
+    --platform-cyan-strong: #06b6d4;
+    --platform-violet: #a78bfa;
+    --platform-surface: rgba(255, 255, 255, 0.05);
+    --platform-border: rgba(255, 255, 255, 0.10);
+}
+
+body {
+    font-family: 'Inter', sans-serif;
+    background: linear-gradient(135deg, #111827 0%, #1f2937 52%, #172554 100%) !important;
+    min-height: 100vh;
+}
+
+/* 统一七页内容轨道：即使 Tailwind CDN 未生成任意值 class，也能稳定呈现 1600px 宽内容区。 */
+.platform-shell {
+    width: min(calc(100% - 2rem), 1600px) !important;
+    max-width: 1600px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+@media (min-width: 640px) {
+    .platform-shell { width: min(calc(100% - 3rem), 1600px) !important; }
+}
+@media (min-width: 1024px) {
+    .platform-shell { width: min(calc(100% - 4rem), 1600px) !important; }
+}
+
+.text-gradient {
+    background: linear-gradient(100deg, #22d3ee 0%, #60a5fa 48%, #a78bfa 100%) !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+    background-clip: text !important;
+}
+
+.glass-card {
+    background: var(--platform-surface) !important;
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--platform-border) !important;
+    /* 修复 Chrome/Safari 中多个 backdrop-filter 卡片在 grid/flex 布局里紧邻排列时，
+       共享边缘出现一条模糊“光晕”细线的渲染伪影：为每张卡片建立独立合成层。 */
+    isolation: isolate;
+    transform: translateZ(0);
+}
+
+.hover-card {
+    transition: transform .3s ease, box-shadow .3s ease;
+    /* 圆角裁切，防止内部或相邻卡片的模糊效果溢出到圆角外形成细线光晕 */
+    overflow: hidden;
+}
+.hover-card:hover { transform: translateY(-4px) translateZ(0); box-shadow: 0 16px 32px rgba(34, 211, 238, .16); }
+
+/* 弹窗（模态框）内容容器专用样式：模态框往往叠在"已经带 backdrop-filter 的卡片网格"之上，
+   若弹窗本身也用 backdrop-filter 做磨砂玻璃，两层模糊会叠加合成，在 Chrome/Safari 上
+   表现为不规则的云雾状光斑（即用户反馈的"光晕"）。这里改用不透明的深色渐变背景 + 阴影，
+   视觉上依然是"玻璃卡片"质感，但不再依赖 backdrop-filter，从根本上避免多层模糊叠加伪影。
+   全站所有弹窗（主题详情、论文详情、确认框等）的最外层内容容器都应使用 .modal-card
+   代替 .glass-card。 */
+.modal-card {
+    background: linear-gradient(160deg, rgba(30, 34, 48, 0.98) 0%, rgba(22, 25, 37, 0.98) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    isolation: isolate;
+}
+body.light-mode .modal-card {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 247, 250, 0.98) 100%);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.nav-link { position: relative; transition: color .25s ease; }
+.nav-link:hover { color: var(--platform-cyan) !important; }
+.nav-link.active { color: #f8fafc !important; }
+.nav-link.active::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px !important;
+    height: 2px;
+    background: var(--platform-cyan) !important;
+}
+
+.status-indicator {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 999px;
+    background: #34d399;
+}
+
+input:not([type='checkbox']):not([type='radio']), select, textarea {
+    border-color: #4b5563;
+}
+input:not([type='checkbox']):not([type='radio']):focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--platform-cyan) !important;
+    box-shadow: 0 0 0 3px rgba(34, 211, 238, .12);
+}
+
+/* 浅色模式：覆盖各页面深色主题的关键配色（背景、卡片、文字、导航栏、页脚等） */
+body.light-mode {
+    background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%) !important;
+    color: #1f2937;
+}
+
+body.light-mode .glass-card {
+    background: rgba(255, 255, 255, 0.75) !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+
+body.light-mode nav {
+    background: rgba(255, 255, 255, 0.85) !important;
+    border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+body.light-mode footer {
+    background: rgba(255, 255, 255, 0.6) !important;
+}
+
+/* 文本颜色 */
+body.light-mode .text-white { color: #1f2937 !important; }
+body.light-mode .text-gray-100,
+body.light-mode .text-gray-200,
+body.light-mode .text-gray-300,
+body.light-mode .text-gray-400 { color: #4b5563 !important; }
+body.light-mode .text-gray-500 { color: #6b7280 !important; }
+
+/* 常见深色背景块（卡片、输入框、下拉框等容器） */
+body.light-mode .bg-gray-700,
+body.light-mode .bg-gray-700\/60,
+body.light-mode .bg-gray-800,
+body.light-mode .bg-gray-800\/60,
+body.light-mode .bg-gray-900,
+body.light-mode .bg-gray-950 { background-color: #eef1f6 !important; }
+
+body.light-mode .bg-black,
+body.light-mode .bg-black\/40,
+body.light-mode .bg-black\/50 { background-color: rgba(15, 23, 42, 0.06) !important; }
+
+/* 边框 */
+body.light-mode .border-gray-600,
+body.light-mode .border-gray-700,
+body.light-mode .border-gray-800 { border-color: #cbd5e1 !important; }
+
+/* 动画效果关闭时：禁用 anime.js 触发的淡入位移动画，元素直接以最终状态展示 */
+body.no-animations .fade-in-up {
+    opacity: 1 !important;
+    transform: none !important;
+}

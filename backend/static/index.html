@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学术论文动态分析平台</title>
+    <!-- 全站主题偏好（深色模式/动画效果），需尽早加载以避免闪烁，详见 theme-init.js 注释 -->
+    <link rel="stylesheet" href="theme.css?v=20260802-2">
+    <script src="theme-init.js?v=20260811-1"></script>
+    <script src="state-persist.js?v=20260811-1"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2/dist/echarts-wordcloud.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .hero-bg {
+            background-image: url('./resources/hero-bg.jpg');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .glow-border {
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+        
+        /* text-gradient 已由公共 theme.css 统一为青-蓝-紫渐变 */
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 20px 40px rgba(0, 212, 255, 0.2);
+        }
+        
+        .chart-container {
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .nav-link:hover {
+            color: #22d3ee;
+        }
+        
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: #22d3ee;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        /* AI 每日情报：优先呈现重点内容，完整栏目按需展开。 */
+        .briefing-item[hidden] { display: none; }
+        .briefing-summary { border-left: 3px solid #22d3ee; }
+        .briefing-source { letter-spacing: .02em; }
+        .briefing-status-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+        .briefing-status-normal { background: #34d399; }
+        .briefing-status-partial { background: #fbbf24; }
+        .briefing-status-unavailable { background: #f87171; }
+
+        /* 日报各栏目保持统一高度，内容在卡片内滚动而不拉长整个仪表盘。 */
+        .briefing-column {
+            display: flex;
+            flex-direction: column;
+            height: 1120px;
+        }
+        .briefing-column-content {
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            padding-right: 8px;
+            scrollbar-width: thin;
+            scrollbar-color: #22d3ee rgba(55, 65, 81, 0.7);
+        }
+        .briefing-column-content::-webkit-scrollbar { width: 8px; }
+        .briefing-column-content::-webkit-scrollbar-track { background: rgba(55, 65, 81, 0.7); border-radius: 999px; }
+        .briefing-column-content::-webkit-scrollbar-thumb { background: #22d3ee; border-radius: 999px; }
+        .briefing-column-content::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
+        .briefing-filters {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            margin-bottom: 16px;
+            padding: 2px 0 10px;
+            background: rgba(31, 41, 55, 0.96);
+            backdrop-filter: blur(8px);
+        }
+        @media (max-width: 768px) {
+            .briefing-column { height: 880px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+<nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+<div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-6">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文集</a>
+                        <a href="index.html" class="nav-link active text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="themes.html" onclick="goToThemes(event)" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="phenomena.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">实验现象</a>
+                        <a href="solutions.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">问题解决</a>
+                        <a href="config.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center text-xs text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+<main class="pt-20 pb-8">
+<div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <!-- 仅在存在运行中抓取任务时展示实时进度横幅。 -->
+            <section class="mb-8 fade-in-up">
+                <!-- 实时爬取状态横幅 -->
+                <div id="crawl-status-banner" class="hidden mb-6 glass-card rounded-xl p-4 border-l-4 border-cyan-500">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center">
+                            <div class="animate-spin mr-3 text-2xl">🔄</div>
+                            <div>
+                                <p class="text-white font-medium" id="banner-title">正在爬取中...</p>
+                                <p class="text-gray-400 text-sm" id="banner-detail">--</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-cyan-400 font-bold text-lg" id="banner-progress">0%</p>
+                            <p class="text-gray-500 text-xs" id="banner-year">--</p>
+                        </div>
+                    </div>
+                    <!-- 进度条 -->
+                    <div class="mt-3 bg-gray-700 rounded-full h-2">
+                        <div id="banner-progress-bar" class="bg-gradient-to-r from-cyan-500 to-blue-500 h-2 rounded-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- AI 日报：内容来源、生成状态和入选依据均可见。 -->
+            <section class="mb-12 fade-in-up" aria-labelledby="daily-briefing-title">
+                <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                        <p class="mb-2 text-sm font-medium text-cyan-300">DAILY INTELLIGENCE BRIEFING</p>
+                        <h2 id="daily-briefing-title" class="flex items-center text-2xl font-bold text-white"><span class="mr-3">🗞️</span>AI 每日情报</h2>
+                        <p id="daily-briefing-meta" class="mt-2 text-sm text-gray-400">正在读取最近可用的公开来源汇总…</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <label for="daily-briefing-date" class="text-sm text-gray-400">快照日期</label>
+                        <select id="daily-briefing-date" class="rounded-lg border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-200 focus:border-cyan-500 focus:outline-none"><option value="">加载中…</option></select>
+<button id="daily-briefing-reload" type="button" title="仅从本地读取当前日期的已生成快照；不会抓取外部来源或调用 LLM。" class="rounded-lg border border-cyan-500/60 px-3 py-2 text-sm text-cyan-300 transition-colors hover:bg-cyan-500/10">重新加载快照</button>
+<button id="daily-qbitai-sync" type="button" title="只抓取并合并量子位北京时间当天的 AI 内容；不会完整重建日报。" class="rounded-lg border border-violet-400/70 px-3 py-2 text-sm text-violet-200 transition-colors hover:bg-violet-500/10 disabled:cursor-not-allowed disabled:opacity-60">增量同步量子位</button>
+<button id="daily-briefing-regenerate" type="button" title="重新抓取全部日报来源并调用 LLM 加工，完成后覆盖当天快照。" class="rounded-lg bg-cyan-500 px-3 py-2 text-sm font-medium text-gray-950 transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60">重新生成日报</button>
+                    </div>
+                </div>
+                <div id="daily-briefing-notice" class="mb-4 hidden rounded-lg border px-4 py-3 text-sm" role="status"></div>
+                <div id="daily-briefing-quality" class="mb-6 flex flex-wrap gap-2 text-xs text-gray-300"></div>
+                <div class="mb-6 glass-card rounded-xl p-5 briefing-summary">
+                    <div class="mb-4 flex items-center justify-between gap-3"><div><h3 class="font-semibold text-white">今日值得关注</h3><p class="mt-1 text-sm text-gray-400">基于公开来源、来源内热度与时效规则筛选；不混合不同平台的原始指标。</p></div><span id="daily-highlights-count" class="text-sm text-cyan-300"></span></div>
+                    <div id="daily-highlights" class="grid grid-cols-1 gap-3 lg:grid-cols-3"><p class="text-sm text-gray-400">加载中…</p></div>
+                </div>
+                <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
+<article class="briefing-column glass-card rounded-xl p-5"><div class="mb-4 flex items-start justify-between gap-3 border-b border-gray-700 pb-3"><div><h3 class="font-semibold text-white">🔥 AI 热点</h3><p id="daily-hotspots-status" class="mt-1 text-xs text-gray-400">加载中…</p></div><span id="daily-hotspots-count" class="rounded bg-orange-500/15 px-2 py-1 text-xs text-orange-300">0</span></div><div id="daily-hotspots" class="briefing-column-content space-y-5"></div></article>
+<article class="briefing-column glass-card rounded-xl p-5"><div class="mb-4 flex items-start justify-between gap-3 border-b border-gray-700 pb-3"><div><h3 class="font-semibold text-white">📄 论文精选</h3><p id="daily-papers-status" class="mt-1 text-xs text-gray-400">加载中…</p></div><span id="daily-papers-count" class="rounded bg-blue-500/15 px-2 py-1 text-xs text-blue-300">0</span></div><div id="daily-papers" class="briefing-column-content space-y-5"></div></article>
+<article class="briefing-column glass-card rounded-xl p-5"><div class="mb-4 flex items-start justify-between gap-3 border-b border-gray-700 pb-3"><div><h3 class="font-semibold text-white">🧩 开源动态</h3><p id="daily-opensource-status" class="mt-1 text-xs text-gray-400">加载中…</p></div><span id="daily-opensource-count" class="rounded bg-green-500/15 px-2 py-1 text-xs text-green-300">0</span></div><div id="daily-opensource" class="briefing-column-content space-y-5"></div></article>
+                </div>
+            </section>
+
+            <!-- 基于论文库统计实时生成的洞察。 -->
+            <section class="mb-12 fade-in-up">
+                <h2 class="text-2xl font-bold text-white mb-2 flex items-center"><span class="mr-3">🌟</span>论文库数据洞察</h2>
+                <p id="dashboard-insights-meta" class="mb-6 text-sm text-gray-400">正在汇总各论文库的真实统计…</p>
+                <div id="dashboard-insights" class="grid grid-cols-1 lg:grid-cols-2 gap-6"><p class="text-gray-400">正在加载真实洞察…</p></div>
+            </section>
+
+            <!-- 数据可视化 -->
+            <section class="mb-12 fade-in-up">
+                <h2 class="text-2xl font-bold text-white mb-6 flex items-center">
+                    <span class="mr-3">📊</span>
+                    数据可视化分析
+                </h2>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- 主题分布饼图 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-lg font-semibold text-white mb-4">主题分布统计</h3>
+                        <div class="chart-container">
+                            <div id="theme-pie-chart" style="height: 300px;"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- 近期主题趋势折线图 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-lg font-semibold text-white mb-1">近期主题热度趋势</h3>
+                        <p id="theme-trend-note" class="mb-4 text-xs text-gray-400">按论文发布日期统计，观察窗口加载中…</p>
+                        <div class="chart-container">
+                            <div id="trend-line-chart" style="height: 300px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 近期论文的关键词热度，避免历史语料稀释当前关注方向。 -->
+            <section class="mb-12 fade-in-up">
+                <div class="glass-card rounded-xl p-6">
+                    <h2 class="text-2xl font-bold text-white mb-2 flex items-center"><span class="mr-3">☁️</span>近期关键词热度</h2>
+                    <p class="mb-6 text-sm text-gray-400">仅统计近期观察窗口内、已完成主题归类的论文标题、摘要和关键词。</p>
+                    <div class="chart-container"><div id="keyword-cloud-chart" style="height: 400px;"></div></div>
+                </div>
+            </section>
+
+            <!-- 主题预览 -->
+            <section class="mb-12 fade-in-up">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-2xl font-bold text-white flex items-center">
+                        <span class="mr-3">🎯</span>
+                        热门主题预览
+                    </h2>
+                    <a href="themes.html" class="text-blue-400 hover:text-blue-300 text-sm font-medium">
+                        查看全部主题 →
+                    </a>
+                </div>
+                <p class="mb-4 text-xs text-gray-500">按近期论文数量排序，趋势标签对比最近 90 天与此前 90 天的变化。</p>
+                
+                <div id="dashboard-themes" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"><p class="text-gray-400">正在加载真实主题统计…</p></div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+<footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+<div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="text-center">
+                <p class="text-gray-400">© 2025 学术论文动态分析平台. 实时追踪AI领域最新研究进展.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript -->
+    <script src="dialog.js?v=20260811-1"></script>
+    <script src="main.js?v=20260811-1"></script>
+    <script src="api-client.js?v=20260902-1"></script>
+    <script>
+        const dailyBriefing = {
+            selectedDate: null,
+            generationTaskId: null,
+            generationPoller: null,
+            generationPollCount: 0,
+            selectedCategories: { hotspots: '全部', papers: '全部', opensource: '全部' },
+            escape(value) { const el = document.createElement('span'); el.textContent = value || ''; return el.innerHTML; },
+            formatTime(value) { return value ? new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '采集时间未知'; },
+            sectionItems(key) {
+                if (key === 'papers') return (this.briefing.paper_groups || []).flatMap(group => group.items || []);
+                return this.briefing.sections?.[key] || [];
+            },
+            itemCard(item, compact = false) {
+                const reasons = item.selection?.reasons || ['公开来源收录'];
+                const title = item.title_zh || item.title || '未命名内容';
+                return `<a href="${this.escape(item.url || '#')}" target="_blank" rel="noopener noreferrer" class="briefing-item block rounded-lg border border-gray-700/80 bg-gray-900/30 p-3 transition-colors hover:border-cyan-500/60 hover:bg-gray-800/60">
+                    <h4 class="line-clamp-2 text-sm font-medium leading-5 text-gray-100">${this.escape(title)}</h4>
+                    ${compact ? '' : `<p class="mt-2 line-clamp-3 text-xs leading-5 text-gray-400">${this.escape(item.summary)}</p>`}
+                    <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span class="briefing-source text-cyan-300">${this.escape(item.source)}</span><span class="text-gray-600">·</span><span class="text-gray-400">${this.escape(item.metric || '指标暂缺')}</span><span class="text-gray-600">·</span><span class="text-gray-500">${this.formatTime(item.published_at || item.collected_at)}</span></div>
+                    <div class="mt-2 flex flex-wrap gap-1">${reasons.map(reason => `<span class="rounded bg-cyan-500/10 px-2 py-0.5 text-xs text-cyan-200">${this.escape(reason)}</span>`).join('')}<span class="rounded bg-gray-700/70 px-2 py-0.5 text-xs text-gray-400">${this.escape(item.processing || '来源原始摘要')}</span></div>
+                </a>`;
+            },
+            renderHighlights() {
+                const items = (this.briefing.highlights || []).slice(0, 3);
+                document.getElementById('daily-highlights-count').textContent = items.length ? `${items.length} 条重点` : '暂无重点内容';
+                document.getElementById('daily-highlights').innerHTML = items.length ? items.map(item => this.itemCard(item, true)).join('') : '<p class="text-sm text-gray-500">当前没有达到展示门槛的重点内容。</p>';
+            },
+            renderSection(key) {
+                const items = this.sectionItems(key);
+                const container = document.getElementById(`daily-${key}`);
+                const count = document.getElementById(`daily-${key}-count`);
+                const statusEl = document.getElementById(`daily-${key}-status`);
+                const status = this.briefing.section_status?.[key] || {};
+                const labels = { normal: '来源可用', partial: '部分来源降级', unavailable: '当前不可用' };
+                const groupedItems = items.reduce((groups, item) => {
+                    const category = item.category || '其他';
+                    (groups[category] ||= []).push(item);
+                    return groups;
+                }, {});
+                const selectedCategory = this.selectedCategories[key] || '全部';
+                const visibleItems = selectedCategory === '全部' ? items : (groupedItems[selectedCategory] || []);
+                count.textContent = `${visibleItems.length}/${items.length} 条`;
+                statusEl.innerHTML = `<span class="briefing-status-dot briefing-status-${status.state || 'unavailable'} mr-1"></span>${labels[status.state] || '状态未知'} · ${status.successful_sources || 0}/${status.configured_sources || 0} 个来源可用`;
+                if (!items.length) {
+                    const reason = status.errors?.join('；') || '当日没有满足展示条件的内容。';
+                    container.innerHTML = `<p class="rounded-lg border border-dashed border-gray-700 px-3 py-4 text-sm text-gray-400">${this.escape(reason)}</p>`;
+                    return;
+                }
+                const categories = ['全部', ...Object.keys(groupedItems)];
+                const filters = `<div class="briefing-filters flex flex-wrap gap-2" role="group" aria-label="${key} 分类筛选">${categories.map(category => {
+                    const categoryCount = category === '全部' ? items.length : groupedItems[category].length;
+                    const active = category === selectedCategory;
+                    return `<button type="button" data-briefing-category="${this.escape(key)}" data-category="${this.escape(category)}" class="rounded-full border px-3 py-1 text-xs transition-colors ${active ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100' : 'border-gray-600 bg-gray-800/60 text-gray-300 hover:border-cyan-500/70 hover:text-cyan-200'}">${this.escape(category)}（${categoryCount}）</button>`;
+                }).join('')}</div>`;
+                const content = selectedCategory === '全部'
+                    ? Object.entries(groupedItems).map(([category, group]) => `<section aria-label="${this.escape(category)}"><h4 class="mb-2 text-xs font-semibold tracking-wide text-cyan-300">${this.escape(category)}（${group.length} 条）</h4><div class="space-y-3">${group.map(item => this.itemCard(item)).join('')}</div></section>`).join('')
+                    : `<section aria-label="${this.escape(selectedCategory)}"><div class="space-y-3">${visibleItems.map(item => this.itemCard(item)).join('')}</div></section>`;
+                container.innerHTML = `${filters}<div class="space-y-5">${content}</div>`;
+                container.querySelectorAll('[data-briefing-category]').forEach(button => button.addEventListener('click', () => {
+                    this.selectedCategories[key] = button.dataset.category;
+                    this.renderSection(key);
+                }));
+            },
+            renderQuality() {
+                const quality = this.briefing.quality || {};
+                const stateLabel = { complete: '完整快照', partial: '部分生成', cached: '今日缓存', historical: '历史快照', unavailable: '暂无可用快照' };
+                document.getElementById('daily-briefing-quality').innerHTML = [
+                    `<span class="rounded-full bg-gray-700/70 px-3 py-1">${stateLabel[this.briefing.snapshot_state] || '状态未知'}</span>`,
+                    `<span class="rounded-full bg-gray-700/70 px-3 py-1">来源 ${quality.successful_sources || 0}/${quality.configured_sources || 0}</span>`,
+                    `<span class="rounded-full bg-gray-700/70 px-3 py-1">${quality.llm_status === 'completed' ? '已完成中文化与分类' : '中文化或分类存在失败，请查看异常提示'}</span>`, 
+                ].join('');
+            },
+            showNotice() {
+                if (this.briefing.is_fallback) { this.showGenerationNotice(); return; }
+                const notice = document.getElementById('daily-briefing-notice');
+                if (!this.briefing.degraded) { notice.classList.add('hidden'); return; }
+                notice.className = 'mb-4 rounded-lg border border-yellow-500/50 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-100';
+                notice.textContent = `当前为部分可用版本：${this.briefing.message}`;
+                notice.classList.remove('hidden');
+            },
+            render() {
+                this.renderQuality(); this.renderHighlights(); ['hotspots', 'papers', 'opensource'].forEach(key => this.renderSection(key)); this.showNotice();
+            },
+            async loadAvailableDates() {
+                const select = document.getElementById('daily-briefing-date');
+                const result = await api.dailyBriefing.getDates();
+                if (!result.success) throw new Error(result.message || '日期列表获取失败');
+                const dates = result.data || [];
+                if (!this.selectedDate) this.selectedDate = dates[0] || new Date().toISOString().slice(0, 10);
+                select.innerHTML = dates.map(value => `<option value="${value}" ${value === this.selectedDate ? 'selected' : ''}>${value}</option>`).join('');
+            },
+            async load(refresh = false) {
+                const meta = document.getElementById('daily-briefing-meta');
+                const regenerateButton = document.getElementById('daily-briefing-regenerate');
+                try {
+                    if (refresh) {
+                        regenerateButton.disabled = true;
+                        regenerateButton.textContent = '正在重新生成…';
+                        meta.textContent = '正在抓取公开来源、去重、中文化并生成日报，请稍候…';
+                    } else {
+                        meta.textContent = '正在读取已生成日报快照…';
+                    }
+                    const query = new URLSearchParams({ date: this.selectedDate });
+                    if (refresh) query.set('refresh', 'true');
+                    const result = await api.dailyBriefing.get(this.selectedDate, refresh);
+                    if (!result.success) throw new Error(result.detail || result.message || '日报加载失败');
+                    this.briefing = result.data;
+                    this.generationTaskId = this.briefing.generation_task_id || null;
+                    if (this.briefing.is_fallback) {
+                        meta.textContent = `当天日报正在后台生成；当前展示 ${this.briefing.displayed_date || '最近'} 快照。`;
+                        this.showGenerationNotice();
+                        this.pollGenerationTask();
+                    } else {
+                        meta.textContent = `生成于 ${this.formatTime(this.briefing.generated_at)} · 覆盖：${this.briefing.coverage_window || '信息未标注'}`;
+                        this.stopGenerationPolling();
+                    }
+                    this.render();
+                } catch (error) {
+                    meta.textContent = `日报加载失败：${error.message}`;
+                    document.getElementById('daily-briefing-notice').className = 'mb-4 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm text-red-200';
+                    document.getElementById('daily-briefing-notice').textContent = '无法读取日报。请稍后重新加载；这不会代表当日没有动态。';
+                } finally {
+                    regenerateButton.disabled = false;
+                    regenerateButton.textContent = '重新生成日报';
+                }
+            },
+            showGenerationNotice() {
+                const notice = document.getElementById('daily-briefing-notice');
+                notice.className = 'mb-4 rounded-lg border border-cyan-500/50 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100';
+                notice.textContent = '当天日报正在后台生成，当前先展示最近可用快照；生成完成后将自动切换到当天内容。';
+                notice.classList.remove('hidden');
+            },
+            async createGenerationTask() {
+                const result = await api.dailyBriefing.generate();
+                if (!result.success) throw new Error(result.detail || result.message || '日报任务创建失败');
+                this.generationTaskId = result.data.task_id;
+                this.showGenerationNotice();
+                this.pollGenerationTask();
+            },
+            stopGenerationPolling() {
+                if (this.generationPoller) window.clearInterval(this.generationPoller);
+                this.generationPoller = null;
+                this.generationPollCount = 0;
+            },
+            pollGenerationTask() {
+                if (!this.generationTaskId || this.generationPoller) return;
+                this.generationPollCount = 0;
+                // 后台任务列表接口只返回最近 30 条，若系统同时有较多其它后台任务
+                // （爬取/向量回填等），当前日报任务可能被挤出列表之外，导致 task
+                // 恒为 undefined、轮询永不停止。这里增加最大轮询次数（5秒一次，
+                // 上限 120 次即 10 分钟）作为兜底超时，避免无限期空转请求。
+                const MAX_POLL_COUNT = 120;
+                const check = async () => {
+                    this.generationPollCount += 1;
+                    try {
+                        const result = await api.settings.getBackgroundTasks(30);
+                        const task = (result.data || []).find(item => item.id === this.generationTaskId);
+                        if (!task || !['completed', 'failed', 'cancelled'].includes(task.status)) {
+                            if (this.generationPollCount >= MAX_POLL_COUNT) {
+                                this.stopGenerationPolling();
+                                const notice = document.getElementById('daily-briefing-notice');
+                                notice.className = 'mb-4 rounded-lg border border-yellow-500/50 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-100';
+                                notice.textContent = '日报生成任务状态未知（可能已被后台任务列表挤出或长时间未完成），请前往系统配置页的后台任务中心查看，或稍后手动刷新本页。';
+                                notice.classList.remove('hidden');
+                            }
+                            return;
+                        }
+                        this.stopGenerationPolling();
+                        if (task.status === 'completed') {
+                            await this.loadAvailableDates();
+                            this.selectedDate = new Date().toISOString().slice(0, 10);
+                            await this.load();
+                        } else {
+                            const notice = document.getElementById('daily-briefing-notice');
+                            notice.className = 'mb-4 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm text-red-200';
+                            notice.textContent = `当天日报后台生成失败：${task.message}`;
+                            notice.classList.remove('hidden');
+                        }
+                    } catch (error) {
+                        console.warn('日报任务状态读取失败', error);
+                        if (this.generationPollCount >= MAX_POLL_COUNT) {
+                            this.stopGenerationPolling();
+                            const notice = document.getElementById('daily-briefing-notice');
+                            notice.className = 'mb-4 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm text-red-200';
+                            notice.textContent = '日报生成任务状态查询持续失败，请检查网络后刷新页面重试。';
+                            notice.classList.remove('hidden');
+                        }
+                    }
+                };
+                check();
+                this.generationPoller = window.setInterval(check, 5000);
+            },
+            async init() {
+                try { await this.loadAvailableDates(); await this.load(); } catch (error) { await this.load(); }
+                document.getElementById('daily-briefing-date').addEventListener('change', event => { this.selectedDate = event.target.value; this.selectedCategories = { hotspots: '全部', papers: '全部', opensource: '全部' }; this.load(); });
+                document.getElementById('daily-briefing-reload').addEventListener('click', async () => {
+                    try {
+                        await this.load();
+                        PlatformDialog.toast('✅ 快照已重新加载', 'success');
+                    } catch (error) {
+                        PlatformDialog.toast('❌ 加载失败：' + error.message, 'error');
+                    }
+                });
+                document.getElementById('daily-briefing-regenerate').addEventListener('click', async () => {
+                    const confirmed = await PlatformDialog.confirm({ message: '重新生成日报将覆盖现有数据，确定继续吗？' });
+                    if (!confirmed) return;
+                    const button = document.getElementById('daily-briefing-regenerate');
+                    button.disabled = true;
+                    try {
+                        await this.createGenerationTask();
+                        PlatformDialog.toast('✅ 日报生成任务已启动，后台生成中…', 'success');
+                    } catch (error) {
+                        document.getElementById('daily-briefing-meta').textContent = `日报任务创建失败：${error.message}`;
+                        PlatformDialog.toast('❌ 日报生成失败：' + error.message, 'error');
+                    } finally { button.disabled = false; }
+                });
+                document.getElementById('daily-qbitai-sync').addEventListener('click', () => this.syncQbitai());
+            },
+            async syncQbitai() {
+                const button = document.getElementById('daily-qbitai-sync');
+                const meta = document.getElementById('daily-briefing-meta');
+                button.disabled = true;
+                button.textContent = '正在同步量子位…';
+                meta.textContent = '正在抓取量子位北京时间当天的全部 AI 内容并更新日报…';
+                try {
+                    const result = await api.dailyBriefing.syncQbitai();
+                    if (!result.success) throw new Error(result.detail || result.message || '量子位同步失败');
+                    this.briefing = result.data;
+                    meta.textContent = `${result.message} · 更新于 ${this.formatTime(this.briefing.generated_at)}`;
+                    this.render();
+                    PlatformDialog.toast('✅ 量子位内容同步成功', 'success');
+                } catch (error) {
+                    meta.textContent = `量子位同步失败：${error.message}`;
+                    PlatformDialog.toast('❌ 同步失败：' + error.message, 'error');
+                } finally {
+                    button.disabled = false;
+                    button.textContent = '增量同步量子位';
+                }
+            }
+        };
+
+        // 仅维护运行中爬取的横幅，完整任务记录请在配置页的后台任务中心查看。
+        const crawlerUtils = {
+            API_BASE: '/api/v1',
+            init() {
+                this.refreshStatus();
+                setInterval(() => this.refreshStatus(), 5000);
+            },
+            
+            // 刷新爬取状态
+            async refreshStatus() {
+                // 使用新的 API 客户端获取状态
+                try {
+                    const data = await api.crawler.getStatus();
+
+                    if (data.success && data.status.current_task) {
+                        this.showProgress(data.status.current_task);
+                    } else {
+                        this.hideProgress();
+                    }
+                } catch (e) {
+                    // 服务器可能未启动
+                    this.hideProgress();
+                }
+            },
+            
+            // 显示进度
+            showProgress(task) {
+                const banner = document.getElementById('crawl-status-banner');
+                if (!banner) return;
+                banner.classList.remove('hidden');
+                
+                const progress = task.progress || 0;
+                const totalAdded = task.total_added || 0;
+                
+                if (task.type === 'history') {
+                    const yearInfo = task.current_year ? ` (当前: ${task.current_year}年)` : '';
+                    document.getElementById('banner-title').textContent = `🆕 新主题历史爬取: ${task.theme}`;
+                    document.getElementById('banner-detail').textContent = 
+                        `年份范围: ${task.year_range} | 已新增: ${totalAdded} 篇`;
+                    document.getElementById('banner-year').textContent = 
+                        task.current_year ? `当前年份: ${task.current_year}` : '';
+                } else {
+                    document.getElementById('banner-title').textContent = `📅 每日增量爬取: ${task.theme}`;
+                    document.getElementById('banner-detail').textContent = `日期: ${task.date || '今日'}`;
+                    document.getElementById('banner-year').textContent = '';
+                }
+                
+                // 更新进度条
+                document.getElementById('banner-progress').textContent = `${progress}%`;
+                document.getElementById('banner-progress-bar').style.width = `${progress}%`;
+            },
+            
+            // 隐藏进度
+            hideProgress() {
+                document.getElementById('crawl-status-banner').classList.add('hidden');
+            },
+            
+        };
+
+        const dashboard = {
+            charts: {},
+            escape(value) { const el = document.createElement('span'); el.textContent = value || ''; return el.innerHTML; },
+            empty(elementId, message) { document.getElementById(elementId).innerHTML = `<p class="flex h-full items-center justify-center text-sm text-gray-500">${this.escape(message)}</p>`; },
+            async init() {
+                try {
+                    const result = await api.dashboard.getOverview();
+                    if (!result.success) throw new Error(result.message || '统计数据加载失败');
+                    this.render(result.data || {});
+                } catch (error) {
+                    console.error('仪表盘统计加载失败:', error);
+                    this.empty('dashboard-insights', '真实统计暂不可用，请稍后刷新。');
+                    this.empty('dashboard-themes', '真实主题统计暂不可用。');
+                    this.empty('theme-pie-chart', '暂无主题统计数据');
+                    this.empty('trend-line-chart', '暂无月度趋势数据');
+                    this.empty('keyword-cloud-chart', '暂无关键词数据');
+                }
+            },
+            render(data) {
+                const overview = data.overview || {};
+                const latestDate = overview.latest_published_date || '未知';
+                const windowDays = overview.window_days || 90;
+                document.getElementById('dashboard-insights-meta').textContent = `以最新有效发布日期 ${latestDate} 为终点，对比最近 ${windowDays} 天与此前 ${windowDays} 天；仅使用同时具备主题和发布日期的论文。`;
+                document.getElementById('theme-trend-note').textContent = overview.latest_published_date ? `以 ${overview.latest_published_date} 为观察终点，展示近期论文量最高主题的月度发表趋势。` : '暂无同时具备主题和有效发布日期的论文，无法生成近期趋势。';
+                const insights = data.insights || [];
+                document.getElementById('dashboard-insights').innerHTML = insights.length ? insights.map(item => `<article class="glass-card rounded-xl p-6 hover-card"><div class="flex items-start gap-4"><div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-r from-blue-500 to-cyan-400 text-xl">${this.escape(item.icon)}</div><div><h3 class="mb-2 text-lg font-semibold text-white">${this.escape(item.title)}</h3><p class="mb-3 text-sm text-gray-300">${this.escape(item.description)}</p><span class="rounded bg-cyan-500/15 px-2 py-1 text-xs text-cyan-200">${this.escape(item.badge)} · ${this.escape(item.metric)}</span></div></div></article>`).join('') : '<p class="text-gray-500">暂无足够数据生成洞察。</p>';
+                const themes = data.themes || [];
+                const icons = ['🧠', '👁️', '🎯', '🔬', '⚙️', '🧩'];
+                const directionLabel = { rising: '近期上升', falling: '近期回落', stable: '趋势持平', insufficient: '样本不足' };
+                const directionColor = { rising: 'text-emerald-300', falling: 'text-rose-300', stable: 'text-gray-300', insufficient: 'text-gray-500' };
+                document.getElementById('dashboard-themes').innerHTML = themes.length ? themes.slice(0, 6).map((theme, index) => `<a href="theme_detail.html?theme=${encodeURIComponent(theme.name)}" class="glass-card rounded-xl p-6 hover-card"><div class="mb-4 flex items-center justify-between"><span class="text-3xl">${icons[index % icons.length]}</span><span class="text-2xl font-bold text-cyan-400">${theme.count}</span></div><h3 class="mb-2 text-lg font-semibold text-white">${this.escape(theme.name)}</h3><div class="flex items-center justify-between text-sm"><span class="text-gray-400">近 90 天论文</span><span class="${directionColor[theme.direction] || 'text-gray-500'}">${this.escape(directionLabel[theme.direction] || '样本不足')}${typeof theme.delta === 'number' ? ` (${theme.delta >= 0 ? '+' : ''}${theme.delta})` : ''}</span></div></a>`).join('') : '<p class="text-gray-500">暂无同时具备主题和发布日期的近期论文数据。</p>';
+                this.renderCharts(themes, data.trend || [], data.keywords || []);
+            },
+            renderCharts(themes, trend, keywords) {
+                if (!themes.length) this.empty('theme-pie-chart', '暂无主题统计数据'); else { const chart = echarts.init(document.getElementById('theme-pie-chart')); chart.setOption({tooltip:{trigger:'item'},legend:{bottom:0,textStyle:{color:'#d1d5db'}},series:[{type:'pie',radius:['35%','65%'],data:themes.map(item=>({name:item.name,value:item.count})),label:{color:'#e5e7eb'}}]}); this.charts.theme=chart; }
+                if (!trend.length || !themes.length) this.empty('trend-line-chart', '暂无可用于主题热度趋势的近期论文数据'); else { const palette = ['#22d3ee', '#a78bfa', '#34d399', '#fbbf24', '#fb7185']; const chart = echarts.init(document.getElementById('trend-line-chart')); chart.setOption({tooltip:{trigger:'axis'},legend:{top:0,textStyle:{color:'#d1d5db'}},grid:{left:42,right:16,top:48,bottom:30},xAxis:{type:'category',data:trend.map(item=>item.month),axisLabel:{color:'#9ca3af'}},yAxis:{type:'value',minInterval:1,axisLabel:{color:'#9ca3af'},splitLine:{lineStyle:{color:'#374151'}}},series:themes.slice(0, 5).map((theme, index)=>({name:theme.name,type:'line',smooth:true,data:trend.map(item=>item[theme.name] || 0),lineStyle:{color:palette[index]},itemStyle:{color:palette[index]}}))}); this.charts.trend=chart; }
+                if (!keywords.length) this.empty('keyword-cloud-chart', '暂无标题、摘要或关键词数据'); else { const chart = echarts.init(document.getElementById('keyword-cloud-chart')); chart.setOption({tooltip:{},series:[{type:'wordCloud',gridSize:8,sizeRange:[14,52],rotationRange:[0,0],shape:'circle',textStyle:{color:()=>['#22d3ee','#a78bfa','#60a5fa','#34d399'][Math.floor(Math.random()*4)]},data:keywords}]}); this.charts.keywords=chart; }
+                window.addEventListener('resize', () => Object.values(this.charts).forEach(chart => chart.resize()));
+            }
+        };
+        
+        // 页面加载后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            crawlerUtils.init();
+            dashboard.init();
+            dailyBriefing.init();
+        });
+    </script>
+</body>
+</html>

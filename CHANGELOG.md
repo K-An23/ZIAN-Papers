@@ -1,0 +1,366 @@
+# 变更记录
+
+## 2026-09-02: 论文全文总结、批量选择重新总结、嵌套主题目录与日报模型下拉
+
+### 论文总结改为基于 PDF 全文（会议论文集 / 主题详情 / 一键总结均生效）
+- 后端 `/api/v1/papers/{id}/summarize` 默认先下载论文 PDF（arXiv 摘要页链接自动归一化为 PDF 直链），使用 `pypdf` 抽取全文文本后再调用 LLM，不再只依据标题 + 摘要生成总结。
+- 新增 `backend/app/services/pdf_fulltext.py`：带超时与大小上限的流式下载、参考文献/致谢章节截断、空白折叠，抽取文本按 PDF URL 哈希缓存到 `backend/cache/pdf_text/`，重复总结直接复用缓存。
+- PDF 缺失/下载失败/扫描版等场景**不再静默降级为摘要总结**：全文模式下后端直接返回总结失败（`success=false`，`code=PDF_NOT_AVAILABLE` / `PDF_FETCH_FAILED`），失败原因写入该论文“总结失败”详情，本次不调用 LLM、不覆盖已有总结；响应成功时附 `content_source=full_text`。超长正文改为“前 75% + 后 25%”截断，保留引言/方法与结论。
+- 总结设置面板新增「总结依据」下拉：`PDF 全文（下载后总结）`（默认）/ `仅标题 + 摘要`，通过请求字段 `use_full_text` 控制；内置总结提示词同步说明“正文可能为 PDF 全文抽取文本”。
+- `requirements.txt` 新增 `pypdf>=4.0.0`；单测请求显式 `use_full_text: false`，避免测试环境触发真实 PDF 下载。
+
+### 批量重新总结改为“先进入选择模式再执行”（会议论文集页）
+- 论文卡片勾选框不再常驻：点击「📋 批量重新总结」后才进入选择模式并显示勾选框，提供「☑️ 全选（全部页）」（分页拉取当前筛选条件下全部论文并勾选）与「✖ 取消」（清空勾选并恢复点击前状态）。
+- 「🔄 重新总结选中」在勾选后可用，强制覆盖所选论文（跨页/跨库）；完成后自动退出选择模式并刷新卡片。
+- 「🤖 一键总结」保持原语义（只处理未总结/失败论文）；「批量重新总结」按勾选强制覆盖；共用 Worker 池并发逻辑与进度条/取消。
+- 主题详情页与会议论文集页交互一致（先进入选择模式再勾选执行）；两页均支持「总结依据」切换。
+
+### 主题目录支持嵌套子文件夹 + 右键菜单关闭修复（themes.html）
+- 主题分组新增 `parent_id` 字段：文件夹右键菜单新增「📁 新建子文件夹」，可无限层级；创建子文件夹后自动展开父目录；文件夹删除时级联删除其子文件夹（主题自动移入未分组）。
+- 树渲染改为递归：子文件夹按层级缩进显示，点击文件夹会展示其直接主题及所有后代文件夹内主题；“移动到分组”菜单按层级缩进列出所有文件夹。
+- 修复右键菜单点击菜单外区域/滚动/窗口缩放/Esc 时不消失的问题（绑定全局关闭事件）。
+
+### arXiv API 连接失败修复（WinError 10054 连接被重置）
+- 根因：`.env` 中 `ARXIV_BASE_URL` 使用了明文 `http://export.arxiv.org`，部分网络会对该明文连接直接 RST；日志表现为 `<urlopen error [WinError 10054] 远程主机强迫关闭了一个现有的连接>`。
+- `arxiv_service.py` 统一批量获取逻辑：请求按候选地址依次重试（用户配置地址 → 同地址 https 变体 → https://export.arxiv.org/api/query → https://arxiv.org/api/query），429 限流时不打备用节点；错误日志与异常附带具体尝试过的 URL，便于继续排查。
+- 新增 `ARXIV_PROXY` 显式代理支持（`ArxivConfig.proxy`，`.env` 中配置如 `http://127.0.0.1:7890`），配置后所有 arXiv 请求固定走该代理；实测本机网络即使 https 直连仍被重置（WinError 10054），开启代理软件并填写 `ARXIV_PROXY` 后即可连通（已用本地 mock arXiv 服务端到端验证：HTTP 200、正确解析论文条目）。
+- `.env` / `.env.example` 将 `ARXIV_BASE_URL` 改为 `https://export.arxiv.org/api/query`，并补充 `ARXIV_PROXY` 注释说明。
+
+### 系统配置：AI 每日情报总结模型下拉简化
+- 「AI 每日情报总结设置」的总结模型下拉只列出所选 API 配置档案“可选模型列表”中填写的模型（不再提供“默认模型 / 自定义”等选项）；档案未配置模型时给出提示文案。
+
+### 同日补充调整（按用户反馈）
+- **批量总结执行引擎抽为共享模块**：新增 `backend/static/batch-summarize.js`，会议论文集页与主题详情页共用同一套实现（并发 Worker 池、进度条、取消、force 语义、失败标记、并发数读写与 localStorage 记忆）；主题详情页的批量总结从“串行 + 300ms”升级为与会议页相同的默认并发 10 执行，并补齐「批量并发数」设置项，两页并发设置互通。
+- **批量重新总结入口精简**：会议论文集页不再单独占一整行，改为在「🤖 一键总结」旁边新增一个「📋 批量重新总结」按钮；点击后卡片出现勾选框，按钮就地变为「✖ 取消」，并仅在旁边多出「☑️ 全选（全部页）」「🔄 重新总结选中」两个按钮；再次点击“✖ 取消”瞬间恢复点击前状态。
+- **移除「🔄 全部重新总结」**：会议论文集页与主题详情页均删除该按钮及其逻辑（用户不需要该入口；强制覆盖全部论文请改用“批量重新总结 → 全选”）。
+- **主题详情页与会议论文集页批量总结交互保持一致**：主题详情页同样改为“一键总结 + 批量重新总结”按钮布局，勾选框仅在进入选择模式后出现，取消为纯前端重绘、无加载闪烁。
+- **修复“取消后页面闪一下加载中”**：原实现取消时会触发一次整页网络刷新（出现加载占位）；现改为纯前端内存重绘（合并已更新的总结/主题后直接渲染当前页），无网络请求、无闪烁。
+- **主题卡片新标签页打开**：themes.html 点击主题卡片或右键“查看详情”改为 `window.open(..., '_blank')` 在新标签页打开 `theme_detail.html`，当前主题列表页保持不变。
+- **文件夹行内「＋」按钮**：每个文件夹（含子文件夹）右侧新增 `＋` 小按钮，点击即“在此文件夹下新建子文件夹”（与右键菜单一致）；修复此前自测中“新建子文件夹跑到同级”的根因 —— 旧后端进程未加载 `parent_id` 支持，重启后端后生效。
+
+---
+
+## 2026-08-26: 论文总结后自动提取、AI 对话与调用可观测性
+
+### 统一论文智能处理流程
+- 实际重新总结成功后，后端会使用本次选定的 API 档案和模型自动执行结构化提取，保存元数据、核心问题、实验现象和问题—解决手段，并随后尝试同步至全局知识库；缓存命中不触发该流程。
+- `papers` 持久化最近成功总结的 API 档案、供应商和模型名称；历史论文手动重新提取、论文 AI 对话和对话融合总结按“请求显式配置 → 已保存总结配置”选择模型，未找到时明确提示用户配置，避免静默回退到环境变量默认模型。
+- 提取任务持久化 `pending`、`completed`、`failed` 及错误信息；“processing”是页面请求期间的临时展示。重新总结接口在实际执行提取时同步返回提取结果。论文提取字段写回与全局知识库发布不是原子事务。
+
+### 交互与用量观测
+- 会议论文集与主题详情的论文弹窗统一为“AI 总结 / 提取结果 / AI 对话”三个标签；支持查看、编辑并同步提取结果，围绕论文多轮问答，以及将最近 AI 回复融入并保存总结。
+- LLM 用量记录新增场景维度；用量概览按场景汇总并展示当日统计、近期调用与模型汇总，区分论文总结、自动/手动提取、论文对话和对话融合总结。该统计是运行观测缓存，Token 可能为估算值，业务快照缓存与 Provider Token 缓存分开理解。
+
+### 文档与验证
+- 更新 `README.md`、`docs/页面功能说明书.md` 和 `docs/系统技术架构与迁移部署手册.md`，说明端到端流程、接口、状态语义、迁移验收和故障检查。
+- `backend/tests/test_summary_extraction_flow.py` 覆盖重新总结使用所选模型自动提取、基础提取结果写回，以及缺少已保存总结模型时的手动重提取提示；不覆盖缓存命中、全局发布失败、真实 Provider、跨库迁移和用量文件并发等边界。
+
+---
+
+
+## 2026-08-24: 跨平台迁移与部署能力补充
+
+### 可移植性与持久化
+- `backend/app/config.py` 新增 `ZIAN_RUNTIME_SETTINGS_PATH`，可将系统配置页保存的 API 档案、LLM 设置和提示词从代码目录解耦到独立持久化位置
+- Docker Compose 新增 `runtime/` → `/app/runtime` 挂载，并为容器设置 `ZIAN_DB_DIR=/app/db`、`ZIAN_RUNTIME_SETTINGS_PATH=/app/runtime/runtime_settings.json`，容器重建后保留业务数据库和页面运行时配置
+- `.env.example` 补充数据目录、运行时配置路径及 LLM 环境变量说明，包含 Windows、Linux/macOS 的路径示例
+- `.gitignore` 显式忽略 `runtime/`、`runtime_settings.json` 及 SQLite 备份文件，防止 API Key 和业务数据意外提交
+
+### 文档
+- 新增 `docs/系统技术架构与迁移部署手册.md`，说明当前架构、数据/API 配置解耦边界、最小与完整打包范围、首次部署顺序、Docker、macOS、Linux、Windows 部署、备份恢复、升级回滚及验收清单
+- `README.md` 的环境配置和 Docker 部署章节补充持久化目录、健康检查与迁移手册入口
+
+### 测试
+- `backend/tests/test_config.py` 新增运行时配置路径环境变量覆盖测试
+
+---
+
+## 2026-08-24: 新增全量页面功能说明书
+
+### 文档沉淀
+- 新增 `docs/页面功能说明书.md`，覆盖当前 8 个用户页面：仪表盘、会议论文集、主题管理、主题详情、论文检索、实验现象、问题解决和系统配置
+- 每个页面均记录访问路径、职责、URL 参数、功能触发控件、操作结果、关联 API、异常/后台状态和页面跳转关系
+- 补充公共组件说明（API 客户端、统一弹窗、状态持久化、Markdown/KaTeX 渲染、主题样式）、全局失败处理约定、页面间参数传递和 API 归属对照
+- 系统配置部分明确三类定时任务均在加载时通过 `GET /api/v1/scheduler/all` 回填配置，保存时分别调用对应的 POST 调度接口
+
+### 涉及文件
+- `docs/页面功能说明书.md` — 新增页面功能与使用说明
+
+---
+
+## 2026-08-22: 大规模系统测试框架建立与修复（191 个测试用例）
+
+### 新增测试框架
+- **conftest.py 全局测试夹具**：新建 `backend/tests/conftest.py`，包含会话级临时数据库、自动回滚会话、FastAPI TestClient、样本论文数据、服务实例等完整 fixture 体系
+- **autouse `ensure_test_db` 夹具**：解决 `TestClient` 退出时触发 FastAPI lifespan `close_all()` 导致后续测试引擎丢失的问题，在每个测试开始前自动检查并重新初始化测试引擎
+- **自动化执行脚本**：新建 `scripts/run_system_tests.sh`，支持 nohup 后台运行、日志时间戳、HTML 覆盖率报告、结果分析摘要
+
+### 测试文件清单（10 个文件，191 个用例）
+
+| 模块 | 测试文件 | 用例数 | 说明 |
+|------|---------|--------|------|
+| 配置管理 | `test_config.py` | 20 | AppConfig/DatabaseConfig/ArxivConfig/SchedulerConfig 字段验证、边界值、LLM 配置属性 |
+| 数据库 | `test_database.py` | 18 | 多引擎管理、FTS5 虚拟表与同步触发器、会话 commit/rollback、库元数据 |
+| 异常处理 | `test_exceptions.py` | 20 | 自定义异常类体系、错误码、HTTP 状态码映射、异常处理器、继承关系 |
+| 主题标签 | `test_theme_tags.py` | 24 | 多主题分隔符编解码、去重保序、SQL 辅助函数、增删改查 |
+| 论文服务 | `test_paper_service.py` | 20 | 搜索（RRF/FTS5 查询构建）、CRUD、统计、按主题检索 |
+| 自定义库服务 | `test_library_service.py` | 20 | 库 CRUD、引擎管理、论文增删改查、分页 |
+| API 健康检查 | `test_api_health.py` | 11 | 健康检查、文档重定向、OpenAPI schema、CORS、Gzip、异常处理 |
+| 论文 API | `test_api_papers.py` | 18 | 搜索/详情/更新/统计/总结状态 HTTP 集成 |
+| 自定义库 API | `test_api_libraries.py` | 13 | 库管理/论文管理 HTTP 集成 |
+| 主题 API | `test_api_themes.py` | 7 | 主题列表/论文/统计/关联图/重命名 HTTP 集成 |
+
+### 关键修复
+- **数据库引擎丢失**：`TestClient` 退出时触发 `lifespan` 的 `shutdown` 事件，调用 `db_manager.close_all()` 清空所有引擎，导致后续测试报 `AttributeError: 'NoneType' object has no attribute 'connect'`
+  - 修复：在 `conftest.py` 中添加 `@pytest.fixture(autouse=True) def ensure_test_db()`，每个测试运行前检查 `db_manager.engines` 和 `db_manager._initialized`，若为空则重新调用 `_setup_test_database()` 恢复引擎
+- **AppConfig 实例化失败**：`AppConfig` 使用 Pydantic Settings `alias` 映射环境变量，直接通过字段名赋值（如 `AppConfig(llm_provider="openai")`）会触发 `ValidationError`
+  - 修复：改用字典解包方式传入 alias 键名：`AppConfig(**{"LLM_PROVIDER": "openai", ...})`
+- **API 状态码预期错误**：`test_rename_theme_invalid_name` 预期 HTTP 400，但 Pydantic 验证失败实际返回 422
+  - 修复：根据 FastAPI/Pydantic 实际行为修正预期状态码为 422
+
+### 涉及文件
+- `backend/tests/conftest.py` — 全局测试夹具（新建）
+- `backend/tests/test_config.py` — 配置管理测试（新建）
+- `backend/tests/test_database.py` — 数据库管理测试（新建）
+- `backend/tests/test_exceptions.py` — 异常处理测试（新建）
+- `backend/tests/test_theme_tags.py` — 主题标签工具测试（新建）
+- `backend/tests/test_paper_service.py` — 论文服务测试（新建）
+- `backend/tests/test_library_service.py` — 自定义库服务测试（新建）
+- `backend/tests/test_api_health.py` — API 健康检查测试（新建）
+- `backend/tests/test_api_papers.py` — 论文 API 集成测试（新建）
+- `backend/tests/test_api_libraries.py` — 自定义库 API 集成测试（新建）
+- `backend/tests/test_api_themes.py` — 主题 API 集成测试（新建）
+- `scripts/run_system_tests.sh` — 自动化测试执行脚本（新建）
+- `README.md` — 更新"运行测试"章节，添加测试覆盖范围明细表
+
+### 试跑验证
+- 通过: **191/191**（100%）
+- 耗时: 6.23s
+- 总覆盖率: 42%（核心模块 `theme_tags.py` 100%、`exceptions.py` 99%、`models/theme.py` 100%、`models/library.py` 100%、`main.py` 95%）
+- 日志: `logs/system_test_20260822_132605.log`
+- HTML 覆盖率报告: `backend/htmlcov/index.html`
+
+---
+
+## 2026-08-16: 系统配置按钮逐项测试（Item 26 / 第7节）
+
+### 修复
+- **测试请求体格式修正**：对齐后端 Pydantic 模型，修复 6 处不匹配：
+  - `crawl-schedule` POST: `{hour, minute}` — 旧测试错误发送 `{hour, enabled}`
+  - `daily-briefing-schedule` POST: `{hour, minute}` — 旧测试错误发送 `{hour, enabled}`
+  - `data-source-check-schedule` POST: `{interval_hours}` — 旧测试错误包含 `enabled`
+  - `api-profiles` POST: `models: List[str]` — 旧测试错误使用 `model: str`
+  - `prompts/paper-summary` PUT: `{content}` — 旧测试错误使用 `{prompt}`
+  - `prompts/paper-summary` GET: 响应字段为 `content` — 旧测试错误读取 `prompt`
+- **TestClient 生命周期修正**：改用 `with TestClient(app) as client` 上下文管理器模式，确保 FastAPI lifespan 事件被触发（`init_scheduler()` 等启动逻辑在 lifespan 中执行）
+
+### 测试覆盖（17 个用例）
+- **Tab 1 数据采集**（7 项）: T7.1.1 爬虫定时设置 / T7.1.2 不同小时 / T7.1.3 设置+GET验证 / T7.1.4 数据源状态刷新 / T7.1.5 后台任务列表 / T7.1.7 日报定时 / T7.1.8 检测定时
+- **Tab 2 API 配置**（4 项）: T7.2.1 创建API档案 / T7.2.3 Provider列表 / T7.2.5 LLM用量 / T7.2.7 提示词保存恢复
+- **Tab 3 系统监控**（4 项）: T7.3.1 系统状态(CPU/内存) / T7.3.4 日志列表 / T7.3.5 日志级别过滤 / T7.3.6 CSS语法
+- **Tab 4 用户设置**（2 项）: T7.4.1 保存偏好 / T7.4.2 读取验证持久化
+
+### 涉及文件
+- `tests/test_system_config.py` — 重写测试脚本，修正全部请求格式
+- `scripts/test_system_config.sh` — 执行入口脚本
+
+### 试跑验证
+- 通过: 17/17
+- 日志：`logs/test_system_config_20260816_002910.log`
+
+## 2026-08-15: 数据库结构确认与查看面板（Item 25 / 第2.7节）
+
+### 新功能
+- **`print_schema()` 方法**：`DatabaseManager` 新增方法，返回所有数据库的完整结构信息（表、列、索引、触发器），并在日志中输出摘要
+- **`GET /api/v1/system/db-schema` 增强**：API 端点改为调用 `print_schema()`，返回结构包含索引和触发器信息（之前只返回表和列）
+- **前端数据库结构查看面板**：系统配置页面 → 系统监控标签 → 新增"数据库结构"面板，展示所有数据库的表结构（列名/类型/非空/主键）、记录数、索引列表、触发器列表
+- **`DATABASE_SCHEMA.md` 文档**：新建完整数据库结构文档，记录所有表 DDL、索引、触发器、自定义库差异
+
+### 涉及文件
+- `backend/app/core/database.py` — 新增 `print_schema()` 方法
+- `backend/app/api/v1/system.py` — `get_db_schema` 端点改为调用 `print_schema()`
+- `backend/static/config.html` — 新增数据库结构查看面板 + `loadDbSchema()` 方法
+- `docs/DATABASE_SCHEMA.md` — 新建结构文档
+- `tests/test_db_schema.py` — 新增测试脚本（6 个用例）
+- `scripts/test_db_schema.sh` — 执行入口脚本
+
+### 试跑验证
+- T2.7.1 API 返回 1 个数据库（arxiv: 8 表, 11 索引, 3 触发器）✓
+- T2.7.2 papers 表基础字段完整 ✓
+- T2.7.3 FTS5 虚拟表 + 同步触发器（papers_fts_ai/ad/au）✓
+- T2.7.4 索引完整（idx_papers_year/theme/title）✓
+- T2.7.5 代码 DDL 与实际结构对比一致 ✓
+- 通过: 6/6
+- 日志：`logs/test_db_schema_20260815_231756.log`
+
+## 2026-08-15: 自定义库编辑功能测试与预设库保护（Item 24 / 第2.1节）
+
+### 新功能
+- **预设库 403 保护**：PUT `/api/v1/custom-libraries/{lib_id}` 和 DELETE 端点增加校验——如果 `lib_id` 为预设会议库（arxiv/cvpr 等），返回 HTTP 403 而非 404，明确区分"不允许修改"和"不存在"
+- **`is_custom` 字段**：`LibraryService.get_libraries()` 返回的自定义库标记 `is_custom: True`；`DatabaseManager.get_libraries()` 返回的预设库标记 `is_custom: False`，前端据此控制右键菜单和编辑按钮显示
+
+### 涉及文件
+- `backend/app/api/v1/custom_libraries.py` — `update_library`、`delete_library` 增加预设库 403 保护
+- `backend/app/services/library_service.py` — `get_libraries()` 增加 `is_custom: True`
+- `backend/app/core/database.py` — `get_libraries()` 增加 `is_custom: False`
+- `tests/test_custom_lib_edit.py` — 新增端到端测试脚本（14 个用例）
+- `scripts/test_custom_lib_edit.sh` — 执行入口脚本
+
+### 试跑验证
+- T2.1.1 重命名自定义库 ✓ | T2.1.2 编辑论文标题 ✓ | T2.1.3 编辑PDF链接 ✓
+- T2.1.4 编辑论文年份 ✓ | T2.1.5 编辑主题标签 ✓ | T2.1.6 取消编辑不变 ✓
+- T2.1.7 编辑后持久化 ✓ | T2.2.1 预设库重命名403 ✓ | T2.2.2 预设库删除403 ✓
+- T2.2.3 自定义库API重命名 ✓ | T2.2.4 is_custom字段 ✓ | API编辑论文 ✓
+- 通过: 14/14
+- 日志：`logs/test_custom_lib_edit_20260815_231237.log`
+
+## 2026-08-15: 年份选择功能动态化与 2025 论文验证（Item 23）
+
+### 新功能
+- **前端年份列表动态化**：`conferences.html` 的 `renderConferences()` 新增从后端 `GET /api/v1/papers/libraries` 获取实际可用年份，与硬编码年份合并去重后更新 `CONF_CONFIG`，确保新增年份（如 2027）自动出现在年份选择器中
+- **新增 API 客户端方法**：`api.papers.getLibraries()` 调用后端获取所有论文库及其可用年份
+
+### 验证结果
+- arxiv 数据库已有 2025 年论文 257 篇，2026 年 64487 篇
+- 后端 `get_libraries()` 正确返回 `years=[2026, 2025, 2024, 2023, 2022, 2021, 2020]`
+- `GET /api/v1/papers/search?conference=arxiv&year=2025` 正确返回 2025 年论文
+- 年份过滤逻辑（`WHERE year = :year`）验证通过，返回论文年份均为 2025
+- 前端 `CONF_CONFIG.arxiv.years` 已包含 2025 和 2026
+
+### 涉及文件
+- `backend/static/api-client.js` — 新增 `papers.getLibraries()`
+- `backend/static/conferences.html` — `renderConferences()` 新增动态年份更新逻辑
+- `tests/test_year_filter.py` — 新增年份筛选测试脚本
+
+## 2026-08-15: 主题关联分析接入真实数据（Item 22）
+
+### 新功能
+- **主题关联图数据 API**：新增 `GET /api/v1/themes/relationships` 端点，基于论文 theme 字段的真实共现数据计算主题间关联度
+- **后端共现统计算法**：`theme_service.py` 新增 `get_theme_relationships()` 方法，扫描所有论文的 theme 字段（`|` 分隔多值），统计两两主题共现次数，归一化为 0-1 关联强度
+- **前端关系图接入真实数据**：`themes.html` 的 `initThemeRelationChart()` 从 `Math.random()` 随机数据改为调用后端 API，节点大小与论文数成正比，边宽度与关联强度成正比
+
+### 设计要点
+- 共现统计使用 `itertools.combinations` 保证有序对，避免重复计数
+- 边按共现次数降序排列，限制最多返回 200 条避免图过于密集
+- 有边时过滤孤立节点减少视觉噪声；无边时保留所有节点展示主题分布
+- 前端 tooltip 展示节点论文数、边的共现次数和关联强度百分比
+- 加载中/无数据/错误状态均有对应 UI 提示
+
+### 涉及文件
+- `backend/app/models/theme.py` — 新增 `ThemeRelationshipNode`、`ThemeRelationshipLink`、`ThemeRelationshipGraph` 模型
+- `backend/app/services/theme_service.py` — 新增 `get_theme_relationships()` 方法
+- `backend/app/api/v1/themes.py` — 新增 `GET /themes/relationships` 端点
+- `backend/static/api-client.js` — 新增 `api.themes.getRelationships()`
+- `backend/static/themes.html` — `initThemeRelationChart()` 改为 async + 真实 API 调用
+- `tests/test_theme_relationships.py` — 新增测试脚本
+
+### 试跑验证
+- Service 层：返回 5 个节点（5 个主题），0 条边（当前数据库每篇论文只有一个主题，无共现）
+- API 层：HTTP 200，success=True，返回合法的 nodes/links 结构
+- 日志：`tests/test_theme_relationships.py` 输出
+
+## 2026-08-15: 仪表盘逻辑梳理和改动（Item 21）
+
+### 新功能
+- **仪表盘统计缓存（TTL 5 分钟）**：`dashboard_service.py` 新增内存缓存，避免每次打开页面都全表扫描；在论文保存、总结更新、主题变更时自动清除缓存
+- **仪表盘热门主题排序依据说明**：前端在主题预览区域添加排序依据提示文字
+
+### Bug 修复
+- `theme_service.py:117`：`current_year = 2024` 硬编码改为 `datetime.now().year`，修复"近期"论文计算年份不随时间滚动的问题
+- `daily_briefing_service.py`：Hacker News 200 条 story 详情从串行改为并发（20 线程 `ThreadPoolExecutor`），大幅减少日报生成中 HN 抓取耗时
+
+### 涉及文件
+- `backend/app/services/dashboard_service.py` — 新增 `_CACHE_TTL_SECONDS`、`overview(use_cache)` 缓存逻辑、`invalidate_cache()` 方法
+- `backend/app/services/theme_service.py` — `current_year` 改为动态获取
+- `backend/app/services/daily_briefing_service.py` — `_fetch_hacker_news` 并发化，新增 `_fetch_hn_stories_concurrent`
+- `backend/app/services/arxiv_service.py` — `save_papers` 后调用 `DashboardService.invalidate_cache()`
+- `backend/app/services/paper_service.py` — `update_paper_summary`/`update_paper_theme` 后调用 `DashboardService.invalidate_cache()`
+- `backend/static/index.html` — 热门主题预览区域添加排序依据说明
+
+### 试跑验证
+- `GET /api/v1/dashboard/overview` 第一次 4.9ms → 第二次 1.8ms（缓存命中）
+- `theme_service.get_theme_statistics('deep learning')` 正常返回
+- 日志：`/tmp/zian_dashboard_test.log`
+
+## 2026-08-13: 现象/解决方案与论文检索结合（Item 20）
+
+### 新功能
+- **论文检索结果增加提取标签**：搜索结果卡片异步加载关联的现象和解决方案标签（🔬 N 个相关现象 / 💡 N 个解决方案），点击跳转到对应页面并自动筛选
+- **新增后端端点 `GET /api/v1/extraction/by-paper/{paper_id}`**：返回论文关联的所有实验现象和问题-解决方案
+- **现象/解决方案页面支持 `highlight_paper` URL 参数**：从论文检索页跳转后自动筛选关联记录
+
+### Bug 修复
+- `solutions.html`：`marked.setOptions` 的 `sanitize` 从 `false` 改为 `true`，修复 XSS 风险
+- `solutions.html` / `phenomena.html`：`highlightKeywords()` 增加正则特殊字符转义，修复正则注入风险
+- `phenomena.html`：搜索改为后端过滤（`getPhenomena(search)`），不再全量拉取后前端过滤
+- `api-client.js`：`getPhenomena()` 方法增加可选 `search` 参数，支持后端搜索
+
+### 涉及文件
+- `backend/app/models/extraction.py` — 新增 `PaperExtractionSummary`、`PaperPhenomenonBrief`、`PaperSolutionBrief` 模型
+- `backend/app/services/extraction_service.py` — 新增 `get_by_paper_id()` 方法
+- `backend/app/api/v1/extraction.py` — 新增 `GET /by-paper/{paper_id}` 端点
+- `backend/static/api-client.js` — 新增 `getByPaperId()`，更新 `getPhenomena()` 支持搜索
+- `backend/static/search.html` — 搜索结果卡片增加提取标签
+- `backend/static/phenomena.html` — 修复正则注入、搜索改后端过滤、支持 highlight_paper
+- `backend/static/solutions.html` — 修复 XSS 和正则注入、支持 highlight_paper
+
+### 试跑验证
+- `GET /extraction/by-paper/test123` → 返回空结果（正常）
+- `GET /extraction/phenomena?search=test` → 后端过滤正常
+- 日志：`logs/test_extraction_api_*.log`
+
+## 2026-08-12: 一键总结并发重构（Worker 池模式）
+
+### 性能优化
+- `doBatchSummarize` 从串行 `await` 循环重构为 **Worker 池并发调度**模式
+  - 多个 worker 共享游标 `nextIndex`，每个 worker 串行处理自己取到的论文，worker 之间并行执行
+  - 相比"一次性起 N 个 Promise.all"，worker 池能保证任意时刻同时在途的请求数恒定为 concurrency，处理快的 worker 自动取下一篇
+- 并发数默认 **10**，可在会议页面「总结设置」面板的「批量并发数」输入框中调整（范围 1–20）
+- 并发数通过 `localStorage` 持久化（key: `zian_summary_concurrency`），页面刷新后自动恢复
+- 并发数自动限制为不超过待处理论文总数，避免空转
+
+### 取消逻辑
+- 取消按钮在并发模式下能正确中止所有 worker
+- 每个 worker 循环顶部检查 `isCancelled` 标志，已发出的在途请求完成后即停止取下一篇
+- 取消后进度条显示已完成数量和成功/失败统计
+
+### 缓存绕过
+- 对「总结失败」的论文重试时自动设置 `force: true`
+- 绕过后端「已有总结直接返回缓存」分支，确保真正重新调用 LLM
+
+### 状态同步
+- `processOnePaper` 成功后同步更新 `window.papersData[paper.id].summary`、`window.paperSummaries`、`window.paperFailed`
+- 避免翻页/重渲染时卡片回退为旧的失败状态
+- 实时更新卡片总结徽章与主题标签
+
+### 试跑脚本
+- 新增 `scripts/test_batch_summarize.py`：模拟前端 Worker 池逻辑，支持 `--concurrency`/`--size`/`--conference`/`--force` 参数，带 `tqdm` 进度条，日志写入 `logs/`
+- 新增 `scripts/run_batch_summarize_test.sh`：nohup 后台执行入口，自动创建日志目录并输出 PID
+- 试跑验证：2 篇论文并发总结（缓存模式 0s / force 模式 67s+120s），并发逻辑正常
+
+---
+
+## 2026-08-11: 修复会议论文集一键总结失败状态不刷新 & 增强自定义论文库编辑
+
+### 问题修复
+- 修复"一键总结"点击后显示成功，但失败论文卡片仍显示"❌ 总结失败"的问题
+- 新增 `isFailedSummaryText` 辅助函数，在循环内按论文状态动态设置 `force: true`
+- 同步全局状态到 `regenerateSummary`、`saveSummary`、`updateCardFailedStatus`
+
+### 功能增强
+- 自定义论文库支持编辑论文详情
+- 非自定义库的会议名称不可编辑，仅自定义库显示"✏️ 编辑"按钮
+- 所有共享 JS 版本号统一升级至 `?v=20260811-1`
+
+---
+
+## 2026-08-09: 全面修复前后端 API 调用与补全后端接口
+
+### 后端新增
+- 新增 `custom_libraries` 模块（模型/服务/路由）
+- 补齐 `extraction` 模块的现象/方案 CRUD 与合并接口
+- `api-client.js` 大幅扩充
+
+### 前端修复
+- 所有直接 `fetch` 调用统一替换为 `api-client.js` 封装方法
+- `apiRequest` 改进错误处理

@@ -1,0 +1,1838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统配置 - 学术论文动态分析平台</title>
+    <!-- 全站主题偏好初始化脚本；深浅色切换功能当前暂未开放 -->
+    <link rel="stylesheet" href="theme.css?v=20260802-2">
+    <script src="theme-init.js?v=20260811-1"></script>
+    <script src="state-persist.js?v=20260811-1"></script>
+    <script src="render-utils.js?v=20260811-1"></script>
+    <script src="api-client.js?v=20260902-1"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .hover-card {
+            transition: all 0.3s ease;
+        }
+        
+        .hover-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 40px rgba(0, 212, 255, 0.2);
+        }
+        
+        /* text-gradient 已由公共 theme.css 统一为青-蓝-紫渐变 */
+        
+        .nav-link {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .nav-link:hover {
+color: #22d3ee;
+        }
+
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+background: #22d3ee;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #00ff00;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .config-tab {
+            transition: all 0.3s ease;
+            border-bottom: 2px solid transparent;
+        }
+        
+        .config-tab.active {
+            background: rgba(34, 211, 238, 0.1);
+            border-bottom-color: #22d3ee;
+            color: #22d3ee;
+        }
+        
+        .config-tab:hover {
+            background: rgba(34, 211, 238, 0.05);
+        }
+        
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+        }
+        
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #4b5563;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background-color: #22d3ee;
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        
+        .log-entry {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        
+        .log-info { color: #6b7280; }
+        .log-success { color: #10b981; }
+        .log-warning { color: #f59e0b; }
+        .log-error { color: #ef4444; }
+        
+        .progress-bar {
+            height: 6px;
+            background: #374151;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #22d3ee, #06b6d4);
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+
+/* 浅色模式的覆盖样式已提取为全站公共文件 backend/static/theme.css。
+深浅色切换功能当前处于开发中，界面仅保留禁用的入口，不在本页处理主题切换。 */
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-6">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文集</a>
+                        <a href="index.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="themes.html" onclick="goToThemes(event)" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="phenomena.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">实验现象</a>
+                        <a href="solutions.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">问题解决</a>
+                        <a href="config.html" class="nav-link active text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <button id="save-all-settings-btn" onclick="configUtils.saveAllSettings()" class="px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-lg font-medium shadow-lg transition-all transform hover:scale-105 flex items-center space-x-2 text-sm">
+                        <span>💾</span>
+                        <span>保存配置</span>
+                    </button>
+                    <div class="flex items-center text-xs text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>系统正常</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要内容 -->
+    <main class="pt-20 pb-8">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <!-- 页面标题 -->
+            <section class="mb-8 fade-in-up">
+                <h1 class="text-4xl font-bold text-white mb-2">系统配置</h1>
+                <p class="text-xl text-gray-300">管理数据采集任务、API设置、系统监控和用户偏好</p>
+            </section>
+
+            <!-- 配置标签页 -->
+            <section class="mb-8 fade-in-up">
+                <div class="glass-card rounded-xl overflow-hidden">
+                    <div class="flex flex-wrap bg-gray-800">
+                        <button onclick="configUtils.switchTab('crawler')" class="config-tab active flex-1 px-6 py-4 text-white font-medium text-center" id="tab-crawler">
+                            🕷️ 数据采集
+                        </button>
+                        <button onclick="configUtils.switchTab('api')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-api">
+                            🔌 API配置
+                        </button>
+                        <button onclick="configUtils.switchTab('system')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-system">
+                            📊 系统监控
+                        </button>
+                        <button onclick="configUtils.switchTab('user')" class="config-tab flex-1 px-6 py-4 text-gray-300 font-medium text-center" id="tab-user">
+                            👤 用户设置
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 数据采集配置 -->
+            <section id="config-crawler" class="config-content fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- 定时任务设置：项目共有 3 个独立的后台定时任务，均由 crawl_scheduler.py 统一调度；
+                         每个任务的时间都可在此单独配置并立即生效（无需重启服务）。 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-2 flex items-center">
+                            <span class="mr-3">⏰</span>
+                            定时任务设置
+                        </h3>
+                        <p class="text-gray-400 text-sm mb-6">以下 3 个定时任务在后台各自独立运行，互不影响；修改时间后点击对应的"保存"按钮即可立即生效。</p>
+
+                        <div class="space-y-6">
+                            <!-- 任务 1：论文库主体（主题库）每日抓取 -->
+                            <div class="p-4 bg-gray-700/60 rounded-lg border border-gray-600">
+                                <h4 class="text-white font-medium mb-1">① 论文库每日抓取</h4>
+                                <p class="text-gray-400 text-xs mb-3">按已配置主题的关键词检索 arXiv 并写入论文库（backend/db/arxiv.db），每天固定执行一次。</p>
+                                <div class="flex items-center space-x-2">
+                                    <input id="crawl-hour" type="number" min="0" max="23" placeholder="HH" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <span class="text-gray-400">:</span>
+                                    <input id="crawl-minute" type="number" min="0" max="59" placeholder="MM" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <span class="text-gray-400 text-sm">24小时制</span>
+                                    <button onclick="scheduleManager.saveCrawlSchedule()" id="crawl-schedule-save-btn" class="ml-auto px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg font-medium transition-colors">保存</button>
+                                </div>
+                                <p id="crawl-schedule-feedback" class="mt-2 text-xs text-gray-500"></p>
+                            </div>
+
+                            <!-- 任务 2：数据源健康检测 -->
+                            <div class="p-4 bg-gray-700/60 rounded-lg border border-gray-600">
+                                <h4 class="text-white font-medium mb-1">② 数据源健康检测</h4>
+                                <p class="text-gray-400 text-xs mb-3">对 arXiv / Hacker News / GitHub Trending / Hugging Face 做真实连通性探测，结果缓存展示于下方「数据源配置」卡片。间隔与零点对齐。</p>
+                                <div class="flex items-center space-x-2">
+                                    <span class="text-gray-400 text-sm">每</span>
+                                    <select id="data-source-check-interval" class="px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                        <option value="1">1</option>
+                                        <option value="2">2</option>
+                                        <option value="3">3</option>
+                                        <option value="4">4</option>
+                                        <option value="6">6</option>
+                                        <option value="8">8</option>
+                                        <option value="12">12</option>
+                                        <option value="24">24</option>
+                                    </select>
+                                    <span class="text-gray-400 text-sm">小时检测一次</span>
+                                    <button onclick="scheduleManager.saveDataSourceCheckSchedule()" id="data-source-schedule-save-btn" class="ml-auto px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg font-medium transition-colors">保存</button>
+                                </div>
+                                <p id="data-source-schedule-feedback" class="mt-2 text-xs text-gray-500"></p>
+                            </div>
+
+                            <!-- 任务 3：AI 每日情报生成 -->
+                            <div class="p-4 bg-gray-700/60 rounded-lg border border-gray-600">
+                                <h4 class="text-white font-medium mb-1">③ AI 每日情报生成</h4>
+                                <p class="text-gray-400 text-xs mb-3">自动抓取热点/开源/论文精选并调用 LLM 批量加工，生成当日日报快照（backend/cache/daily_briefings/），仪表盘直接展示。</p>
+                                <div class="flex items-center space-x-2">
+                                    <input id="briefing-schedule-hour" type="number" min="0" max="23" placeholder="HH" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <span class="text-gray-400">:</span>
+                                    <input id="briefing-schedule-minute" type="number" min="0" max="59" placeholder="MM" class="w-20 px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none text-center">
+                                    <span class="text-gray-400 text-sm">24小时制</span>
+                                    <button onclick="scheduleManager.saveDailyBriefingSchedule()" id="briefing-schedule-save-btn" class="ml-auto px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg font-medium transition-colors">保存</button>
+                                </div>
+                                <p id="briefing-schedule-feedback" class="mt-2 text-xs text-gray-500"></p>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-4 border-t border-gray-600">
+                                <div>
+                                    <h4 class="text-white font-medium">启用自动抓取</h4>
+                                    <p class="text-gray-400 text-sm">按计划自动执行论文抓取任务</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="auto-crawl" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 数据源配置：仅展示项目实际接入的数据源，状态来自后端真实探测，不做任何硬编码 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-2 flex items-center justify-between">
+                            <span class="flex items-center"><span class="mr-3">🌐</span>数据源配置</span>
+                            <button onclick="configUtils.refreshDataSources(true)" id="datasource-refresh-btn" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs rounded-lg font-medium transition-colors flex items-center gap-1">
+                                <span>↻</span><span>重新检测</span>
+                            </button>
+                        </h3>
+                        <p class="text-gray-400 text-sm mb-6">以下为系统实际对接的外部数据源，状态和延迟均来自真实探测请求的结果。后台每 4 小时自动检测一次（与零点对齐），本页面直接展示最近一次检测结果，不会因打开页面而重新探测；如需立即刷新，请点击"重新检测"。</p>
+
+                        <div id="datasource-list" class="space-y-4">
+                            <div class="flex items-center justify-center p-6 text-gray-400 text-sm">
+                                <span class="animate-pulse">正在检测数据源连接状态…</span>
+                            </div>
+                        </div>
+
+                        <p id="datasource-updated-at" class="mt-4 text-xs text-gray-500"></p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between mb-6">
+                            <h3 class="text-xl font-bold text-white flex items-center"><span class="mr-3">🧠</span>向量混合检索配置</h3>
+                            <button id="vector-new-profile" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">新增配置</button>
+                        </div>
+                        <p class="text-gray-400 text-sm mb-5">每份配置生成的向量各自独立存储、互不覆盖；标记为「当前启用」的配置会用于新论文自动补向量与检索融合，其余配置仅在你手动点击「补齐待处理」时才会调用模型——该操作只处理尚未生成向量（或内容已变更）的论文，已生成且未变更的论文不会重复调用模型、不会重新计费。</p>
+                        <div id="vector-profile-feedback" class="hidden mb-4 rounded-lg border px-4 py-3 text-sm"></div>
+                        <div id="vector-profile-list" class="space-y-3"><p class="text-gray-400 text-sm">正在加载向量检索配置…</p></div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 id="vector-form-title" class="text-xl font-bold text-white mb-2 flex items-center"><span class="mr-3">⚙️</span>新增向量检索配置</h3>
+                        <p id="vector-key-hint" class="text-gray-400 text-sm mb-5">填写 Embedding 信息后可先测试连接，再保存为独立配置。</p>
+                        <form id="vector-profile-form" class="space-y-4">
+                            <input id="vector-profile-id" type="hidden">
+                            <div>
+                                <label for="vector-profile-name" class="block text-white text-sm font-medium mb-2">配置名称</label>
+                                <input id="vector-profile-name" required maxlength="100" placeholder="例如 生产环境 v4 向量库" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                            </div>
+                            <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-api-profile">复用 API 配置（可选）</label><select id="vector-profile-api-profile" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></select></div>
+                            <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-key">Embedding API Key</label><input id="vector-profile-key" type="password" placeholder="仅填写时更新，留空保留已保存密钥" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></div>
+                            <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-model">Embedding 模型</label><input id="vector-profile-model" value="text-embedding-v4" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></div>
+                            <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-endpoint">Embedding Endpoint</label><input id="vector-profile-endpoint" value="https://aigc.sankuai.com/v1/openai/native/embeddings" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-rpm">每分钟请求上限（RPM）</label><input id="vector-profile-rpm" type="number" min="1" max="600" value="60" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></div>
+                                <div><label class="block text-gray-300 text-sm mb-2" for="vector-profile-retries">失败最大重试次数</label><input id="vector-profile-retries" type="number" min="0" max="10" value="5" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600"></div>
+                            </div>
+                            <p class="text-xs text-gray-500">RPM 用于主动限速，避免触发网关 429；重试次数针对 429/5xx 瞬时错误做指数退避重试。</p>
+                            <div class="flex flex-wrap items-center gap-3 pt-2">
+                                <button id="vector-save-profile" type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">保存配置</button>
+                                <button id="vector-test-profile" type="button" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors">测试连接</button>
+                                <button id="vector-cancel-edit" type="button" class="hidden px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg font-medium transition-colors">取消编辑</button>
+                                <span id="vector-test-result" class="self-center text-sm text-gray-400"></span>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="mt-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between gap-3 mb-3"><h3 class="text-xl font-bold text-white"><span class="mr-3">📦</span>后台任务中心</h3><button id="background-tasks-refresh" type="button" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs rounded-lg">刷新</button></div>
+                        <p class="text-gray-400 text-sm mb-4">展示主题导入、arXiv 爬取、定时抓取、数据源检查、日报生成及向量任务。任务状态和独立日志持久化在 <code class="text-blue-300">backend/logs/background_tasks/</code>。</p>
+                        <div id="background-task-list" class="space-y-3 max-h-96 overflow-auto"><p class="text-gray-500 text-sm">正在加载后台任务…</p></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- API配置：保留原页面卡片、网格与视觉体系，仅替换为真实 API / Provider 管理 -->
+            <section id="config-api" class="config-content hidden fade-in-up">
+                <div id="api-feedback" class="hidden mb-6 rounded-lg border px-4 py-3 text-sm"></div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <div class="flex items-center justify-between mb-6">
+                            <h3 class="text-xl font-bold text-white flex items-center"><span class="mr-3">🔑</span>API 与 Provider 配置</h3>
+                            <button id="api-new-profile" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">新增 API</button>
+                        </div>
+                        <p class="text-gray-400 text-sm mb-5">维护可供论文总结选择的 API 配置。API Key 只保存于服务端，页面仅显示掩码。</p>
+                        <div id="api-profile-list" class="space-y-3"><p class="text-gray-400 text-sm">正在加载 API 配置…</p></div>
+                    </div>
+
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 id="api-form-title" class="text-xl font-bold text-white mb-2 flex items-center"><span class="mr-3">⚙️</span>新增 API 配置</h3>
+                        <p id="api-key-hint" class="text-gray-400 text-sm mb-5">填写 API 信息后可先测试连接，再保存为可复用档案。</p>
+                        <form id="api-profile-form" class="space-y-4">
+                            <input id="api-profile-id" type="hidden">
+                            <div>
+                                <label for="api-profile-name" class="block text-white text-sm font-medium mb-2">配置名称</label>
+                                <input id="api-profile-name" required maxlength="100" placeholder="例如 DeepSeek 主账号" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="api-profile-provider" class="block text-white text-sm font-medium mb-2">Provider</label>
+                                <select id="api-profile-provider" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"></select>
+                            </div>
+                            <div>
+                                <label for="api-profile-base-url" class="block text-white text-sm font-medium mb-2">API Base URL</label>
+                                <input id="api-profile-base-url" maxlength="1000" placeholder="https://api.example.com/v1" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                            </div>
+                            <div>
+                                <label for="api-profile-key" class="block text-white text-sm font-medium mb-2">API Key</label>
+                                <input id="api-profile-key" type="password" maxlength="2000" autocomplete="new-password" placeholder="编辑时留空将保留原密钥" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                            </div>
+                            <div>
+<label for="api-profile-models" class="block text-white text-sm font-medium mb-2">可选模型列表</label>
+<textarea id="api-profile-models" rows="5" placeholder="每行一个模型，例如：&#10;LongCat-2.0&#10;kimi-k3&#10;gemini-3.5-flash-lite" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"></textarea>
+<p class="mt-1 text-xs text-gray-400">编辑时会加载并保留该档案已保存的全部模型；保存后将同步到论文总结页面的模型下拉列表。</p>
+                            </div>
+                            <details class="rounded-lg border border-gray-600 p-4">
+                                <summary class="cursor-pointer text-white font-medium">自定义兼容 API 高级参数</summary>
+                                <div class="mt-4 space-y-4">
+                                    <div><label class="block text-gray-300 text-sm mb-2" for="api-profile-endpoint">请求 Endpoint</label><input id="api-profile-endpoint" placeholder="/v1/chat/completions" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"></div>
+                                    <div><label class="block text-gray-300 text-sm mb-2" for="api-profile-headers">自定义 Headers（JSON）</label><textarea id="api-profile-headers" rows="2" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none font-mono text-sm"></textarea></div>
+                                    <div><label class="block text-gray-300 text-sm mb-2" for="api-profile-template">请求模板（JSON）</label><textarea id="api-profile-template" rows="2" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none font-mono text-sm"></textarea></div>
+                                    <div><label class="block text-gray-300 text-sm mb-2" for="api-profile-response-path">响应内容路径</label><input id="api-profile-response-path" placeholder="choices.0.message.content" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"></div>
+                                </div>
+                            </details>
+                            <div class="flex flex-wrap gap-3 pt-2">
+                                <button id="api-save-profile" type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">保存配置</button>
+<button id="api-test-profile" type="button" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors">测试连接</button>
+<span id="api-test-result" class="self-center text-sm text-gray-400" role="status"></span>
+<button id="api-cancel-edit" type="button" class="hidden px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg font-medium transition-colors">取消编辑</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                <div class="glass-card rounded-xl p-6 mt-8">
+                    <div class="flex items-center justify-between gap-4 mb-3">
+                        <h3 class="text-xl font-bold text-white flex items-center"><span class="mr-3">📊</span>模型用量与缓存</h3>
+                        <button id="llm-usage-refresh" type="button" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs rounded-lg font-medium">刷新</button>
+                    </div>
+                    <p id="llm-usage-note" class="text-gray-400 text-sm mb-5">正在加载 Token 与缓存统计…</p>
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                        <div class="rounded-lg bg-blue-900/40 p-3"><p class="text-xs text-gray-300">当日调用</p><p id="llm-usage-today-requests" class="mt-1 text-xl font-bold text-white">—</p></div>
+                        <div class="rounded-lg bg-red-900/30 p-3"><p class="text-xs text-gray-300">当日失败</p><p id="llm-usage-today-failures" class="mt-1 text-xl font-bold text-red-300">—</p></div>
+                        <div class="rounded-lg bg-cyan-900/30 p-3"><p class="text-xs text-gray-300">当日 Token</p><p id="llm-usage-today-tokens" class="mt-1 text-xl font-bold text-cyan-300">—</p></div>
+                        <div class="rounded-lg bg-gray-700/70 p-3"><p class="text-xs text-gray-400">累计请求</p><p id="llm-usage-requests" class="mt-1 text-xl font-bold text-white">—</p></div>
+                        <div class="rounded-lg bg-gray-700/70 p-3"><p class="text-xs text-gray-400">累计 Token</p><p id="llm-usage-tokens" class="mt-1 text-xl font-bold text-cyan-300">—</p></div>
+                        <div class="rounded-lg bg-gray-700/70 p-3"><p class="text-xs text-gray-400">业务快照缓存</p><p id="llm-usage-cache-hits" class="mt-1 text-xl font-bold text-green-300">—</p></div>
+                        <div class="rounded-lg bg-gray-700/70 p-3"><p class="text-xs text-gray-400">业务缓存命中率</p><p id="llm-usage-cache-rate" class="mt-1 text-xl font-bold text-yellow-300">—</p></div>
+                        <div class="rounded-lg bg-purple-900/30 p-3"><p class="text-xs text-gray-400">Provider 缓存 Token</p><p id="llm-usage-provider-cache-tokens" class="mt-1 text-xl font-bold text-purple-300">—</p></div>
+                    </div>
+                    <h4 class="mb-2 text-sm font-medium text-white">今日调用位置</h4>
+                    <div id="llm-usage-scenarios" class="mb-5 space-y-2 text-sm"></div>
+                    <h4 class="mb-2 text-sm font-medium text-white">今日最近调用</h4>
+                    <div id="llm-usage-recent-calls" class="mb-5 max-h-72 space-y-2 overflow-auto text-sm"></div>
+                    <h4 class="mb-2 text-sm font-medium text-white">累计按模型汇总</h4>
+                    <div id="llm-usage-models" class="space-y-2 text-sm"></div>
+                </div>
+                <div class="glass-card rounded-xl p-6 mt-8">
+                    <h3 class="text-xl font-bold text-white mb-3 flex items-center"><span class="mr-3">🧩</span>Provider 扩展</h3>
+                    <p class="text-gray-400 text-sm leading-6">通用兼容接口可直接新增配置；特殊协议可在 <code class="text-blue-300">backend/app/services/llm_providers/providers/</code> 下添加 Provider 插件，刷新本页后会自动出现在 Provider 选择列表中。</p>
+                </div>
+
+                <!-- AI 每日情报总结模型设置 -->
+                <div class="glass-card rounded-xl p-6 mt-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-xl font-bold text-white flex items-center"><span class="mr-3">🗞️</span>AI 每日情报总结设置</h3>
+                        <span id="briefing-model-status" class="text-xs text-gray-400"></span>
+                    </div>
+                    <p class="text-gray-400 text-sm mb-5">仪表盘「AI 每日情报」使用该模型批量生成分类、中文摘要与推荐语。先选择“使用的 API 配置”，再在其“可选模型列表”中选择总结模型；请注意所选模型的每分钟请求上限（RPM）。</p>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label for="briefing-model-profile" class="block text-white text-sm font-medium mb-2">使用的 API 配置</label>
+                            <select id="briefing-model-profile" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"></select>
+                        </div>
+                        <div>
+                            <label for="briefing-model-name" class="block text-white text-sm font-medium mb-2">总结模型</label>
+                            <select id="briefing-model-name" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                <option value="">（加载中…）</option>
+                            </select>
+                            <p class="text-gray-500 text-xs mt-1">选项来自所选 API 配置档案的“可选模型列表”。</p>
+                        </div>
+                        <div>
+                            <label for="briefing-model-rpm" class="block text-white text-sm font-medium mb-2">每分钟请求上限（RPM）</label>
+                            <input id="briefing-model-rpm" type="number" min="1" max="1000" value="10" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3 mt-5">
+                        <button id="briefing-model-save" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">保存日报总结设置</button>
+                        <span id="briefing-model-feedback" class="text-sm text-gray-400"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 系统监控 -->
+            <section id="config-system" class="config-content hidden fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- 系统状态 -->
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">💻</span>
+                            系统状态
+                        </h3>
+                        
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">CPU使用率</h4>
+                                    <p class="text-gray-400 text-sm">实时采样</p>
+                                </div>
+                                <div id="metric-cpu" class="text-2xl font-bold text-blue-400">--</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">内存使用</h4>
+                                    <p id="metric-memory-detail" class="text-gray-400 text-sm">当前内存占用</p>
+                                </div>
+                                <div id="metric-memory" class="text-2xl font-bold text-green-400">--</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">磁盘空间</h4>
+                                    <p id="metric-disk-detail" class="text-gray-400 text-sm">数据库存储</p>
+                                </div>
+                                <div id="metric-disk" class="text-2xl font-bold text-yellow-400">--</div>
+                            </div>
+                            
+                            <div class="flex items-center justify-between p-3 bg-gray-700 rounded-lg">
+                                <div>
+                                    <h4 class="text-white font-medium">网络I/O</h4>
+                                    <p class="text-gray-400 text-sm">实时传输速率</p>
+                                </div>
+                                <div id="metric-network" class="text-lg font-bold text-purple-400">--</div>
+                            </div>
+                        </div>
+                        <p id="metric-updated-at" class="mt-4 text-xs text-gray-500"></p>
+                    </div>
+                    
+                    <!-- 实时日志：直接读取后端 backend/logs/app.log 的真实内容，勾选框按级别真实过滤请求 -->
+                    <div class="lg:col-span-2 glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">📋</span>
+                            实时日志
+                        </h3>
+                        
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between mb-4">
+                                <div class="flex items-center space-x-3">
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-info" checked class="rounded" onchange="configUtils.refreshLogs()">
+                                        <span class="text-gray-300 text-sm">信息</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-success" checked class="rounded" onchange="configUtils.refreshLogs()">
+                                        <span class="text-gray-300 text-sm">成功</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-warning" checked class="rounded" onchange="configUtils.refreshLogs()">
+                                        <span class="text-gray-300 text-sm">警告</span>
+                                    </label>
+                                    <label class="flex items-center space-x-2">
+                                        <input type="checkbox" id="log-error" checked class="rounded" onchange="configUtils.refreshLogs()">
+                                        <span class="text-gray-300 text-sm">错误</span>
+                                    </label>
+                                </div>
+                                <button onclick="configUtils.refreshLogs()" class="px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white rounded text-sm transition-colors">
+                                    刷新日志
+                                </button>
+                            </div>
+                            
+                            <div id="log-container" class="bg-gray-900 rounded-lg p-4 h-64 overflow-y-auto font-mono text-sm">
+                                <div class="log-entry log-info">正在加载后端日志…</div>
+                            </div>
+                            <p id="log-updated-at" class="text-xs text-gray-500"></p>
+                        </div>
+                    </div>
+                    
+                    <!-- 数据库结构查看面板 -->
+                    <div class="glass-card rounded-xl p-6 lg:col-span-3">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">🗄️</span>
+                            数据库结构
+                            <button onclick="configUtils.loadDbSchema()" class="ml-4 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors">
+                                加载结构
+                            </button>
+                        </h3>
+                        <div id="db-schema-container" class="space-y-4">
+                            <p class="text-gray-400 text-sm">点击"加载结构"按钮查看所有数据库的表结构、索引和触发器信息。</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 用户设置 -->
+            <section id="config-user" class="config-content hidden fade-in-up">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">⚙️</span>
+                            界面设置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div class="flex items-center justify-between opacity-60">
+                                <div>
+                                    <h4 class="text-white font-medium">深浅色模式</h4>
+                                    <p class="text-gray-400 text-sm">功能开发中，暂不可切换</p>
+                                </div>
+                                <label class="switch" title="深浅色模式功能开发中">
+                                    <input type="checkbox" checked disabled aria-label="深浅色模式功能开发中">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">自动刷新</h4>
+                                    <p class="text-gray-400 text-sm">定时刷新仪表盘数据</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="auto-refresh" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">语言设置</label>
+                                <select id="language" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="zh-CN" selected>简体中文</option>
+                                    <option value="en-US">English</option>
+                                    <option value="ja-JP">日本語</option>
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">每页显示数量</label>
+                                <select id="items-per-page" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="10">10条/页</option>
+                                    <option value="20" selected>20条/页</option>
+                                    <option value="50">50条/页</option>
+                                    <option value="100">100条/页</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-card rounded-xl p-6">
+                        <h3 class="text-xl font-bold text-white mb-6 flex items-center">
+                            <span class="mr-3">🔔</span>
+                            通知设置
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">邮件通知</h4>
+                                    <p class="text-gray-400 text-sm">接收系统更新和报告</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="email-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">浏览器通知</h4>
+                                    <p class="text-gray-400 text-sm">桌面推送通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="browser-notifications" onchange="configUtils.handleBrowserNotificationToggle(this)">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">任务完成通知</h4>
+                                    <p class="text-gray-400 text-sm">抓取任务完成时通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="task-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-white font-medium">错误警报</h4>
+                                    <p class="text-gray-400 text-sm">系统错误时发送通知</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="error-notifications" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">通知邮箱</label>
+                                <input 
+                                    type="email" 
+                                    id="notification-email" 
+                                    placeholder="your@email.com" 
+                                    class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
+                                >
+                            </div>
+                            
+                            <div>
+                                <label class="block text-white text-sm font-medium mb-2">报告频率</label>
+                                <select id="report-frequency" class="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none">
+                                    <option value="daily">每日报告</option>
+                                    <option value="weekly" selected>每周报告</option>
+                                    <option value="monthly">每月报告</option>
+                                    <option value="never">从不发送</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="bg-gray-900 bg-opacity-50 border-t border-gray-700 py-8">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="text-center">
+                <p class="text-gray-400">© 2025 学术论文动态分析平台. 实时追踪AI领域最新研究进展.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript -->
+    <script src="dialog.js?v=20260811-1"></script>
+    <script src="main.js?v=20260811-1"></script>
+    <script>
+        // 归一化后端错误信息：FastAPI 请求体校验失败时，body.detail 是一个数组
+        // （形如 [{loc, msg, type}, ...]），直接传给 `new Error(detail)` 会把数组
+        // 强制转换为字符串 "[object Object]"，导致提示信息不可读（V3 报告 N3-6）。
+        // 这里统一提取每个校验错误的 msg 字段并拼接为可读文本。
+        function normalizeErrorDetail(detail, fallback) {
+            if (Array.isArray(detail)) {
+                const msgs = detail.map(d => (d && (d.msg || d.message)) || JSON.stringify(d));
+                return msgs.join('；') || fallback || '请求失败';
+            }
+            if (detail && typeof detail === 'object') {
+                return detail.msg || detail.message || JSON.stringify(detail);
+            }
+            return detail || fallback || '请求失败';
+        }
+
+        // 配置管理功能
+        const configUtils = {
+            // 当前激活的标签页
+            currentTab: 'crawler',
+
+            // 初始化配置页面
+            initConfigPage() {
+                this.startMetricsPolling();
+                this.refreshLogs();
+                this.initAnimations();
+                this.refreshDataSources();
+                this.loadNotificationSettings();
+            },
+
+            // 切换标签页
+            switchTab(tabName) {
+                // 更新标签页按钮状态
+                document.querySelectorAll('.config-tab').forEach(tab => {
+                    tab.classList.remove('active');
+                    tab.classList.add('text-gray-300');
+                    tab.classList.remove('text-white');
+                });
+                
+                const activeTab = document.getElementById(`tab-${tabName}`);
+                activeTab.classList.add('active');
+                activeTab.classList.remove('text-gray-300');
+                activeTab.classList.add('text-white');
+
+                // 显示对应内容
+                document.querySelectorAll('.config-content').forEach(content => {
+                    content.classList.add('hidden');
+                });
+                
+                document.getElementById(`config-${tabName}`).classList.remove('hidden');
+                
+                this.currentTab = tabName;
+            },
+
+            // 检测数据源：默认读取后台定时任务（每 4 小时，与零点对齐）刷新的缓存结果；
+            // force=true 时（点击"重新检测"按钮）才会立即触发一次真实探测。
+            async refreshDataSources(force = false) {
+                const button = document.getElementById('datasource-refresh-btn');
+                const list = document.getElementById('datasource-list');
+                const updatedAt = document.getElementById('datasource-updated-at');
+                if (button) { button.disabled = true; button.innerHTML = force ? '<span>⏳</span><span>检测中…</span>' : '<span>↻</span><span>重新检测</span>'; }
+                try {
+                    const result = await api.dataSources.getStatus(force);
+                    if (!result.success) throw new Error(result.detail || result.message || '数据源检测失败');
+                    const sources = result.data?.sources || [];
+                    const checkedAt = result.data?.checked_at;
+                    const statusStyle = {
+                        online: { dot: 'bg-green-500', text: 'text-green-400', label: '连接正常' },
+                        degraded: { dot: 'bg-yellow-500', text: 'text-yellow-400', label: '连接异常/降级' },
+                        offline: { dot: 'bg-red-500', text: 'text-red-400', label: '连接失败' },
+                    };
+                    const escapeHtml = RenderUtils.escapeHtml;
+                    list.innerHTML = sources.map(source => {
+                        const style = statusStyle[source.status] || statusStyle.offline;
+                        return `
+<div class="p-4 bg-gray-700 rounded-lg">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-3">
+<div class="w-3 h-3 ${style.dot} rounded-full flex-shrink-0"></div>
+<div><h4 class="text-white font-medium">${escapeHtml(source.name)}</h4><p class="text-gray-400 text-sm">${escapeHtml(source.endpoint)}</p></div>
+</div>
+<div class="text-right">
+<div class="${style.text} text-sm">${style.label}</div>
+<div class="text-gray-400 text-sm">${source.latency_ms != null ? `延迟: ${source.latency_ms}ms` : '—'}</div>
+</div>
+</div>
+<p class="text-gray-400 text-xs mt-2">用途：${escapeHtml(source.usage)}</p>
+${source.error ? `<p class="text-xs mt-1 ${style.text}">${escapeHtml(source.error)}</p>` : ''}
+</div>`;
+                    }).join('');
+                    if (updatedAt) {
+                        const checkedAtText = checkedAt ? new Date(checkedAt).toLocaleString() : '未知';
+                        updatedAt.textContent = `最近检测时间：${checkedAtText}（后台每 4 小时自动检测一次，与零点对齐）`;
+                    }
+                } catch (error) {
+                    list.innerHTML = `<p class="text-red-400 text-sm">数据源检测失败：${error.message}</p>`;
+                } finally {
+                    if (button) { button.disabled = false; button.innerHTML = '<span>↻</span><span>重新检测</span>'; }
+                }
+            },
+
+            // 读取当前勾选的日志级别，拼接为后端接口的 levels 参数
+            _selectedLogLevels() {
+                const levels = [];
+                if (document.getElementById('log-info')?.checked) levels.push('info');
+                if (document.getElementById('log-success')?.checked) levels.push('success');
+                if (document.getElementById('log-warning')?.checked) levels.push('warning');
+                if (document.getElementById('log-error')?.checked) levels.push('error');
+                return levels;
+            },
+
+            // 刷新实时日志：真实读取后端 backend/logs/app.log 的内容，按勾选的级别过滤
+            async refreshLogs() {
+                const container = document.getElementById('log-container');
+                const updatedAt = document.getElementById('log-updated-at');
+                const levels = this._selectedLogLevels();
+                try {
+                    const params = new URLSearchParams({ limit: '80' });
+                    if (levels.length > 0 && levels.length < 4) params.set('levels', levels.join(','));
+                    const result = await api.system.getLogs({ limit: '80', levels: levels.length > 0 && levels.length < 4 ? levels.join(',') : undefined });
+                    if (!result.success) throw new Error(result.detail || result.message || '日志加载失败');
+                    const entries = result.data?.entries || [];
+                    const escapeHtml = RenderUtils.escapeHtml;
+                    container.innerHTML = entries.length
+                        ? entries.map(entry => `<div class="log-entry log-${entry.level}">[${escapeHtml(entry.timestamp || '')}] ${escapeHtml(entry.message)}</div>`).join('')
+                        : '<div class="log-entry log-info">暂无符合条件的日志</div>';
+                    container.scrollTop = container.scrollHeight;
+                    if (updatedAt) updatedAt.textContent = `来源：backend/logs/${result.data?.source_file || 'app.log'}，最近刷新时间：${new Date().toLocaleTimeString()}`;
+                } catch (error) {
+                    container.innerHTML = `<div class="log-entry log-error">日志加载失败：${error.message}</div>`;
+                }
+            },
+
+            // 刷新系统资源指标：真实读取 psutil 采样结果（CPU/内存/磁盘/网络）
+            async refreshMetrics() {
+                try {
+                    const result = await api.system.getStatus();
+                    if (!result.success) throw new Error(result.detail || result.message || '系统状态获取失败');
+                    const data = result.data;
+                    const cpuEl = document.getElementById('metric-cpu');
+                    const memEl = document.getElementById('metric-memory');
+                    const memDetailEl = document.getElementById('metric-memory-detail');
+                    const diskEl = document.getElementById('metric-disk');
+                    const diskDetailEl = document.getElementById('metric-disk-detail');
+                    const netEl = document.getElementById('metric-network');
+                    const updatedAt = document.getElementById('metric-updated-at');
+                    if (cpuEl) cpuEl.textContent = `${data.cpu_percent}%`;
+                    if (memEl) memEl.textContent = `${data.memory_used_gb}GB`;
+                    if (memDetailEl) memDetailEl.textContent = `占用 ${data.memory_percent}%（共 ${data.memory_total_gb}GB）`;
+                    if (diskEl) diskEl.textContent = `${data.disk_percent}%`;
+                    if (diskDetailEl) diskDetailEl.textContent = `已用 ${data.disk_used_gb}GB / 共 ${data.disk_total_gb}GB`;
+                    if (netEl) {
+                        const sent = data.network_sent_rate_kb;
+                        const recv = data.network_recv_rate_kb;
+                        const fmt = kb => kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB/s` : `${kb.toFixed(1)}KB/s`;
+                        netEl.textContent = `↑${fmt(sent)} ↓${fmt(recv)}`;
+                    }
+                    if (updatedAt) updatedAt.textContent = `采样时间：${new Date(data.sampled_at).toLocaleTimeString()}`;
+                } catch (error) {
+                    console.warn('系统状态获取失败', error);
+                }
+            },
+
+            // 启动系统指标轮询：仅在「系统监控」标签激活时才请求，避免不必要的后台压力。
+            // 保存 interval id 到 this._metricsPollTimer，供页面卸载时清理，避免 BFCache
+            // 恢复或重复调用 initConfigPage 时产生多个并行轮询定时器。
+            startMetricsPolling() {
+                if (this._metricsPollTimer) {
+                    clearInterval(this._metricsPollTimer);
+                }
+                this.refreshMetrics();
+                this._metricsPollTimer = setInterval(() => {
+                    if (this.currentTab === 'system') {
+                        this.refreshMetrics();
+                        this.refreshLogs();
+                    }
+                }, 5000);
+            },
+
+            // 加载数据库结构：调用 /api/v1/system/db-schema 获取所有数据库的表结构
+            async loadDbSchema() {
+                const container = document.getElementById('db-schema-container');
+                if (!container) return;
+                container.innerHTML = '<p class="text-gray-400 text-sm">加载中…</p>';
+                try {
+                    const result = await api.system.getDbSchema();
+                    if (!result.success) throw new Error(result.detail || result.message || '数据库结构加载失败');
+                    const dbs = result.data || {};
+                    const escapeHtml = RenderUtils.escapeHtml;
+                    let html = '';
+                    for (const [dbName, dbInfo] of Object.entries(dbs)) {
+                        const tables = dbInfo.tables || {};
+                        const indexes = dbInfo.indexes || [];
+                        const triggers = dbInfo.triggers || [];
+                        html += `<div class="bg-gray-700 rounded-lg p-4">
+                            <h4 class="text-white font-bold mb-2">📦 ${escapeHtml(dbName)} <span class="text-gray-400 text-sm font-normal">(${escapeHtml(dbInfo.file_path || '')})</span></h4>
+                            <p class="text-gray-400 text-xs mb-3">${Object.keys(tables).length} 个表 · ${indexes.length} 个索引 · ${triggers.length} 个触发器</p>`;
+                        for (const [tblName, tblInfo] of Object.entries(tables)) {
+                            html += `<div class="mb-3">
+                                <div class="text-blue-300 font-medium text-sm">📋 ${escapeHtml(tblName)} <span class="text-gray-500">(${tblInfo.count} 行)</span></div>
+                                <table class="w-full text-xs text-gray-300 mt-1">
+                                    <thead><tr class="text-gray-500"><th class="text-left py-1">列名</th><th class="text-left">类型</th><th class="text-left">非空</th><th class="text-left">主键</th></tr></thead>
+                                    <tbody>`;
+                            for (const col of (tblInfo.columns || [])) {
+                                html += `<tr class="border-t border-gray-600"><td class="py-1">${escapeHtml(col.name)}</td><td>${escapeHtml(col.type)}</td><td>${col.notnull ? '✓' : ''}</td><td>${col.pk ? '🔑' : ''}</td></tr>`;
+                            }
+                            html += `</tbody></table></div>`;
+                        }
+                        if (indexes.length > 0) {
+                            html += `<div class="text-yellow-300 text-xs mt-2">索引: ${indexes.map(i => escapeHtml(i.name)).join(', ')}</div>`;
+                        }
+                        if (triggers.length > 0) {
+                            html += `<div class="text-green-300 text-xs mt-1">触发器: ${triggers.map(t => escapeHtml(t.name)).join(', ')}</div>`;
+                        }
+                        if (dbInfo.error) {
+                            html += `<div class="text-red-300 text-xs mt-1">错误: ${escapeHtml(dbInfo.error)}</div>`;
+                        }
+                        html += `</div>`;
+                    }
+                    container.innerHTML = html || '<p class="text-gray-400 text-sm">未找到任何数据库</p>';
+                } catch (error) {
+                    container.innerHTML = `<p class="text-red-400 text-sm">数据库结构加载失败：${error.message}</p>`;
+                }
+            },
+
+            // 浏览器桌面通知开关：勾选时立即请求系统通知权限，未授权则回退为取消勾选并提示。
+            async handleBrowserNotificationToggle(checkbox) {
+                if (!checkbox.checked) return;
+                if (!('Notification' in window)) {
+                    PlatformDialog.toast('当前浏览器不支持桌面通知', 'warning');
+                    checkbox.checked = false;
+                    return;
+                }
+                if (Notification.permission === 'granted') {
+                    new Notification('桌面通知已开启', { body: '任务完成或系统错误时将通过桌面通知提醒你。' });
+                    return;
+                }
+                if (Notification.permission === 'denied') {
+                    PlatformDialog.toast('浏览器通知权限已被拒绝，请在浏览器设置中手动开启', 'warning');
+                    checkbox.checked = false;
+                    return;
+                }
+                const permission = await Notification.requestPermission();
+                if (permission !== 'granted') {
+                    PlatformDialog.toast('未授予桌面通知权限，该开关已还原为关闭', 'warning');
+                    checkbox.checked = false;
+                } else {
+                    new Notification('桌面通知已开启', { body: '任务完成或系统错误时将通过桌面通知提醒你。' });
+                }
+            },
+
+            // 保存所有设置：
+            // - 数据采集相关展示配置：保存到 localStorage；
+            // - 通知设置：真实持久化到后端 runtime_settings.json，跨设备/跨会话保持一致；
+            // - 3 个定时任务的时间已各自拆分为独立的"保存"按钮，交由 scheduleManager 处理，此处不重复提交。
+            async saveAllSettings() {
+                // 保存过程涉及一次后端请求，点击按钮没有任何 loading/disabled 反馈，
+                // 用户可能在保存进行中重复点击导致并发请求叠加、多条 toast 堆叠，
+                // 因此这里显式禁用按钮并在结束后恢复。
+                const saveBtn = document.getElementById('save-all-settings-btn');
+                const originalHtml = saveBtn ? saveBtn.innerHTML : '';
+                if (saveBtn) {
+                    saveBtn.disabled = true;
+                    saveBtn.innerHTML = '<span>💾</span><span>保存中…</span>';
+                }
+
+                const localSettings = {
+                    autoCrawl: document.getElementById('auto-crawl').checked,
+                    autoRefresh: document.getElementById('auto-refresh').checked,
+                    language: document.getElementById('language').value,
+                    itemsPerPage: document.getElementById('items-per-page').value,
+                };
+                localStorage.setItem('academic_platform_config', JSON.stringify(localSettings));
+
+                PlatformDialog.toast('正在保存配置...', 'info');
+                try {
+                    await this.saveNotificationSettings();
+                    PlatformDialog.toast('配置已保存：通知设置已同步到服务端。定时任务时间请在「定时任务设置」卡片内分别保存。', 'success');
+                } catch (error) {
+                    PlatformDialog.toast(`通知设置保存失败：${error.message}`, 'error');
+                } finally {
+                    if (saveBtn) {
+                        saveBtn.disabled = false;
+                        saveBtn.innerHTML = originalHtml;
+                    }
+                }
+            },
+
+            // 将「通知设置」卡片中的字段提交到后端持久化
+            async saveNotificationSettings() {
+                const emailValue = document.getElementById('notification-email').value.trim();
+                // 客户端基本邮箱格式校验：input 虽已设置 type="email"，但这里是通过 JS 直接
+                // 读取 .value 后走 fetch 提交，并不会触发浏览器的原生表单校验，因此需要
+                // 显式校验一次，避免把明显不合法的邮箱（如缺少 @ 或域名）静默保存到后端。
+                if (emailValue && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
+                    throw new Error('通知邮箱格式不正确，请输入形如 name@example.com 的地址');
+                }
+                const payload = {
+                    email_notifications: document.getElementById('email-notifications').checked,
+                    browser_notifications: document.getElementById('browser-notifications').checked,
+                    task_notifications: document.getElementById('task-notifications').checked,
+                    error_notifications: document.getElementById('error-notifications').checked,
+                    notification_email: emailValue || null,
+                    report_frequency: document.getElementById('report-frequency').value,
+                };
+                const result = await api.settings.updateUserPreferences(payload);
+                if (!result.success) {
+                    throw new Error(result.detail || result.message || '保存失败');
+                }
+                return result.data;
+            },
+
+            // 从后端加载已持久化的通知设置，填充到表单
+            async loadNotificationSettings() {
+                try {
+                    const result = await api.settings.getUserPreferences();
+                    if (!result.success) throw new Error(result.detail || result.message || '加载失败');
+                    const data = result.data;
+                    document.getElementById('email-notifications').checked = data.email_notifications;
+                    document.getElementById('browser-notifications').checked = data.browser_notifications;
+                    document.getElementById('task-notifications').checked = data.task_notifications;
+                    document.getElementById('error-notifications').checked = data.error_notifications;
+                    document.getElementById('notification-email').value = data.notification_email || '';
+                    document.getElementById('report-frequency').value = data.report_frequency;
+                } catch (error) {
+                    console.warn('加载通知设置失败，使用默认值', error);
+                }
+            },
+
+            // 加载本地界面配置（数据采集/自动刷新/语言/分页等展示类偏好）。
+            // 注意：仅处理这几个白名单字段，避免历史版本 localStorage 中残留的
+            // 主题或通知字段覆盖当前表单状态。
+            _localOnlySettingKeys: ['autoCrawl', 'autoRefresh', 'language', 'itemsPerPage'],
+            loadSettings() {
+                const saved = localStorage.getItem('academic_platform_config');
+                if (!saved) return;
+
+                try {
+                    const settings = JSON.parse(saved);
+
+                    // 只应用白名单内的设置项
+                    this._localOnlySettingKeys.forEach(key => {
+                        if (!(key in settings)) return;
+                        const value = settings[key];
+                        const elementId = key.replace(/([A-Z])/g, '-$1').toLowerCase();
+                        const element = document.getElementById(elementId);
+                        if (!element) return;
+                        if (element.type === 'checkbox') {
+                            element.checked = value;
+                        } else {
+                            element.value = value;
+                        }
+                    });
+                } catch (e) {
+                    console.error('Failed to load settings:', e);
+                }
+            },
+
+            // 从后端加载 3 个定时任务的当前配置；具体实现见下方 scheduleManager。
+            async loadScheduleFromServer() {
+                await scheduleManager.loadAll();
+            },
+
+                // 始终启用页面进入动画；动画开关已从用户设置中移除。
+                initAnimations() {
+                    anime({
+                    targets: '.fade-in-up',
+                    translateY: [50, 0],
+                    opacity: [0, 1],
+                    duration: 800,
+                    delay: anime.stagger(100),
+                    easing: 'easeOutQuart'
+                });
+            }
+        };
+
+        // 定时任务配置管理：统一对接 /api/v1/scheduler/*，管理项目里 3 个独立的后台定时任务
+        // （论文库每日抓取、数据源健康检测间隔、AI 每日情报生成时间）。每个任务可单独保存并立即生效。
+        const scheduleManager = {
+            apiBase: '/api/v1/scheduler',
+
+            element(id) { return document.getElementById(id); },
+
+            async request(path, options = {}) {
+                const response = await fetch(`${this.apiBase}${path}`, options);
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok || !body.success) {
+                    throw new Error(normalizeErrorDetail(body.detail, body.message));
+                }
+                return body;
+            },
+
+            setFeedback(elementId, message, isError = false) {
+                const el = this.element(elementId);
+                if (!el) return;
+                el.textContent = message;
+                el.className = `mt-2 text-xs ${isError ? 'text-red-400' : 'text-gray-500'}`;
+            },
+
+            // 一次性加载 3 个定时任务的当前配置并填充到输入框
+            async loadAll() {
+                try {
+                    const { data } = await this.request('/all');
+
+                    const crawlHourEl = this.element('crawl-hour');
+                    const crawlMinuteEl = this.element('crawl-minute');
+                    if (crawlHourEl) crawlHourEl.value = String(data.crawl.hour).padStart(2, '0');
+                    if (crawlMinuteEl) crawlMinuteEl.value = String(data.crawl.minute).padStart(2, '0');
+                    this.setFeedback('crawl-schedule-feedback',
+                        data.crawl.last_daily_crawl
+                            ? `当前设置：每天 ${data.crawl.time}；上次执行：${new Date(data.crawl.last_daily_crawl).toLocaleString()}`
+                            : `当前设置：每天 ${data.crawl.time}；尚未执行过`);
+
+                    const intervalEl = this.element('data-source-check-interval');
+                    if (intervalEl) intervalEl.value = String(data.data_source_check.interval_hours);
+                    this.setFeedback('data-source-schedule-feedback',
+                        `当前设置：每 ${data.data_source_check.interval_hours} 小时一次（${data.data_source_check.hours_of_day} 时整点）`);
+
+                    const briefingHourEl = this.element('briefing-schedule-hour');
+                    const briefingMinuteEl = this.element('briefing-schedule-minute');
+                    if (briefingHourEl) briefingHourEl.value = String(data.daily_briefing.hour).padStart(2, '0');
+                    if (briefingMinuteEl) briefingMinuteEl.value = String(data.daily_briefing.minute).padStart(2, '0');
+                    this.setFeedback('briefing-schedule-feedback', `当前设置：每天 ${data.daily_briefing.time}`);
+                } catch (error) {
+                    console.warn('加载定时任务配置失败', error);
+                    this.setFeedback('crawl-schedule-feedback', '加载失败，请检查后端服务', true);
+                    this.setFeedback('data-source-schedule-feedback', '加载失败，请检查后端服务', true);
+                    this.setFeedback('briefing-schedule-feedback', '加载失败，请检查后端服务', true);
+                }
+            },
+
+            async saveCrawlSchedule() {
+                const button = this.element('crawl-schedule-save-btn');
+                const hourRaw = this.element('crawl-hour').value;
+                const minuteRaw = this.element('crawl-minute').value;
+                const hour = parseInt(hourRaw, 10);
+                const minute = parseInt(minuteRaw, 10);
+                if (Number.isNaN(hour) || Number.isNaN(minute)) {
+                    this.setFeedback('crawl-schedule-feedback', '请填写完整的时和分', true);
+                    return;
+                }
+                // 整数校验：parseInt 会静默截断小数（如 "14.5" -> 14），单独校验一次避免
+                // 用户误以为保存的就是自己输入的小数值，实际却被悄悄取整。
+                if (!Number.isInteger(Number(hourRaw)) || !Number.isInteger(Number(minuteRaw))) {
+                    this.setFeedback('crawl-schedule-feedback', '时和分必须为整数，不能包含小数', true);
+                    return;
+                }
+                // 客户端范围校验：HTML input 的 min/max 可被用户绕过（直接输入或粘贴），
+                // 需要在提交前再校验一次，避免依赖后端 422 报错来提示用户（V3 报告 N3-6）。
+                if (hour < 0 || hour > 23) {
+                    this.setFeedback('crawl-schedule-feedback', '时必须在 0-23 之间', true);
+                    return;
+                }
+                if (minute < 0 || minute > 59) {
+                    this.setFeedback('crawl-schedule-feedback', '分必须在 0-59 之间', true);
+                    return;
+                }
+                button.disabled = true;
+                try {
+                    const { data, message } = await this.request('/crawl-schedule', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ hour, minute }),
+                    });
+                    this.setFeedback('crawl-schedule-feedback', message || `已更新为 ${data.time}`);
+                    PlatformDialog.toast('论文库每日抓取时间已更新', 'success');
+                } catch (error) {
+                    this.setFeedback('crawl-schedule-feedback', `保存失败：${error.message}`, true);
+                } finally {
+                    button.disabled = false;
+                }
+            },
+
+            async saveDataSourceCheckSchedule() {
+                const button = this.element('data-source-schedule-save-btn');
+                const intervalHours = parseInt(this.element('data-source-check-interval').value, 10);
+                button.disabled = true;
+                try {
+                    const { data, message } = await this.request('/data-source-check-schedule', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ interval_hours: intervalHours }),
+                    });
+                    this.setFeedback('data-source-schedule-feedback',
+                        message || `已更新为每 ${data.interval_hours} 小时一次（${data.hours_of_day} 时整点）`);
+                    PlatformDialog.toast('数据源健康检测间隔已更新', 'success');
+                } catch (error) {
+                    this.setFeedback('data-source-schedule-feedback', `保存失败：${error.message}`, true);
+                } finally {
+                    button.disabled = false;
+                }
+            },
+
+            async saveDailyBriefingSchedule() {
+                const button = this.element('briefing-schedule-save-btn');
+                const hourRaw = this.element('briefing-schedule-hour').value;
+                const minuteRaw = this.element('briefing-schedule-minute').value;
+                const hour = parseInt(hourRaw, 10);
+                const minute = parseInt(minuteRaw, 10);
+                if (Number.isNaN(hour) || Number.isNaN(minute)) {
+                    this.setFeedback('briefing-schedule-feedback', '请填写完整的时和分', true);
+                    return;
+                }
+                // 整数校验：parseInt 会静默截断小数（如 "14.5" -> 14），单独校验一次避免
+                // 用户误以为保存的就是自己输入的小数值，实际却被悄悄取整。
+                if (!Number.isInteger(Number(hourRaw)) || !Number.isInteger(Number(minuteRaw))) {
+                    this.setFeedback('briefing-schedule-feedback', '时和分必须为整数，不能包含小数', true);
+                    return;
+                }
+                // 客户端范围校验，避免依赖后端 422 报错来提示用户（V3 报告 N3-6）。
+                if (hour < 0 || hour > 23) {
+                    this.setFeedback('briefing-schedule-feedback', '时必须在 0-23 之间', true);
+                    return;
+                }
+                if (minute < 0 || minute > 59) {
+                    this.setFeedback('briefing-schedule-feedback', '分必须在 0-59 之间', true);
+                    return;
+                }
+                button.disabled = true;
+                try {
+                    const { data, message } = await this.request('/daily-briefing-schedule', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ hour, minute }),
+                    });
+                    this.setFeedback('briefing-schedule-feedback', message || `已更新为每天 ${data.time}`);
+                    PlatformDialog.toast('AI 每日情报生成时间已更新', 'success');
+                } catch (error) {
+                    this.setFeedback('briefing-schedule-feedback', `保存失败：${error.message}`, true);
+                } finally {
+                    button.disabled = false;
+                }
+            },
+        };
+
+        // API 配置档案管理：只绑定系统配置页的 API 标签，不影响其他已有标签和控件。
+        const apiProfileManager = {
+            apiBase: '/api/v1/settings',
+            profiles: [],
+            providers: [],
+
+            element(id) { return document.getElementById(id); },
+            escape(value) {
+                return String(value || '').replace(/[&<>"']/g, character => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+                }[character]));
+            },
+            showFeedback(message, type = 'success') {
+                const element = this.element('api-feedback');
+                element.textContent = message;
+                element.className = `mb-6 rounded-lg border px-4 py-3 text-sm ${type === 'success'
+                    ? 'border-green-500 bg-green-500 bg-opacity-10 text-green-300'
+                    : 'border-red-500 bg-red-500 bg-opacity-10 text-red-300'}`;
+            },
+            async request(path, options = {}) {
+                const response = await fetch(`${this.apiBase}${path}`, options);
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok || !body.success) {
+                    throw new Error(normalizeErrorDetail(body.detail, body.message));
+                }
+                return body.data;
+            },
+            payload() {
+                return {
+                    name: this.element('api-profile-name').value.trim(),
+                    provider: this.element('api-profile-provider').value,
+                    base_url: this.element('api-profile-base-url').value.trim() || null,
+                    api_key: this.element('api-profile-key').value.trim() || null,
+                    models: this.element('api-profile-models').value.split('\n').map(item => item.trim()).filter(Boolean),
+                    custom_endpoint: this.element('api-profile-endpoint').value.trim() || null,
+                    custom_headers: this.element('api-profile-headers').value.trim() || null,
+                    custom_request_template: this.element('api-profile-template').value.trim() || null,
+custom_response_path: this.element('api-profile-response-path').value.trim() || null,
+profile_id: this.element('api-profile-id').value || null,
+};
+            },
+            clearForm() {
+                this.element('api-profile-form').reset();
+                this.element('api-profile-id').value = '';
+                this.element('api-form-title').innerHTML = '<span class="mr-3">⚙️</span>新增 API 配置';
+                this.element('api-key-hint').textContent = '填写 API 信息后可先测试连接，再保存为可复用档案。';
+                this.element('api-cancel-edit').classList.add('hidden');
+            },
+            edit(profileId) {
+                const profile = this.profiles.find(item => item.id === profileId);
+                if (!profile) return;
+                this.element('api-profile-id').value = profile.id;
+                this.element('api-profile-name').value = profile.name;
+                this.element('api-profile-provider').value = profile.provider;
+                this.element('api-profile-base-url').value = profile.base_url || '';
+                this.element('api-profile-key').value = '';
+                this.element('api-profile-models').value = (profile.models || []).join('\n');
+                this.element('api-profile-endpoint').value = profile.custom_endpoint || '';
+                this.element('api-profile-headers').value = profile.custom_headers || '';
+                this.element('api-profile-template').value = profile.custom_request_template || '';
+                this.element('api-profile-response-path').value = profile.custom_response_path || '';
+                this.element('api-form-title').innerHTML = `<span class="mr-3">⚙️</span>编辑：${this.escape(profile.name)}`;
+                this.element('api-key-hint').textContent = profile.has_api_key
+                    ? `服务端已保存密钥：${profile.api_key_masked}` : '当前未保存 API Key。';
+                this.element('api-cancel-edit').classList.remove('hidden');
+            },
+            renderProfiles() {
+                const container = this.element('api-profile-list');
+                if (!this.profiles.length) {
+                    container.innerHTML = '<p class="text-gray-400 text-sm">暂无 API 配置，请新增一条。</p>';
+                    return;
+                }
+                container.innerHTML = this.profiles.map(profile => `
+                    <div class="p-4 bg-gray-700 rounded-lg border border-gray-600">
+                        <div class="flex items-start justify-between gap-3">
+                            <div><h4 class="text-white font-medium">${this.escape(profile.name)}</h4>
+                            <p class="text-blue-300 text-sm mt-1">${this.escape(profile.provider)} · ${(profile.models || []).map(item => this.escape(item)).join('、') || '未指定模型'}</p>
+                            <p class="text-gray-400 text-xs mt-1">${this.escape(profile.base_url || '使用 Provider 默认地址')} · ${profile.has_api_key ? '已保存密钥' : '未保存密钥'}</p></div>
+                            <div class="flex gap-2"><button type="button" data-edit-profile="${this.escape(profile.id)}" class="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 text-white rounded text-sm">编辑</button>${profile.id === 'default' ? '' : `<button type="button" data-delete-profile="${this.escape(profile.id)}" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm">删除</button>`}</div>
+                        </div>
+                    </div>`).join('');
+                container.querySelectorAll('[data-edit-profile]').forEach(button => button.addEventListener('click', () => this.edit(button.dataset.editProfile)));
+                container.querySelectorAll('[data-delete-profile]').forEach(button => button.addEventListener('click', () => this.remove(button.dataset.deleteProfile)));
+            },
+            async load() {
+                try {
+                    [this.providers, this.profiles] = await Promise.all([
+                        this.request('/providers'), this.request('/api-profiles')
+                    ]);
+                    this.element('api-profile-provider').innerHTML = this.providers.map(provider => `<option value="${this.escape(provider.id)}">${this.escape(provider.label)}</option>`).join('');
+                    this.renderProfiles();
+                } catch (error) { this.showFeedback(`加载 API 配置失败：${error.message}`, 'error'); }
+            },
+            async save(event) {
+                event.preventDefault();
+                const button = this.element('api-save-profile');
+                button.disabled = true;
+                try {
+                    const profileId = this.element('api-profile-id').value;
+                    const data = this.payload();
+                    if (!data.name) throw new Error('请填写配置名称');
+                    await this.request(profileId ? `/api-profiles/${profileId}` : '/api-profiles', {
+                        method: profileId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+                    });
+                    this.clearForm(); await this.load(); this.showFeedback('API 配置已保存，可在论文总结处选择。');
+                } catch (error) { this.showFeedback(`保存失败：${error.message}`, 'error'); }
+                finally { button.disabled = false; }
+            },
+async test() {
+const button = this.element('api-test-profile');
+const result = this.element('api-test-result');
+button.disabled = true; button.textContent = '测试中…';
+result.className = 'self-center text-sm text-cyan-300';
+result.textContent = '正在发送真实模型请求…';
+try {
+const data = await this.request('/api-profiles/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.payload()) });
+const message = `连接成功：${data.message}`;
+result.className = 'self-center text-sm text-green-300';
+result.textContent = message;
+this.showFeedback(message);
+} catch (error) {
+const message = `连接失败：${error.message}`;
+result.className = 'self-center text-sm text-red-300';
+result.textContent = message;
+this.showFeedback(message, 'error');
+} finally { button.disabled = false; button.textContent = '测试连接'; }
+},
+            async remove(profileId) {
+                if (!await PlatformDialog.confirm({ message: '确认删除此 API 配置？' })) return;
+                try { await this.request(`/api-profiles/${profileId}`, { method: 'DELETE' }); this.clearForm(); await this.load(); this.showFeedback('API 配置已删除。'); }
+                catch (error) { this.showFeedback(`删除失败：${error.message}`, 'error'); }
+            },
+init() {
+this.element('api-profile-form').addEventListener('submit', event => this.save(event));
+this.element('api-test-profile').addEventListener('click', () => this.test());
+this.element('api-new-profile').addEventListener('click', () => this.clearForm());
+this.element('api-cancel-edit').addEventListener('click', () => this.clearForm());
+this.load().then(() => briefingModelManager.onProfilesLoaded(this.profiles));
+}
+};
+
+const llmUsageManager = {
+apiBase: '/api/v1/settings',
+element(id) { return document.getElementById(id); },
+format(value) { return new Intl.NumberFormat('zh-CN').format(Number(value || 0)); },
+escape(value) { return String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); },
+async load() {
+const note = this.element('llm-usage-note');
+try {
+const response = await fetch(`${this.apiBase}/llm-usage`);
+const body = await response.json();
+if (!response.ok || !body.success) throw new Error(normalizeErrorDetail(body.detail, body.message || '统计加载失败'));
+const { totals, models, today, token_note: tokenNote } = body.data;
+const todayTotals = today?.totals || {};
+const businessCache = totals.business_cache || {};
+const providerCache = totals.provider_cache_tokens || {};
+this.element('llm-usage-today-requests').textContent = this.format(todayTotals.requests);
+this.element('llm-usage-today-failures').textContent = this.format(todayTotals.failed_requests);
+this.element('llm-usage-today-tokens').textContent = this.format(todayTotals.total_tokens);
+this.element('llm-usage-requests').textContent = this.format(totals.requests);
+this.element('llm-usage-tokens').textContent = this.format(totals.total_tokens);
+this.element('llm-usage-cache-hits').textContent = `${this.format(businessCache.hits)} / ${this.format(businessCache.lookups)}`;
+this.element('llm-usage-cache-rate').textContent = `${businessCache.hit_rate || 0}%`;
+this.element('llm-usage-provider-cache-tokens').textContent = `${this.format(providerCache.read_tokens)} 读 / ${this.format(providerCache.write_tokens)} 写`;
+note.textContent = `${today?.date || '今日'}：成功 ${this.format(todayTotals.successful_requests)} 次，失败 ${this.format(todayTotals.failed_requests)} 次；业务快照缓存 ${this.format(businessCache.hits)} 命中 / ${this.format(businessCache.misses)} 未命中。${tokenNote}`;
+const scenarios = today?.scenarios || [];
+const recentCalls = today?.recent_calls || [];
+this.element('llm-usage-scenarios').innerHTML = scenarios.length ? scenarios.map(item => `<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-700 bg-gray-900/30 px-3 py-2"><span class="text-gray-200">${this.escape(item.scenario)}</span><span class="text-gray-400">${this.format(item.requests)} 次（成功 ${this.format(item.success)} / 失败 ${this.format(item.failed)}） · ${this.escape(item.models.join('、'))}</span></div>`).join('') : '<p class="text-gray-500">今天尚无调用记录。</p>';
+this.element('llm-usage-recent-calls').innerHTML = recentCalls.length ? recentCalls.map(item => `<div class="rounded-lg border border-gray-700 bg-gray-900/30 px-3 py-2"><div class="flex flex-wrap justify-between gap-2"><span class="text-gray-200">${this.escape(item.scenario)} · ${this.escape(item.provider)} · ${this.escape(item.model)}</span><span class="${item.success ? 'text-green-300' : 'text-red-300'}">${item.success ? '成功' : '失败'} · ${this.format(item.latency_ms)} ms</span></div><p class="mt-1 text-xs text-gray-500">${this.escape(item.timestamp)} · ${this.format(item.total_tokens)} Token${item.error ? ` · ${this.escape(item.error)}` : ''}</p></div>`).join('') : '<p class="text-gray-500">今天尚无调用明细。</p>';
+this.element('llm-usage-models').innerHTML = models.length ? models.map(item => `<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-700 bg-gray-900/30 px-3 py-2"><span class="text-gray-200">${this.escape(item.provider)} · ${this.escape(item.model)}</span><span class="text-gray-400">${this.format(item.requests)} 次 · ${this.format(item.total_tokens)} Token${item.estimated_requests ? ` · ${this.format(item.estimated_requests)} 次估算` : ''}</span></div>`).join('') : '<p class="text-gray-500">尚无模型调用记录；完成一次论文总结或日报中文化后会显示。</p>';
+} catch (error) { note.textContent = `加载用量统计失败：${error.message}`; }
+},
+init() { this.element('llm-usage-refresh').addEventListener('click', () => this.load()); this.load(); }
+};
+
+const vectorSearchManager = {
+apiBase: '/api/v1/settings',
+profiles: [],
+apiProfiles: [],
+pollTimers: {},
+element(id) { return document.getElementById(id); },
+escape(value) {
+return String(value || '').replace(/[&<>"']/g, character => ({
+'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character]));
+},
+async request(path, options = {}) {
+const response = await fetch(`${this.apiBase}${path}`, options);
+const body = await response.json().catch(() => ({}));
+if (!response.ok || !body.success) throw new Error(normalizeErrorDetail(body.detail, body.message));
+                return body.data;
+},
+showFeedback(message, type = 'success') {
+const el = this.element('vector-profile-feedback');
+el.classList.remove('hidden');
+el.textContent = message;
+el.className = `mb-4 rounded-lg border px-4 py-3 text-sm ${type === 'success'
+? 'border-green-500 bg-green-500 bg-opacity-10 text-green-300'
+: 'border-red-500 bg-red-500 bg-opacity-10 text-red-300'}`;
+},
+payload() {
+return {
+name: this.element('vector-profile-name').value.trim(),
+api_profile_id: this.element('vector-profile-api-profile').value || null,
+api_key: this.element('vector-profile-key').value.trim() || null,
+model_name: this.element('vector-profile-model').value.trim() || 'text-embedding-v4',
+endpoint: this.element('vector-profile-endpoint').value.trim(),
+rpm_limit: parseInt(this.element('vector-profile-rpm').value, 10) || 60,
+max_retries: parseInt(this.element('vector-profile-retries').value, 10) || 0,
+profile_id: this.element('vector-profile-id').value || null,
+};
+},
+clearForm() {
+this.element('vector-profile-form').reset();
+this.element('vector-profile-id').value = '';
+this.element('vector-profile-model').value = 'text-embedding-v4';
+this.element('vector-profile-endpoint').value = 'https://aigc.sankuai.com/v1/openai/native/embeddings';
+this.element('vector-profile-rpm').value = 60;
+this.element('vector-profile-retries').value = 5;
+this.element('vector-form-title').innerHTML = '<span class="mr-3">⚙️</span>新增向量检索配置';
+this.element('vector-key-hint').textContent = '填写 Embedding 信息后可先测试连接，再保存为独立配置。';
+this.element('vector-cancel-edit').classList.add('hidden');
+this.element('vector-test-result').textContent = '';
+},
+edit(profileId) {
+const profile = this.profiles.find(item => item.id === profileId);
+if (!profile) return;
+this.element('vector-profile-id').value = profile.id;
+this.element('vector-profile-name').value = profile.name;
+this.element('vector-profile-api-profile').value = profile.api_profile_id || '';
+this.element('vector-profile-key').value = '';
+this.element('vector-profile-model').value = profile.model_name;
+this.element('vector-profile-endpoint').value = profile.endpoint;
+this.element('vector-profile-rpm').value = profile.rpm_limit;
+this.element('vector-profile-retries').value = profile.max_retries;
+this.element('vector-form-title').innerHTML = `<span class="mr-3">⚙️</span>编辑：${this.escape(profile.name)}`;
+this.element('vector-key-hint').textContent = profile.has_api_key
+? `服务端已保存密钥：${profile.api_key_masked}（留空表示保留）` : '当前未保存 API Key。';
+this.element('vector-cancel-edit').classList.remove('hidden');
+window.scrollTo({ top: this.element('vector-profile-form').getBoundingClientRect().top + window.scrollY - 100, behavior: 'smooth' });
+},
+formatTime(value) {
+if (!value) return '';
+try { return new Date(value).toLocaleString('zh-CN'); } catch (error) { return value; }
+},
+renderProfiles() {
+const container = this.element('vector-profile-list');
+if (!this.profiles.length) {
+container.innerHTML = '<p class="text-gray-400 text-sm">暂无向量检索配置，请新增一条。</p>';
+return;
+}
+container.innerHTML = this.profiles.map(profile => {
+const running = !!profile.running_task_id;
+const progressBlock = running ? `
+<div class="mt-3">
+<div class="progress-bar"><div class="progress-fill" data-progress-bar="${this.escape(profile.id)}" style="width:0%"></div></div>
+<p class="mt-1 text-xs text-gray-400" data-progress-status="${this.escape(profile.id)}">正在获取任务进度…</p>
+</div>` : '';
+return `
+<div class="p-4 bg-gray-700 rounded-lg border ${profile.is_active ? 'border-blue-500' : 'border-gray-600'}">
+<div class="flex items-start justify-between gap-3">
+<div>
+<h4 class="text-white font-medium flex items-center gap-2">${this.escape(profile.name)}
+${profile.is_active ? '<span class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-xs">当前启用</span>' : ''}
+</h4>
+<p class="text-blue-300 text-sm mt-1">${this.escape(profile.model_name)} · ${profile.has_api_key ? `密钥：${this.escape(profile.api_key_masked)}` : '未保存密钥'}</p>
+<p class="text-gray-400 text-xs mt-1">向量库独立存储：共 ${profile.total_papers} 篇，已覆盖 ${profile.covered_papers} 篇，待处理 ${profile.pending_papers} 篇</p>
+<p class="text-gray-500 text-xs mt-1">RPM ${profile.rpm_limit} · 重试 ${profile.max_retries} 次${profile.updated_at ? ` · 更新于 ${this.formatTime(profile.updated_at)}` : ''}</p>
+</div>
+<div class="flex flex-col items-end gap-2">
+<div class="flex gap-2">
+${profile.is_active ? '' : `<button type="button" data-activate-profile="${this.escape(profile.id)}" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm">设为启用</button>`}
+<button type="button" data-edit-profile="${this.escape(profile.id)}" class="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 text-white rounded text-sm">编辑</button>
+<button type="button" data-delete-profile="${this.escape(profile.id)}" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm">删除</button>
+</div>
+<div class="flex gap-2">
+${running
+? `<button type="button" data-pause-backfill="${this.escape(profile.id)}" class="px-3 py-1.5 bg-yellow-600 hover:bg-yellow-700 text-white rounded text-sm">⏸ 暂停</button>`
+: `<button type="button" data-start-backfill="${this.escape(profile.id)}" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded text-sm" ${profile.pending_papers === 0 ? 'disabled title="暂无待处理论文"' : `title="仅处理待处理的 ${profile.pending_papers} 篇，已生成的 ${profile.covered_papers} 篇不会重新生成"`}>🚀 补齐待处理（${profile.pending_papers}）</button>`}
+</div>
+</div>
+</div>
+${progressBlock}
+</div>`;
+}).join('');
+// 对正在运行回填的配置启动/续接轮询。
+this.profiles.filter(profile => profile.running_task_id).forEach(profile => this.pollBackfill(profile.id, profile.running_task_id));
+},
+async load() {
+try {
+[this.apiProfiles, this.profiles] = await Promise.all([
+this.request('/api-profiles'), this.request('/vector-search-profiles')
+]);
+this.element('vector-profile-api-profile').innerHTML = '<option value="">直接填写 API Key</option>' +
+this.apiProfiles.map(profile => `<option value="${this.escape(profile.id)}">${this.escape(profile.name)}（${this.escape(profile.provider)}）</option>`).join('');
+this.renderProfiles();
+} catch (error) { this.showFeedback(`加载向量检索配置失败：${error.message}`, 'error'); }
+},
+async save(event) {
+event.preventDefault();
+const button = this.element('vector-save-profile');
+button.disabled = true;
+try {
+const profileId = this.element('vector-profile-id').value;
+const data = this.payload();
+if (!data.name) throw new Error('请填写配置名称');
+await this.request(profileId ? `/vector-search-profiles/${profileId}` : '/vector-search-profiles', {
+method: profileId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+});
+this.clearForm(); await this.load(); this.showFeedback('向量检索配置已保存。');
+} catch (error) { this.showFeedback(`保存失败：${error.message}`, 'error'); }
+finally { button.disabled = false; }
+},
+async test() {
+const button = this.element('vector-test-profile');
+const result = this.element('vector-test-result');
+button.disabled = true; button.textContent = '测试中…';
+result.className = 'self-center text-sm text-cyan-300';
+result.textContent = '正在发送真实 Embedding 请求…';
+try {
+const data = await this.request('/vector-search-profiles/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.payload()) });
+const message = `连接成功：${data.model_name}，${data.dimensions} 维向量`;
+result.className = 'self-center text-sm text-green-300';
+result.textContent = message;
+} catch (error) {
+result.className = 'self-center text-sm text-red-300';
+result.textContent = `连接失败：${error.message}`;
+} finally { button.disabled = false; button.textContent = '测试连接'; }
+},
+async remove(profileId) {
+if (!await PlatformDialog.confirm({ message: '确认删除此向量检索配置？其独立存储的向量数据也会一并清空，此操作不可撤销。' })) return;
+try {
+await this.request(`/vector-search-profiles/${profileId}`, { method: 'DELETE' });
+if (this.element('vector-profile-id').value === profileId) this.clearForm();
+await this.load(); this.showFeedback('向量检索配置已删除。');
+} catch (error) { this.showFeedback(`删除失败：${error.message}`, 'error'); }
+},
+async activate(profileId) {
+try { await this.request(`/vector-search-profiles/${profileId}/activate`, { method: 'POST' }); await this.load(); this.showFeedback('已切换当前启用的向量检索配置。'); }
+catch (error) { this.showFeedback(`切换失败：${error.message}`, 'error'); }
+},
+async startBackfill(profileId) {
+try {
+// 后端对同一配置的回填任务做互斥：若已有任务在跑，会直接返回该任务而不会重复创建。
+await this.request(`/vector-search-profiles/${profileId}/backfill`, { method: 'POST' });
+await this.load();
+backgroundTaskManager.load();
+} catch (error) {
+this.showFeedback(`创建回填任务失败：${error.message}`, 'error');
+// 失败时按钮会一直停留在事件委托里设置的 disabled 状态，用户即使看到
+// 报错提示也无法直接重试；这里重新拉取列表以恢复按钮为可点击状态。
+await this.load();
+}
+},
+async pauseBackfill(profileId) {
+try {
+await this.request(`/vector-search-profiles/${profileId}/backfill/pause`, { method: 'POST' });
+this.showFeedback('已请求暂停，任务将在处理完当前项后停止。');
+} catch (error) {
+this.showFeedback(`暂停失败：${error.message}`, 'error');
+// 同上，失败后恢复按钮可点击状态，避免用户只能刷新整页才能重试。
+await this.load();
+}
+},
+async pollBackfill(profileId, taskId) {
+if (this.pollTimers[profileId]) clearTimeout(this.pollTimers[profileId]);
+try {
+const tasks = await this.request('/background-tasks?limit=50');
+const task = tasks.find(item => item.id === taskId);
+const barEl = document.querySelector(`[data-progress-bar="${profileId}"]`);
+const statusEl = document.querySelector(`[data-progress-status="${profileId}"]`);
+if (task && barEl && statusEl) {
+const percent = task.progress || 0;
+barEl.style.width = `${percent}%`;
+const meta = task.metadata || {};
+const etaSeconds = meta.eta_seconds;
+const etaText = (typeof etaSeconds === 'number' && task.status === 'running')
+? `，预计剩余 ${etaSeconds >= 60 ? `${Math.round(etaSeconds / 60)} 分钟` : `${Math.round(etaSeconds)} 秒`}`
+: '';
+statusEl.textContent = `${task.message || ''} · ${task.processed || 0}/${task.total ?? '—'}（成功 ${task.succeeded || 0}，失败 ${task.failed || 0}，跳过 ${task.skipped || 0}）${etaText}`;
+if (task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled') {
+delete this.pollTimers[profileId];
+await this.load();
+return;
+}
+} else if (!task) {
+delete this.pollTimers[profileId];
+await this.load();
+return;
+}
+this.pollTimers[profileId] = setTimeout(() => this.pollBackfill(profileId, taskId), 2000);
+} catch (error) {
+this.pollTimers[profileId] = setTimeout(() => this.pollBackfill(profileId, taskId), 3000);
+}
+},
+init() {
+this.element('vector-profile-form').addEventListener('submit', event => this.save(event));
+this.element('vector-test-profile').addEventListener('click', () => this.test());
+this.element('vector-new-profile').addEventListener('click', () => this.clearForm());
+this.element('vector-cancel-edit').addEventListener('click', () => this.clearForm());
+// 使用事件委托绑定列表内的操作按钮：renderProfiles() 会频繁重绘 DOM（轮询刷新），
+// 若直接给按钮绑定事件，重绘后旧按钮的监听器会随节点一起被销毁，导致点击失效。
+// 委托到常驻的容器节点上，可确保重绘后依然响应点击。
+this.element('vector-profile-list').addEventListener('click', event => {
+const target = event.target.closest('button[data-activate-profile], button[data-edit-profile], button[data-delete-profile], button[data-start-backfill], button[data-pause-backfill]');
+if (!target) return;
+if (target.disabled) return;
+if (target.dataset.activateProfile) {
+this.activate(target.dataset.activateProfile);
+} else if (target.dataset.editProfile) {
+this.edit(target.dataset.editProfile);
+} else if (target.dataset.deleteProfile) {
+this.remove(target.dataset.deleteProfile);
+} else if (target.dataset.startBackfill) {
+target.disabled = true;
+this.startBackfill(target.dataset.startBackfill);
+} else if (target.dataset.pauseBackfill) {
+target.disabled = true;
+this.pauseBackfill(target.dataset.pauseBackfill);
+}
+});
+this.load();
+}
+};
+
+const backgroundTaskManager = {
+apiBase: '/api/v1/settings',
+escape(value) { const div = document.createElement('div'); div.textContent = String(value || ''); return div.innerHTML; },
+async load() {
+const container = document.getElementById('background-task-list');
+try {
+const response = await fetch(`${this.apiBase}/background-tasks?limit=30`); const body = await response.json();
+if (!response.ok || !body.success) throw new Error(normalizeErrorDetail(body.detail, body.message || '加载失败'));
+const tasks = body.data || [];
+container.innerHTML = tasks.length ? tasks.map(task => `<div class="rounded-lg border border-gray-600 bg-gray-700/60 p-3"><div class="flex items-center justify-between gap-2"><span class="text-white text-sm font-medium">${this.escape(task.title)}</span><span class="text-xs ${task.status === 'failed' ? 'text-red-300' : task.status === 'completed' ? 'text-green-300' : 'text-cyan-300'}">${this.escape(task.status)}</span></div><p class="mt-1 text-xs text-gray-400">${this.escape(task.message)} · ${task.processed || 0}/${task.total ?? '—'}</p><div class="progress-bar mt-2"><div class="progress-fill" style="width:${task.progress || 0}%"></div></div><p class="mt-2 text-xs text-gray-500">${this.escape(task.type)} · ${this.escape(task.updated_at)}</p></div>`).join('') : '<p class="text-gray-500 text-sm">暂无后台任务记录。</p>';
+} catch (error) { container.innerHTML = `<p class="text-red-300 text-sm">后台任务加载失败：${this.escape(error.message)}</p>`; }
+},
+// 保存 interval id 供页面卸载时清理，避免重复 init 时产生多个并行轮询定时器。
+init() {
+    if (this._pollTimer) { window.clearInterval(this._pollTimer); }
+    document.getElementById('background-tasks-refresh').addEventListener('click', () => this.load());
+    this.load();
+    this._pollTimer = window.setInterval(() => this.load(), 10000);
+}
+};
+
+// AI 每日情报总结模型设置：切换 API 配置档案后，模型下拉直接列出该档案
+// “可选模型列表”中填写的模型（不做“默认模型 / 自定义”等额外选项）。
+const briefingModelManager = {
+apiBase: '/api/v1/settings',
+profiles: [],
+element(id) { return document.getElementById(id); },
+escape(value) {
+return String(value || '').replace(/[&<>"']/g, character => ({
+'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character]));
+},
+async request(path, options = {}) {
+const response = await fetch(`${this.apiBase}${path}`, options);
+const body = await response.json().catch(() => ({}));
+if (!response.ok || !body.success) {
+throw new Error(normalizeErrorDetail(body.detail, body.message));
+}
+return body.data;
+},
+renderProfileOptions() {
+const select = this.element('briefing-model-profile');
+if (!select) return;
+select.innerHTML = this.profiles.map(profile =>
+`<option value="${this.escape(profile.id)}">${this.escape(profile.name)}（${this.escape(profile.provider)}）</option>`
+).join('') || '<option value="">暂无可用 API 配置，请先在左侧新增</option>';
+},
+selectedProfile() {
+const id = this.element('briefing-model-profile').value;
+return this.profiles.find(profile => profile.id === id) || null;
+},
+// 根据所选档案的「可选模型列表」重建模型下拉（只含该档案填写的模型）
+renderModelOptions() {
+const select = this.element('briefing-model-name');
+if (!select) return;
+const profile = this.selectedProfile();
+const models = (profile && profile.models) || [];
+if (models.length) {
+select.innerHTML = models.map(model =>
+`<option value="${this.escape(model)}">${this.escape(model)}</option>`
+).join('');
+select.value = models[0];
+} else {
+select.innerHTML = '<option value="">（该档案未配置可选模型，请先在“API 配置”中填写）</option>';
+select.value = '';
+}
+},
+async onProfilesLoaded(profiles) {
+this.profiles = profiles || [];
+this.renderProfileOptions();
+await this.loadCurrent();
+},
+async loadCurrent() {
+const status = this.element('briefing-model-status');
+try {
+const current = await this.request('/daily-briefing-model');
+if (current.api_profile_id) {
+this.element('briefing-model-profile').value = current.api_profile_id;
+}
+this.element('briefing-model-rpm').value = current.rpm_limit || 10;
+this.renderModelOptions();
+// 已保存的模型仍在档案列表中时保持选中，否则跟随下拉默认值（档案第一个模型）
+const profile = this.selectedProfile();
+const models = (profile && profile.models) || [];
+const saved = String(current.model_name || '').trim();
+if (saved && models.includes(saved)) {
+this.element('briefing-model-name').value = saved;
+}
+const chosen = this.element('briefing-model-name').value || '（未配置）';
+if (status) status.textContent = `当前使用：${chosen}（RPM ${this.element('briefing-model-rpm').value}）`;
+} catch (error) {
+if (status) status.textContent = `加载日报模型设置失败：${error.message}`;
+}
+},
+async save() {
+const button = this.element('briefing-model-save');
+const feedback = this.element('briefing-model-feedback');
+button.disabled = true;
+feedback.className = 'text-sm text-gray-400';
+feedback.textContent = '正在保存…';
+try {
+const profile = this.selectedProfile();
+const models = (profile && profile.models) || [];
+const selected = this.element('briefing-model-name').value.trim();
+const payload = {
+api_profile_id: this.element('briefing-model-profile').value || null,
+model_name: selected || models[0] || 'gemini-3.5-flash-lite',
+rpm_limit: Number(this.element('briefing-model-rpm').value) || 10,
+};
+const saved = await this.request('/daily-briefing-model', {
+method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+});
+feedback.className = 'text-sm text-green-300';
+feedback.textContent = `已保存：${saved.model_name}（RPM ${saved.rpm_limit}）`;
+this.element('briefing-model-status').textContent = `当前使用：${saved.model_name}（RPM ${saved.rpm_limit}）`;
+} catch (error) {
+feedback.className = 'text-sm text-red-300';
+feedback.textContent = `保存失败：${error.message}`;
+} finally {
+button.disabled = false;
+}
+},
+init() {
+this.element('briefing-model-save').addEventListener('click', () => this.save());
+// 切换 API 档案后重建模型下拉
+this.element('briefing-model-profile').addEventListener('change', () => {
+this.renderModelOptions();
+});
+}
+};
+
+// 页面加载完成后初始化
+document.addEventListener('DOMContentLoaded', function() {
+configUtils.initConfigPage();
+configUtils.loadSettings();
+configUtils.loadScheduleFromServer();
+apiProfileManager.init();
+vectorSearchManager.init();
+backgroundTaskManager.init();
+llmUsageManager.init();
+        briefingModelManager.init();
+});
+
+// 页面卸载/进入 BFCache 时清理轮询定时器，避免离开本页后仍在后台发送请求。
+window.addEventListener('pagehide', function() {
+    if (configUtils._metricsPollTimer) {
+        clearInterval(configUtils._metricsPollTimer);
+        configUtils._metricsPollTimer = null;
+    }
+    if (backgroundTaskManager._pollTimer) {
+        clearInterval(backgroundTaskManager._pollTimer);
+        backgroundTaskManager._pollTimer = null;
+    }
+});
+    </script>
+</body>
+</html>

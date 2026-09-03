@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  ZIAN Papers 后端服务 launchd 用户级自启配置。
+
+  作用：用户登录 macOS 后自动在后台拉起后端服务；进程异常退出时自动重启（KeepAlive）。
+  安装/卸载请使用 scripts/manage_autostart.sh，不要直接手动 launchctl load 本文件
+  （该脚本会先把本文件中的占位路径替换为当前项目的真实绝对路径再安装）。
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.zianpapers.backend</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__BACKEND_DIR__/.venv/bin/uvicorn</string>
+        <string>app.main:app</string>
+        <string>--host</string>
+        <string>0.0.0.0</string>
+        <string>--port</string>
+        <string>8000</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__BACKEND_DIR__</string>
+
+    <!-- 登录后自动启动 -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- 进程异常退出时自动重启，保证后台进程持续运行 -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- 标准输出/错误统一写入 logs/ 目录，供 tail -f 查看 -->
+    <key>StandardOutPath</key>
+    <string>__BACKEND_DIR__/logs/launchd_backend.log</string>
+    <key>StandardErrorPath</key>
+    <string>__BACKEND_DIR__/logs/launchd_backend_error.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin</string>
+    </dict>
+</dict>
+</plist>

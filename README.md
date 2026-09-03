@@ -1,0 +1,459 @@
+# ZIAN Papers v2.0 - 学术论文动态分析平台
+
+一个工程化、专业化的学术论文动态分析平台，支持实时数据采集、主题管理、论文检索和数据可视化。
+
+## 🚀 重构亮点
+
+### 架构升级
+- **FastAPI**: 现代化异步 Web 框架，自动生成 OpenAPI 文档
+- **SQLAlchemy 2.0**: 类型安全的 ORM，支持异步操作
+- **Pydantic v2**: 强大的数据验证和序列化
+- **分层架构**: 清晰的分层（API → Service → Repository → Model）
+
+### 工程化改进
+- **类型安全**: 全代码类型注解，静态类型检查
+- **统一错误处理**: 自定义异常体系，标准化错误响应
+- **结构化日志**: Loguru 日志系统，支持日志轮转和分级
+- **配置管理**: Pydantic Settings，环境变量支持
+- **代码质量**: Black 格式化，isort 导入排序，Flake8 检查
+
+### 健壮性提升
+- **连接池管理**: 数据库连接池，自动回收
+- **重试机制**: 外部 API 调用自动重试
+- **健康检查**: 应用健康状态端点
+- **任务调度**: APScheduler 定时任务
+
+## 📁 项目结构
+
+```
+zian_papers/
+├── backend/                    # 后端代码
+│   ├── app/
+│   │   ├── api/               # API 路由层
+│   │   │   └── v1/
+│   │   │       ├── papers.py          # 论文接口
+│   │   │       ├── themes.py          # 主题接口
+│   │   │       ├── arxiv.py           # ArXiv 搜索/爬取
+│   │   │       ├── extraction.py      # 提取接口（现象/方案 CRUD）
+│   │   │       ├── custom_libraries.py # 自定义论文库管理
+│   │   │       ├── settings.py        # 系统配置（API档案/向量检索）
+│   │   │       └── daily_briefing.py  # AI 每日情报
+│   │   ├── core/              # 核心组件
+│   │   │   ├── database.py        # 数据库管理
+│   │   │   ├── security.py        # 安全相关
+│   │   │   └── utils.py           # 工具函数
+│   │   ├── models/            # Pydantic 模型
+│   │   │   ├── paper.py
+│   │   │   ├── theme.py
+│   │   │   ├── extraction.py
+│   │   │   ├── library.py          # 自定义库模型
+│   │   │   └── settings.py         # 配置模型
+│   │   ├── services/          # 业务逻辑层
+│   │   │   ├── paper_service.py
+│   │   │   ├── arxiv_service.py
+│   │   │   ├── arxiv_crawler_service.py  # 批量爬虫
+│   │   │   ├── theme_service.py
+│   │   │   ├── extraction_service.py     # 提取服务
+│   │   │   ├── library_service.py        # 自定义库服务
+│   │   │   ├── settings_service.py       # 配置服务
+│   │   │   ├── vector_search_service.py  # 向量检索服务
+│   │   │   ├── llm_usage_service.py      # LLM 用量统计
+│   │   │   └── background_task_service.py # 后台任务管理
+│   │   ├── config.py          # 配置管理
+│   │   ├── exceptions.py      # 异常定义
+│   │   ├── logging_config.py  # 日志配置
+│   │   └── main.py            # 应用入口
+│   ├── static/               # 前端页面（HTML/JS/CSS）
+│   │   ├── api-client.js     # 统一 API 请求封装
+│   │   ├── conferences.html   # 会议页面
+│   │   ├── themes.html        # 主题管理
+│   │   ├── theme_detail.html  # 主题详情
+│   │   ├── phenomena.html     # 现象管理
+│   │   ├── solutions.html     # 方案管理
+│   │   ├── index.html         # 仪表盘
+│   │   ├── config.html        # 系统配置
+│   │   └── search.html        # 论文检索
+│   ├── db/                   # SQLite 数据库文件
+│   │   └── custom_libraries/  # 自定义库独立 DB
+│   ├── tests/                 # 测试代码
+│   ├── requirements.txt
+│   ├── pyproject.toml         # 项目配置
+│   └── Dockerfile
+├── scripts/                   # 执行脚本
+│   ├── test_batch_summarize.py      # 批量总结并发逻辑试跑（Python）
+│   ├── run_batch_summarize_test.sh  # 试跑后台执行入口（nohup + 日志）
+│   ├── test_system_config.sh        # 系统配置按钮逐项测试（Item 26）
+│   ├── test_db_schema.sh            # 数据库结构确认测试（Item 25）
+│   └── test_custom_lib_edit.sh      # 自定义库编辑功能测试（Item 24）
+├── logs/                      # 运行日志
+├── docker-compose.yml
+└── README.md
+```
+
+## 🛠️ 快速开始
+
+### 环境要求
+- Python 3.10+
+- SQLite 3
+
+### 安装依赖
+
+```bash
+cd backend
+pip install -r requirements.txt
+```
+
+### 配置环境变量
+
+从根目录的模板创建 `.env` 文件，并根据部署位置填写配置：
+
+```bash
+cp .env.example .env
+```
+
+最小配置示例：
+
+```env
+APP_DEBUG=false
+APP_LOG_LEVEL=INFO
+APP_PORT=8000
+
+# 迁移或生产部署建议使用代码目录之外的持久化数据目录
+# ZIAN_DB_DIR=/srv/zian-papers-data/db
+# ZIAN_RUNTIME_SETTINGS_PATH=/srv/zian-papers-data/runtime/runtime_settings.json
+
+# AI 总结功能至少需要在此配置默认 LLM/Dify，或在系统配置页创建 API 档案
+LLM_PROVIDER=custom
+LLM_API_KEY=
+LLM_BASE_URL=
+LLM_MODEL_NAME=
+```
+
+完整变量说明、Windows 路径示例和敏感信息处理规则见 `.env.example` 与 [系统技术架构与迁移部署手册](docs/系统技术架构与迁移部署手册.md)。
+
+### 启动服务
+
+```bash
+# 开发模式
+python -m app.main
+
+# 或使用 uvicorn
+uvicorn app.main:app --reload --port 8000
+```
+
+访问 http://localhost:8000/api/docs 查看 API 文档。
+
+### 新建论文库（自动加载到前端）
+
+论文库统一存放在 `backend/db/`。后端启动时会自动扫描其中的 `.db` 文件；只要数据库包含 `papers` 表，便会自动注册。会议页面会通过 API 自动显示论文库按钮与可用年份，因此无需再修改后端配置或前端代码。
+
+创建一个空论文库：
+
+```bash
+cd backend
+./scripts/ops/create_paper_library.sh emnlp_2026
+```
+
+该命令会后台创建 `backend/db/emnlp_2026.db`，日志保存在 `backend/logs/`。创建后重启后端，随后访问 `http://localhost:8000/conferences.html` 即可加载该库。
+
+导入已有 SQLite 数据库时，将文件放入 `backend/db/`，再校验：
+
+```bash
+cd backend
+python3 scripts/ops/create_paper_library.py --validate db/emnlp_2026.db
+```
+
+每个论文库至少需要 `papers` 表与以下字段：`id`（库内唯一）和 `title`（非空）。建议同时包含 `authors`、`abstract`、`pdf_url`、`year`、`summary`、`theme`、`published_date`、`conference`、`keywords`。其中 `year` 为非空整数时，前端会自动生成年份筛选。
+
+可用以下接口确认后端是否已发现该数据库：
+
+```text
+GET http://localhost:8000/api/v1/papers/libraries
+GET http://localhost:8000/api/v1/papers/search?conference=emnlp_2026&page=1&size=9
+```
+
+项目已提供项目级 Skill：`.catpaw/skills/zian-paper-library/SKILL.md`。当需要创建、导入、校验或排查论文库时，使用该 Skill 可完成从数据库创建到前端加载验证的全流程。
+
+## 🐳 Docker 部署
+
+```bash
+# 首次部署：创建环境文件和持久化目录
+cp .env.example .env
+mkdir -p db logs cache runtime
+
+# 构建并启动
+docker compose up -d --build
+
+# 查看日志
+docker compose logs -f backend
+
+# 健康检查
+curl http://localhost:8000/api/health
+
+# 停止服务（不会删除 db/runtime/cache/logs）
+docker compose down
+```
+
+Compose 会持久化论文库（`db/`）、页面保存的 API 档案和提示词（`runtime/`）、缓存及日志。跨 macOS、Linux、Windows 的部署、数据库迁移、备份恢复和验收步骤见 [系统技术架构与迁移部署手册](docs/系统技术架构与迁移部署手册.md)。
+
+## 🤖 论文总结、结构化提取与 AI 对话
+
+论文详情弹窗将“AI 总结、提取结果、AI 对话”作为一体化工作流：
+
+1. 在总结设置中选择 API 档案及模型后生成或重新生成总结；已选择档案但未指定模型时，可使用该档案对应 Provider 的默认模型。**总结默认基于 PDF 全文**：后端会先下载论文 PDF（arXiv 摘要页链接自动转为 PDF 直链）并抽取全文文本后再调用 LLM，抽取文本按 URL 缓存于 `backend/cache/pdf_text/`；可在总结设置的「总结依据」中切换为“仅标题 + 摘要”（对应请求字段 `use_full_text`）。**不做静默降级**：选择全文模式时若论文无 PDF 链接、下载失败或解析失败（扫描版等），接口直接返回总结失败（`success=false`，`code=PDF_NOT_AVAILABLE` / `PDF_FETCH_FAILED`），原因会写入该论文“总结失败”的详情中，本次不会调用 LLM 也不会覆盖已有总结；想要摘要总结请显式切换为“仅标题 + 摘要”。
+2. **实际重新生成**总结成功后，系统会立即使用同一份模型配置执行结构化提取，保存元数据、核心问题、实验现象和“问题—解决手段”；随后尝试同步发布到全局知识库。提取字段写回与全局发布不是原子事务：本地提取已完成时，全局同步仍可能因目标库或连接异常而失败。
+3. 未传 `force=true` 且已有有效总结时，接口直接返回缓存总结，不调用模型、不自动提取、也不写入用量记录；要补齐历史提取，应使用“重新生成”或“重新提取”。提取的持久化状态为 `pending / completed / failed`；页面请求期间显示的“提取中”是临时 UI 状态。自动提取未成功时，可使用“重新提取”补齐历史数据。
+4. 手动重新提取、论文 AI 对话与对话融合总结的模型选择优先级为：本次请求显式传入的 API 档案/模型 → 论文最近一次成功总结保存的档案/模型；两者均不存在时返回配置错误，绝不静默回退至环境变量默认模型。
+5. 在“AI 对话”标签页可围绕标题、摘要、总结及本轮会话追问；对话可将最近一轮回答融合到总结并直接保存。对话历史仅保存在浏览器当前会话，切换论文后会重置。
+
+批量总结支持以下入口（会议论文集页与主题详情页交互一致）：
+- **🤖 一键总结**：仅处理未总结或总结失败的论文（不覆盖已成功的总结），使用 Worker 池并发（默认 10，可在总结设置调整）。
+- **📋 批量重新总结**：位于“一键总结”旁。点击后进入选择模式（论文卡片出现勾选框，按钮变为「✖ 取消」），可逐张勾选或点「☑️ 全选」（会议论文集页支持跨页全选全部论文），再点「🔄 重新总结选中」强制覆盖已有总结；执行完或点「✖ 取消」都会立即恢复点击前的状态（纯前端重绘，无页面刷新闪烁）。
+
+> 会议论文集页与主题详情页的批量总结共用同一执行引擎 `backend/static/batch-summarize.js`（并发 Worker 池、进度条、取消、force 语义、失败标记），两页的“批量并发数”设置也共用同一记忆键，功能保持一致且只需维护一份核心逻辑。
+
+系统配置页的 LLM 用量面板会按调用场景展示聚合数据与当日/近期记录，覆盖“论文总结”“总结后自动提取”“手动重新提取”“论文 AI 对话”和“AI 对话融合总结”等场景。面板显示当日调用/失败/Token、累计请求/Token、业务快照缓存指标、场景汇总、近期调用及模型汇总；Provider 未返回 Token 时可能采用估算值。业务快照缓存与 Provider 的 Token 缓存是不同概念，因此该面板用于运行观测与排障，不作为财务或审计级成本账本。
+
+## 📊 API 概览
+
+### 论文接口
+- `GET /api/v1/papers/search` - 搜索论文
+- `GET /api/v1/papers/{id}` - 获取论文详情
+- `PUT /api/v1/papers/{id}` - 更新论文
+- `GET /api/v1/papers/stats/overview` - 获取统计信息
+
+### 主题接口
+- `GET /api/v1/themes` - 获取所有主题
+- `GET /api/v1/themes/{name}/papers` - 获取主题论文
+- `GET /api/v1/themes/{name}/stats` - 获取主题统计
+- 主题分组（文件夹）接口：`GET/POST /api/v1/themes/groups`、`PUT/DELETE /api/v1/themes/groups/{id}`、`PUT /api/v1/themes/{theme}/group`。创建分组请求体支持可选 `parent_id` 用于在文件夹下创建子文件夹（无限层级），`GET /groups` 返回含 `parent_id` 的扁平分组列表，由前端递归渲染。
+
+### ArXiv 接口
+- `POST /api/v1/arxiv/search` - 搜索 ArXiv（预览，不保存）
+- `POST /api/v1/arxiv/import` - 导入搜索结果
+- `GET /api/v1/arxiv/search/simple` - 简化版搜索（GET）
+- `POST /api/v1/arxiv/crawl` - 启动批量爬取
+- `GET /api/v1/arxiv/tasks/{id}` - 获取任务状态
+- `GET /api/v1/arxiv/tasks` - 获取所有任务
+- **连接故障排查**：请确保 `ARXIV_BASE_URL` 为 `https://export.arxiv.org/api/query`（不要用明文 http，部分网络会直接重置该连接）。后端已内置按序重试候选地址（配置地址 → 同地址 https 变体 → https://export.arxiv.org → https://arxiv.org）。若 https 直连仍被重置（日志出现 `WinError 10054`），说明网络屏蔽了 arXiv：请在 `.env` 中开启代理配置 `ARXIV_PROXY=http://127.0.0.1:7890`（改为你的代理软件本地端口）后重启后端。
+
+### 自定义论文库接口
+- `GET /api/v1/custom-libraries` - 列出所有自定义库
+- `POST /api/v1/custom-libraries` - 创建自定义库
+- `PUT /api/v1/custom-libraries/{id}` - 更新库名/描述
+- `DELETE /api/v1/custom-libraries/{id}` - 删除自定义库
+- `GET /api/v1/custom-libraries/{id}/papers` - 获取库内论文
+- `POST /api/v1/custom-libraries/{id}/papers` - 向库中添加论文
+- `PUT /api/v1/custom-libraries/{id}/papers/{paper_id}` - 编辑库内论文
+
+### 论文总结与对话接口
+- `POST /api/v1/papers/{paper_id}/summarize?conference={库}` - 生成或重新生成总结；成功后自动结构化提取并返回提取状态/结果
+- `POST /api/v1/papers/{paper_id}/chat?conference={库}` - 围绕论文进行 AI 对话（前端携带本轮会话历史）
+- `POST /api/v1/papers/{paper_id}/summary/refine?conference={库}` - 将 AI 对话内容融合并保存到论文总结
+
+### 提取接口（现象/方案 CRUD）
+- `POST /api/v1/extraction/extract-paper` - 手动重新提取；请求传入的模型配置优先，其次复用论文已保存的总结模型配置
+- `GET /api/v1/extraction/{paper_id}` - 获取提取结果
+- `PUT /api/v1/extraction/{paper_id}/phenomena` - 更新现象
+- `PUT /api/v1/extraction/{paper_id}/solutions` - 更新方案
+- `POST /api/v1/extraction/{paper_id}/phenomena/merge` - 合并现象
+- `POST /api/v1/extraction/{paper_id}/solutions/merge` - 合并方案
+- `GET /api/v1/extraction/{paper_id}/draft` - 获取手动编辑草稿
+- `PUT /api/v1/extraction/{paper_id}/draft` - 保存手动编辑草稿
+- `POST /api/v1/extraction/{paper_id}/publish` - 发布手动编辑内容
+
+### 论文智能处理 API 契约
+
+以下三个接口均要求 query 参数 `conference` 指明论文库。业务错误使用 HTTP 200 的 `success=false` 响应，并通过 `code` 说明原因；调用方应同时检查 HTTP 状态和响应体中的 `success`。
+
+| 接口 | 关键请求字段与优先级 | 成功响应要点 | 常见业务码/边界 |
+|---|---|---|---|
+| `POST /papers/{id}/summarize` | `api_profile_id`、`model_name`、`system_prompt`、`temperature`、`max_tokens`、`force`、`use_full_text`（默认 `true`，先下载 PDF 并基于全文总结；`false` 仅用标题+摘要）；`force=false` 为默认 | 实际生成时返回总结及可选 `extraction`，并附 `content_source`（`full_text`）；缓存命中仅返回 `summary` 和 `cached=true`。全文模式下 PDF 缺失/下载/解析失败**不降级**：返回 `success=false`（`PDF_NOT_AVAILABLE`/`PDF_FETCH_FAILED`）并附原因，不调用 LLM、不覆盖已有总结 | 缓存命中不触发提取；`INVALID_API_PROFILE`、`PDF_NOT_AVAILABLE`、`PDF_FETCH_FAILED`、`SUMMARY_FAILED` |
+| `POST /extraction/extract-paper` | `paper_id`、`conference`、`title`、`summary`、`pdf_url`；可选 `api_profile_id`、`model_name` 覆盖论文已保存配置 | 返回提取状态及结构化字段；成功后尝试发布全局知识库 | `PAPER_NOT_FOUND`、`SUMMARY_MODEL_NOT_FOUND`、`INVALID_API_PROFILE`、`EXTRACTION_FAILED` |
+| `POST /papers/{id}/chat`、`POST /papers/{id}/summary/refine` | 对话/融合请求可传 `api_profile_id`、`model_name`；缺省时读取论文已保存配置 | 分别返回回复或已保存的总结 | `SUMMARY_MODEL_NOT_FOUND`、`INVALID_API_PROFILE`、`CHAT_FAILED`、`REFINE_FAILED` |
+
+### 系统配置接口
+- `GET /api/v1/settings/api-profiles` - 列出 API 配置档案
+- `POST /api/v1/settings/api-profiles` - 创建 API 配置档案
+- `GET /api/v1/settings/vector-search-profiles` - 列出向量检索配置
+- `GET /api/v1/settings/llm-usage` - LLM 用量统计
+- `GET /api/v1/settings/background-tasks` - 后台任务列表
+- `GET /api/v1/settings/user-preferences` - 用户偏好设置
+
+### AI 每日情报接口
+- `GET /api/v1/daily-briefing` - 获取日报数据（含热点、论文精选、开源动态、入选依据和栏目健康状态）
+- `GET /api/v1/daily-briefing/dates` - 获取已生成日报快照的日期列表
+- `GET /api/v1/daily-briefing?refresh=true` - 强制重新从公开来源生成当天日报
+- `GET /api/v1/daily-briefing?date=YYYY-MM-DD` - 查看指定日期的历史日报
+
+## 🤖 批量总结试跑
+
+验证一键总结并发逻辑是否正常（需先启动后端服务）：
+
+```bash
+# 前台运行（2 篇论文，并发数 2）
+python3 scripts/test_batch_summarize.py --concurrency 2 --size 2
+
+# 后台运行（5 篇论文，并发数 5，强制重新总结）
+bash scripts/run_batch_summarize_test.sh 5 5 arxiv --force
+
+# 查看日志
+tail -f logs/batch_summarize_nohup_*.log
+```
+
+日志文件保存在 `logs/` 目录下，文件名包含时间戳。
+
+## 🧪 系统配置测试
+
+验证系统配置页面所有按钮对应的 API 端点是否正常工作（17 个用例，覆盖 4 个标签页）：
+
+```bash
+# 后台运行测试
+bash scripts/test_system_config.sh
+
+# 查看日志
+tail -f logs/test_system_config_*.log
+```
+
+测试覆盖：
+- **Tab 1 数据采集**：爬虫定时设置/验证、数据源状态刷新、后台任务列表、日报定时、检测定时
+- **Tab 2 API 配置**：创建 API 档案、Provider 列表、LLM 用量统计、提示词保存/恢复
+- **Tab 3 系统监控**：系统状态(CPU/内存)、日志列表、日志级别过滤、CSS 语法
+- **Tab 4 用户设置**：保存/读取用户偏好并验证持久化
+
+## 🔧 开发指南
+
+### 代码格式化
+
+```bash
+# 格式化代码
+black app/
+isort app/
+
+# 类型检查
+mypy app/
+
+# 代码检查
+flake8 app/
+```
+
+### 运行测试
+
+```bash
+# 快速运行全部测试
+cd backend && pytest tests/ -v --tb=short
+
+# 带覆盖率报告
+cd backend && pytest tests/ -v --cov=app --cov-report=term-missing --cov-report=html:htmlcov
+
+# 使用脚本运行（后台执行 + 日志保存）
+bash scripts/run_system_tests.sh
+
+# 查看测试日志
+tail -f logs/system_test_*.log
+
+# 查看 HTML 覆盖率报告
+open backend/htmlcov/index.html
+```
+
+#### 测试覆盖范围（191 个测试用例）
+
+| 模块 | 测试文件 | 用例数 | 说明 |
+|------|---------|--------|------|
+| 配置管理 | `test_config.py` | 20 | AppConfig/DatabaseConfig/ArxivConfig/SchedulerConfig 验证 |
+| 数据库 | `test_database.py` | 18 | 多引擎管理、FTS5索引、会话管理、CRUD |
+| 异常处理 | `test_exceptions.py` | 20 | 自定义异常类、错误码、HTTP状态码、异常处理器 |
+| 主题标签 | `test_theme_tags.py` | 24 | 多主题分隔符编解码、SQL辅助函数 |
+| 论文服务 | `test_paper_service.py` | 20 | 搜索(RRF/FTS5)、CRUD、统计、主题检索 |
+| 自定义库服务 | `test_library_service.py` | 20 | 库CRUD、引擎管理、论文管理 |
+| API 健康检查 | `test_api_health.py` | 11 | 健康检查、CORS、Gzip、异常处理 |
+| 论文 API | `test_api_papers.py` | 18 | 搜索/详情/更新/统计 HTTP 集成 |
+| 自定义库 API | `test_api_libraries.py` | 13 | 库管理/论文管理 HTTP 集成 |
+| 主题 API | `test_api_themes.py` | 7 | 主题列表/论文/统计/关联图 HTTP 集成 |
+
+## 📝 迁移指南
+
+从旧版本迁移:
+
+1. 备份数据库文件
+2. 将旧数据库复制到 `db/` 目录
+3. 运行新服务，数据库结构会自动适配
+
+## 🔒 安全注意事项
+
+- 生产环境请修改默认配置
+- 妥善保管 API 密钥
+- 建议启用 HTTPS
+- 定期备份数据库
+
+## 📄 许可证
+
+MIT License
+
+## 📝 变更记录
+
+### 2026-08-09: 全面修复前后端 API 调用与补全后端接口
+
+**后端新增**
+- 新增 `custom_libraries` 模块（模型/服务/路由），支持创建/删除/重命名自定义论文库、添加/编辑论文
+- 补齐 `extraction` 模块的现象/方案 CRUD 与合并接口
+- 数据库 `papers` 表新增 `manual_phenomena`、`manual_solutions` 字段，支持手动编辑草稿保存与发布
+- `api-client.js` 大幅扩充，覆盖自定义库、提取、爬虫、主题、系统设置、仪表盘、日报等全部模块
+
+**前端修复**
+- `conferences.html`、`phenomena.html`、`solutions.html`、`themes.html`、`theme_detail.html`、`index.html`、`config.html`、`search.html`、`ingest-progress.js` 中所有直接 `fetch` 调用统一替换为 `api-client.js` 封装方法
+- `apiRequest` 改进错误处理，提取后端返回的 `detail` 字段作为错误信息
+- `solutions.html` 修复后端 JSON 字典与前端列表数组的格式转换
+- `themes.html` 清理未使用的 `theme-detail-modal` HTML 和 `closeDetailModal` 死代码
+
+**Lint 修复**
+- 清理 11 个文件中的未使用导入（`json`、`os`、`re`、`time`、`uuid`、`Path`、`Any`、`Counter` 等）
+- 修复 `arxiv_service.py` 中 `DatabaseException` 未导入的未定义名称问题
+- 修复 `arxiv_crawler_service.py` 中缺少 `urllib.error` 导入的问题
+- 全部通过 `pyflakes` 检查，后端 105 条路由正常注册
+
+### 2026-08-12: 前端原生弹窗统一替换为 PlatformDialog 组件（search.html）
+
+**UI 统一**
+- `search.html` 引入公共 `dialog.js?v=20260811-1`，所有原生 `alert/confirm/prompt` 调用统一替换为 `PlatformDialog.toast/confirm/prompt`，与平台深色玻璃质感保持一致
+- 导入未收录论文前的二次确认（原 `window.confirm`）改为 `await PlatformDialog.confirm({ message })`，所在 `click` 回调已是 `async`，逻辑与返回值语义完全对齐
+- 未发现 `alert/prompt` 原生调用，无需替换
+
+### 2026-08-12: 一键总结并发重构（Worker 池模式）
+
+**性能优化**
+- `doBatchSummarize` 从串行 `await` 循环重构为 **Worker 池并发调度**模式，多个 worker 共享游标 `nextIndex`，每个 worker 串行处理自己取到的论文，worker 之间并行执行
+- 并发数默认 **10**，可在会议页面「总结设置」面板的「批量并发数」输入框中调整（范围 1–20），设置通过 `localStorage` 持久化
+- 并发数自动限制为不超过待处理论文总数，避免空转
+- 取消按钮在并发模式下能正确中止所有 worker：每个 worker 循环顶部检查 `isCancelled` 标志，已发出的在途请求完成后即停止取下一篇
+
+**缓存绕过**
+- 对「总结失败」的论文重试时自动设置 `force: true`，绕过后端「已有总结直接返回缓存」分支，确保真正重新调用 LLM
+
+**状态同步**
+- `processOnePaper` 成功后同步更新 `window.papersData[paper.id].summary`、`window.paperSummaries`、`window.paperFailed`，避免翻页/重渲染时卡片回退为旧的失败状态
+- 实时更新卡片总结徽章与主题标签
+
+**试跑脚本**
+- 新增 `scripts/test_batch_summarize.py`：模拟前端 Worker 池逻辑，支持 `--concurrency`/`--size`/`--conference`/`--force` 参数，带 `tqdm` 进度条，日志写入 `logs/`
+- 新增 `scripts/run_batch_summarize_test.sh`：nohup 后台执行入口，自动创建日志目录并输出 PID
+- 试跑验证：2 篇论文并发总结（缓存模式 0s / force 模式 67s+120s），并发逻辑正常
+
+### 2026-08-11: 修复会议论文集一键总结失败状态不刷新 & 增强自定义论文库编辑
+
+**问题修复**
+- 修复"一键总结"点击后显示成功，但失败论文卡片仍显示"❌ 总结失败"的问题：
+  - 根因：`doBatchSummarize` 对失败论文重试时未传 `force: true`，后端命中"已有总结直接返回缓存"分支，返回旧的失败文案却带着 `success=true`，前端误报成功
+  - 修复：新增 `isFailedSummaryText` 辅助函数（检测 `[SUMMARY_FAILED]`/`❌`/`**总结失败**` 前缀），在循环内按论文状态动态设置 `force: true`，确保绕过缓存真正重新调用 LLM
+  - 同步修复过滤逻辑中遗漏 `[SUMMARY_FAILED]` 标记的检测
+- 同步全局状态（`window.papersData`/`window.paperSummaries`/`window.paperFailed`）到 `regenerateSummary`、`saveSummary`、`updateCardFailedStatus`，避免翻页/重渲染时卡片回退为旧状态
+- `updateCardSummaryStatus` 增强失败内容识别，失败总结不再被误判为"已总结"
+
+**功能增强**
+- 自定义论文库支持编辑论文详情（标题/作者/年份/PDF链接等），"添加论文"弹窗复用为"添加/编辑"双模式
+- 非自定义库的会议名称不可编辑，仅自定义库显示"✏️ 编辑"按钮
+- 主题选择弹窗 checkbox 列表高度提升至 `max-h-64` 并增加滚动条
+- arXiv 年份选项扩展至 2020-2026
+
+**缓存清理**
+- 所有共享 JS（`api-client.js`/`state-persist.js`/`render-utils.js`/`main.js`/`theme-init.js`）版本号统一升级至 `?v=20260811-1`，避免浏览器缓存旧版本导致 `api.papers.summarize is not a function` 等异常
