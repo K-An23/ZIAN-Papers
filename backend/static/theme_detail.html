@@ -1008,9 +1008,13 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
 
         function showPaperDetail(idx) {
             const paper = allPapers[idx];
-            const hasSummary = paper.summary && paper.summary.trim() && !paper.summary.startsWith('[SUMMARY_FAILED]');
-            if (hasSummary) {
-                // 已总结：点击卡片主体直接查看总结（与点击"已总结"徽章行为一致）
+            const summary = (paper.summary || '').trim();
+            const isFailed = summary.startsWith('[SUMMARY_FAILED]');
+            const hasSummary = summary && !isFailed;
+            if (hasSummary || isFailed) {
+                // 已总结：点击卡片主体直接查看总结（与点击"已总结"徽章行为一致）。
+                // 总结失败：同样打开总结弹窗，直接展示失败原因与"重新总结"入口，
+                // 而不是落到不展示任何总结状态的基础详情弹窗。
                 showSummaryModal(paper, idx);
             } else {
                 // 未总结：展示原文标题/作者/摘要的基础详情弹窗，与论文库页面行为保持一致，
@@ -1280,8 +1284,19 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 const result = await api.papers.get(paper.id, conference);
                 
                 if (result.success && result.data) {
+                    // 本地已是“总结失败”状态（本会话刚写入；数据库持久化可能尚未生效
+                    // 或失败）时，若服务器返回的 summary 不是失败标记（例如仍是旧总结），
+                    // 就不能用服务器旧内容覆盖本地失败状态——否则详情页会回退显示
+                    // “之前的总结内容”，本次失败的原因将不可见。
+                    const localSummary = (paper.summary || '').trim();
+                    const localWasFailed = localSummary.startsWith('[SUMMARY_FAILED]');
+                    const serverSummary = (result.data.summary || '').trim();
+                    const serverIsFailed = serverSummary.startsWith('[SUMMARY_FAILED]');
                     // 使用服务器返回的最新数据；保留 conf 字段用于后续接口调用
                     paper = { ...paper, ...result.data, conf: conference };
+                    if (localWasFailed && !serverIsFailed && localSummary) {
+                        paper.summary = localSummary;
+                    }
                     // 同时更新 allPapers 数组中的数据
                     const paperIndex = allPapers.findIndex(p => p.id === paper.id);
                     if (paperIndex !== -1) {
@@ -1526,6 +1541,30 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             }
         }
 
+        /** 统一生成“总结失败”标记文本。所有失败标记必须以 [SUMMARY_FAILED] 开头，
+         *  前端（徽章识别 / 详情展示 / “重新总结”过滤）都依赖此前缀判断失败状态。 */
+        function themeSummaryFailureMarker(errorMsg) {
+            return `[SUMMARY_FAILED]\n❌ **总结失败**\n\n${errorMsg}\n\n---\n*您可以编辑此内容或点击"重新总结"按钮重试*`;
+        }
+
+        /** 将单篇论文标记为“总结失败”，并把失败标记持久化到数据库（覆盖旧总结）：
+         *  与会议论文集页 updateCardFailedStatus 行为一致。否则失败只存在于本次会话
+         *  内存中，刷新页面或详情弹窗重新拉取数据后，会回退显示旧的总结内容。 */
+        async function markThemePaperSummaryFailed(paper, errorMsg) {
+            const marker = themeSummaryFailureMarker(errorMsg);
+            paper.summary = marker;
+            const paperIndex = allPapers.findIndex(p => p && p.id === paper.id);
+            if (paperIndex !== -1) {
+                allPapers[paperIndex].summary = marker;
+            }
+            const conference = paper.conf || paper.source_lib || 'arxiv';
+            try {
+                await api.papers.updateSummary(paper.id, conference, marker);
+            } catch (e) {
+                console.error('保存失败状态到数据库失败:', e);
+            }
+        }
+
         async function regenerateSummary() {
             if (!currentSummaryPaper) return;
             if (!await PlatformDialog.confirm({ message: '确定要重新生成总结吗？这将覆盖当前内容。' })) return;
@@ -1562,21 +1601,24 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                     renderPapers();
                     PlatformDialog.toast(extraction ? '重新总结及自动提取成功！' : '重新总结成功，但未返回提取结果。', extraction ? 'success' : 'warning');
                 } else {
-                    // 回滚 UI：标记为失败状态，避免仍显示"已总结"
+                    // 回滚 UI：标记为失败状态，避免仍显示"已总结"；
+                    // 失败标记同时持久化到数据库（覆盖旧总结），保证刷新后仍能看到失败原因。
                     const failMsg = result.message || '未知错误';
-                    currentSummaryPaper.summary = `[SUMMARY_FAILED]\n❌ **总结失败**\n\n${failMsg}`;
-                    if (typeof currentSummaryPaper.idx === 'number') {
-                        allPapers[currentSummaryPaper.idx].summary = currentSummaryPaper.summary;
-                    }
+                    await markThemePaperSummaryFailed(currentSummaryPaper, failMsg);
+                    // 让仍打开的总结弹窗立即展示失败详情，而不是残留旧的总结内容
+                    const contentEl = document.getElementById('summary-content');
+                    contentEl.innerHTML = renderMarkdownWithMath(currentSummaryPaper.summary);
+                    document.getElementById('summary-editor').value = currentSummaryPaper.summary;
                     renderPapers();
                     PlatformDialog.toast('总结失败：' + failMsg, 'error');
                 }
             } catch (e) {
-                // 回滚 UI：异常时也标记为失败状态
-                currentSummaryPaper.summary = `[SUMMARY_FAILED]\n❌ **总结失败**\n\n请求异常: ${e.message}`;
-                if (typeof currentSummaryPaper.idx === 'number') {
-                    allPapers[currentSummaryPaper.idx].summary = currentSummaryPaper.summary;
-                }
+                // 回滚 UI：异常时也标记为失败状态，并持久化到数据库
+                await markThemePaperSummaryFailed(currentSummaryPaper, `请求异常: ${e.message}`);
+                // 让仍打开的总结弹窗立即展示失败详情
+                const contentEl = document.getElementById('summary-content');
+                contentEl.innerHTML = renderMarkdownWithMath(currentSummaryPaper.summary);
+                document.getElementById('summary-editor').value = currentSummaryPaper.summary;
                 renderPapers();
                 PlatformDialog.toast('总结失败：' + e.message, 'error');
             } finally {
@@ -1844,8 +1886,18 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 paper.summary = summary;
                 updateThemeCardAfterSummary(paper);
             },
-            onFailure(paper, displayMsg) {
-                paper.summary = `[SUMMARY_FAILED]\n❌ **总结失败**\n\n${displayMsg}`;
+            async onFailure(paper, displayMsg, conf) {
+                paper.summary = themeSummaryFailureMarker(displayMsg);
+                // 与会议论文集页一致：把“总结失败”标记持久化到数据库（覆盖旧总结），
+                // 否则刷新页面 / 重新打开详情后会回退显示“之前的总结内容”，
+                // 且详情弹窗从服务器拉取数据时也会用旧总结覆盖本地的失败状态。
+                if (conf) {
+                    try {
+                        await api.papers.updateSummary(paper.id, conf, paper.summary);
+                    } catch (e) {
+                        console.error('保存失败状态到数据库失败:', e);
+                    }
+                }
                 updateThemeCardAfterSummary(paper);
             },
             onRunStart({ total, concurrency }) {
