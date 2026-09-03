@@ -141,7 +141,7 @@ async def summarize_paper(
     abstract: str,
     content: Optional[str] = None,
     temperature: float = 0.3,
-    max_tokens: int = 8192,
+    max_tokens: int = 16384,
     llm_config: Optional[LLMConfig] = None,
     system_prompt: Optional[str] = None,
     usage_scenario: str = "论文总结",
@@ -293,7 +293,7 @@ async def refine_summary_with_chat(
     current_summary: Optional[str],
     history: list[dict[str, str]],
     temperature: float = 0.3,
-    max_tokens: int = 8192,
+    max_tokens: int = 16384,
     llm_config: Optional[LLMConfig] = None,
     usage_scenario: str = "AI 对话融合总结",
 ) -> dict[str, Any]:

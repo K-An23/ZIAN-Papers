@@ -198,7 +198,7 @@
                   <option value="abstract">仅标题 + 摘要</option>
                 </select></div>
               <div><label class="mb-1 block text-xs text-gray-300" for="summary-temperature">温度</label><input id="summary-temperature" type="number" value="0.3" min="0" max="2" step="0.1" class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-2 text-sm text-white"></div>
-              <div><label class="mb-1 block text-xs text-gray-300" for="summary-max-tokens">最大 Token</label><input id="summary-max-tokens" type="number" value="8192" min="128" max="32768" step="128" class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-2 text-sm text-white"></div>
+              <div><label class="mb-1 block text-xs text-gray-300" for="summary-max-tokens">最大 Token</label><input id="summary-max-tokens" type="number" value="16384" min="128" max="131072" step="128" title="模型单次输出的长度上限。内容被截断时可调大；若超过所选模型/API 的输出上限会被接口拒绝，请按模型文档取值" class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-2 text-sm text-white"></div>
               <div><label class="mb-1 block text-xs text-gray-300" for="summary-concurrency">批量并发数</label><input id="summary-concurrency" type="number" value="10" min="1" max="20" step="1" title="一键总结时同时并发调用模型的请求数，数值越大速度越快，但过高可能触发 API 限流导致失败率上升" class="w-full rounded border border-gray-600 bg-gray-800 px-2 py-2 text-sm text-white" onchange="onSummaryConcurrencyChanged()"></div>
             </div>
             <details class="mt-3"><summary class="cursor-pointer text-sm text-purple-300">论文总结系统提示词</summary><textarea id="summary-system-prompt" rows="7" class="mt-2 w-full rounded border border-gray-600 bg-gray-800 p-3 font-mono text-xs text-white" placeholder="正在加载默认提示词…"></textarea><div class="mt-2 flex gap-2"><button onclick="saveSummaryPrompt()" class="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-500">保存为默认提示词</button><button onclick="resetSummaryPrompt()" class="rounded bg-gray-600 px-3 py-1.5 text-xs text-white hover:bg-gray-500">恢复内置提示词</button></div></details>
@@ -1486,7 +1486,7 @@ function getSummaryOptions(force = false) {
     model_name: modelName || null,
     system_prompt: systemPrompt || null,
     temperature: Number.isFinite(temperature) ? temperature : 0.3,
-    max_tokens: Number.isFinite(maxTokens) ? maxTokens : 8192,
+    max_tokens: Number.isFinite(maxTokens) ? maxTokens : 16384,
     force,
     use_full_text: useFullText,
   };
@@ -2328,7 +2328,7 @@ const batchController = window.BatchSummarize.createController({
   summarizePaper(paper, conf, options) {
     return api.papers.summarize(paper.id, conf, options);
   },
-  onSuccess(paper, summary) {
+  onSuccess(paper, summary, conf, result) {
     // 存储总结结果（同时同步到全局数据源，避免翻页/重渲染时回退为旧的失败状态）
     paper.summary = summary;
     window.papersData = window.papersData || {};
@@ -2338,6 +2338,25 @@ const batchController = window.BatchSummarize.createController({
     window.paperSummaries = window.paperSummaries || {};
     window.paperSummaries[paper.id] = summary;
     if (window.paperFailed) delete window.paperFailed[paper.id];
+    // 后端在保存总结后同步执行“自动提取”并把结果放在 result.data.extraction：
+    // 把最新提取状态同步进全局数据源，保证翻页/重渲染后“提取失败”等状态不丢失。
+    const extraction = result && result.data && result.data.extraction;
+    if (extraction && typeof extraction === 'object' && window.papersData[paper.id]) {
+      const target = window.papersData[paper.id];
+      const status = extraction.extraction_status;
+      target.extraction_status = status || target.extraction_status;
+      target.extraction_error = extraction.extraction_error !== undefined
+        ? extraction.extraction_error : target.extraction_error;
+      if (extraction.global_sync_status !== undefined) target.global_sync_status = extraction.global_sync_status;
+      if (extraction.global_sync_error !== undefined) target.global_sync_error = extraction.global_sync_error;
+      // 只有提取“成功”才覆盖内容字段；失败时后端保留上一次的历史提取内容，不能清空。
+      if (status === 'completed') {
+        if (extraction.metadata_json !== undefined) target.metadata_json = extraction.metadata_json;
+        if (extraction.core_question !== undefined) target.core_question = extraction.core_question;
+        if (extraction.general_phenomena !== undefined) target.general_phenomena = extraction.general_phenomena;
+        if (extraction.method_solutions_json !== undefined) target.method_solutions_json = extraction.method_solutions_json;
+      }
+    }
     // 实时更新卡片上的总结状态
     updateCardSummaryStatus(paper.id, summary);
   },

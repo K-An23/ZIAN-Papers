@@ -36,7 +36,8 @@ class AnthropicProvider(LLMProvider):
                     "anthropic-version": "2023-06-01",
                     "Content-Type": "application/json",
                 },
-                timeout=60.0,
+                # 生成超长总结/长回复时模型耗时可能远超 60 秒：放宽整体超时，避免读取响应中途超时
+                timeout=300.0,
             )
         return self._client
 

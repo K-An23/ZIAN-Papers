@@ -61,7 +61,8 @@ class CustomProvider(LLMProvider):
             self._client = httpx.Client(
                 base_url=self.config.base_url,
                 headers=headers,
-                timeout=60.0,
+                # 生成超长总结/长回复时模型耗时可能远超 60 秒：放宽整体超时，避免读取响应中途超时
+                timeout=300.0,
             )
         return self._client
 
