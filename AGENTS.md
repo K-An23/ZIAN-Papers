@@ -53,3 +53,35 @@
   git config user.name "你的名字"
   git config user.email "you@example.com"
   ```
+
+## 运行环境与后端启停（必须遵守）
+
+### 本机真实运行环境
+- 后端运行在 **Anaconda 环境 `zian-papers`**（Python 3.12.13），python 路径：
+  ```
+  E:\syn_anaconda\envs\zian-papers\python.exe
+  ```
+  依赖齐全（fastapi / sqlalchemy 2.0.52 / pydantic 2.x / uvicorn 等），DB 目录为 `backend/db/`。
+- 系统 PATH 上的 `python` 是沙箱自带裸 Python（`C:\Users\hp\.meituan-catpaw\runtimes\python\versions\3.12.13\python.exe`），**没有项目依赖**——禁止用它运行或测试本项目后端；一律显式使用 conda env 的 python，或 `conda run -n zian-papers python ...`。
+
+### 后端启动命令（在 `backend/` 目录下执行）
+```powershell
+& 'E:\syn_anaconda\envs\zian-papers\python.exe' -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+- **启动时未开启 `--reload`**：每次修改后端 Python 代码后，必须**重启进程**才生效。
+- 前端静态文件（`backend/static/*.html` 等）改动只需浏览器强刷（Ctrl+F5），无需重启后端。
+- 判断后端是否在跑 / 找 PID：
+  ```powershell
+  netstat -ano | Select-String ':8765'          # 查看监听 PID
+  Get-CimInstance Win32_Process -Filter "Name='python.exe'"   # 看进程与命令行
+  ```
+- 判断线上进程是否已加载最新后端代码（新接口探针）：
+  `POST http://127.0.0.1:8765/api/v1/extraction/paper/{任意id}/unpublish` 应返回 `200`；若为 `404/405` 说明跑的是旧代码，需要重启。
+
+### 测试约定
+- 运行后端测试（在 `backend/` 目录）：
+  ```powershell
+  & 'E:\syn_anaconda\envs\zian-papers\python.exe' -m pytest tests -q
+  ```
+- 服务层/数据库冒烟：写临时 python 脚本，`sys.path.insert(0, <backend>)` 后导入 `app.*` 直接调用（如 `get_extraction_service()`）；`db_manager.initialize()` 会执行启动迁移，属正常行为。
+- 测试只允许写可清理的数据：假数据一律使用 `ZZTEST` 前缀，测完必须删除；禁止改动真实业务数据后不还原；`backend/db/*.db`、日志等一律不得提交。
