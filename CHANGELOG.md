@@ -1,5 +1,23 @@
 # 变更记录
 
+## 2026-09-03: 失败内容同步撤销全局发布条目；problem_solutions 增加论文关联列
+
+### 目标语义
+- 失败的东西不能进入任何页面；一旦旧内容被覆写/清掉（论文提取失败、重新总结失败、手动重提取失败），此前**已发布到全局“实验现象 / 问题—解决方案”页的自动条目必须同步撤销**，不留历史残留。
+
+### 改动
+- `problem_solutions` 增加与 `general_phenomena` 对齐的 `paper_ids / paper_titles` 列（启动迁移 + 存量数据回填 84 行）：问题—解决方案从此按论文 ID 显式归属，可精确移除/摘除；同时保留 solutions JSON 中按论文 ID 为 key 的结构作为行内容，两边一致维护（发布、手动发布、合并、创建均写入）。
+- 抽取 `_remove_paper_global_records` 为精确按论文移除（现象表按 paper_ids 列、方案表按 paper_ids 列 + solutions 键），新增 `auto_only` 开关与公开方法 `remove_paper_contributions`：
+  - 失败清理用 `auto_only=True`：只撤销该论文的 **auto（自动提取）** 全局条目，**manual（手动编辑）条目保留**；
+  - force 重新发布仍用 `auto_only=False` 清场。
+- 三处失败路径接入同步撤销：
+  - 后端 `/summarize` 提取失败分支；
+  - 后端 `/extraction/extract-paper` 失败分支；
+  - 前端“重新总结失败写失败标记”后（主题详情页 `markThemePaperSummaryFailed`、会议论文集页 `updateCardFailedStatus`）调用新增接口 `POST /extraction/paper/{paper_id}/unpublish`（幂等）。
+- 论文关联查询（`get_by_paper_id`、`check_published`）改以 `paper_ids` 列为主、旧 JSON 键兜底。
+
+---
+
 ## 2026-09-03: 修复总结内容被截断 & 统一“失败不留旧内容”语义
 
 ### 总结内容被截断（不完整）

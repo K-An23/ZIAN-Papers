@@ -1720,6 +1720,15 @@ async function updateCardFailedStatus(paperId, errorMsg, paperConf) {
   } catch (e) {
     console.error('保存失败状态到数据库失败:', e);
   }
+
+  // 同步其它页面：该论文旧总结派生发布到全局现象/解决方案页的 auto 条目一并撤销（manual 保留）
+  try {
+    if (conf && conf !== 'all') {
+      await api.extraction.unpublishPaper(paperId);
+    }
+  } catch (e) {
+    console.warn('同步清除论文全局发布记录失败:', e);
+  }
   
   // 如果卡片在当前页面，更新 UI
   const card = document.querySelector(`[data-paper-id="${paperId}"]`);

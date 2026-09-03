@@ -119,6 +119,8 @@ class ProblemSolution(ProblemSolutionBase):
 
     id: int = Field(description="记录ID")
     solutions: str = Field(description="解决方案JSON字符串")
+    paper_ids: Optional[str] = Field(default=None, description="关联论文ID（逗号分隔）")
+    paper_titles: Optional[str] = Field(default=None, description="关联论文标题（逗号分隔，与 paper_ids 对齐）")
     source: str = Field(default="auto", description="来源: auto, manual")
     status: str = Field(default="open", description="状态: open / in_progress / resolved")
     created_at: Optional[datetime] = Field(default=None)

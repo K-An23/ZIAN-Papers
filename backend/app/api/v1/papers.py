@@ -24,6 +24,9 @@ from app.models.settings import SummaryOptions
 from app.services.citation_service import get_citation_service
 from app.services.paper_service import PaperService, get_paper_service
 from app.services.settings_service import SettingsService, get_settings_service
+from app.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 router = APIRouter()
 
@@ -322,6 +325,16 @@ async def summarize_paper(
                         method_solutions_json="{}",
                     ),
                 )
+                # 同步其它页面：旧的自动提取结果已发布到全局现象/解决方案页，
+                # 失败即视为旧内容作废，一并撤销该论文的 auto 全局条目（manual 保留）。
+                try:
+                    from app.services.extraction_service import get_extraction_service
+
+                    get_extraction_service().remove_paper_contributions(
+                        paper_id, auto_only=True
+                    )
+                except Exception as exc:
+                    logger.warning("移除论文全局发布记录失败 [%s]: %s", paper_id, exc)
 
         response_data = dict(result["data"])
         response_data["content_source"] = content_source

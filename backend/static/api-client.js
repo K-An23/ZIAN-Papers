@@ -647,6 +647,13 @@ return apiRequest(`/papers/search?${queryParams.toString()}`);
                 body: JSON.stringify(data),
             });
         },
+
+        // 从全局知识库移除某论文的自动提取发布记录（论文提取/总结失败后的同步清理，幂等）
+        unpublishPaper: (paperId) => {
+            return apiRequest(`/extraction/paper/${encodeURIComponent(paperId)}/unpublish`, {
+                method: 'POST',
+            });
+        },
     },
 };
 

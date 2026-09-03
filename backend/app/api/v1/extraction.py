@@ -297,6 +297,14 @@ async def extract_paper(
                 method_solutions_json="{}",
             ),
         )
+        # 同步其它页面：旧的自动提取结果已发布到全局现象/解决方案页，
+        # 失败即视为旧内容作废，一并撤销该论文的 auto 全局条目（manual 保留）。
+        await loop.run_in_executor(
+            None,
+            lambda: get_extraction_service().remove_paper_contributions(
+                request.paper_id, auto_only=True
+            ),
+        )
         return APIResponse(
             success=False,
             message=result.get("message", "提取失败"),
@@ -368,4 +376,26 @@ async def extract_paper(
             "raw_response": result.get("raw_response", ""),
         },
         message="提取成功",
+    )
+
+
+@router.post("/paper/{paper_id}/unpublish", response_model=APIResponse[dict])
+def unpublish_paper(
+    paper_id: str,
+    service: ExtractionService = Depends(get_extraction_service),
+):
+    """从全局知识库（实验现象 / 问题-解决方案）移除该论文的自动提取发布记录。
+
+    供“论文提取失败 / 重新总结失败后的同步清理”调用：失败即视为旧内容作废，
+    已发布到其它页面的自动条目应同步撤销；手动(manual)条目保留。
+    幂等：无论该论文是否发布过均可调用。
+    """
+    removed = service.remove_paper_contributions(paper_id, auto_only=True)
+    return APIResponse(
+        data={"removed_rows": removed},
+        message=(
+            f"已同步移除该论文在全局知识库中的 {removed} 条自动条目"
+            if removed
+            else "该论文在全局知识库中没有需要移除的自动条目"
+        ),
     )

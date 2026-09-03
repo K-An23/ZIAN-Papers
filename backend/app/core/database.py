@@ -364,6 +364,8 @@ INIT_SQL = {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             problem TEXT NOT NULL,
             solutions TEXT NOT NULL,
+            paper_ids TEXT DEFAULT '',
+            paper_titles TEXT DEFAULT '',
             source TEXT DEFAULT 'auto',
             status TEXT DEFAULT 'open',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -373,6 +375,10 @@ INIT_SQL = {
         "CREATE INDEX IF NOT EXISTS idx_problem ON problem_solutions(problem)",
         # 迁移：已存在的表补充 status 列（SQLite 的 ADD COLUMN IF NOT EXISTS 不支持，用 try/except 规避）
         "ALTER TABLE problem_solutions ADD COLUMN status TEXT DEFAULT 'open'",
+        # 迁移：补充论文关联列（与 general_phenomena.paper_ids 对齐），
+        # 使“问题-解决方案”同样可按论文 ID 归属与撤销。
+        "ALTER TABLE problem_solutions ADD COLUMN paper_ids TEXT DEFAULT ''",
+        "ALTER TABLE problem_solutions ADD COLUMN paper_titles TEXT DEFAULT ''",
     ],
     "theme_analysis": [
         """
@@ -543,4 +549,10 @@ def init_arxiv_database(engine: Engine) -> None:
             conn, [INIT_SQL["problem_solutions"][2]], "problem_solutions"
         )
         _apply_migration(conn, "arxiv-problem-status-v1", status_statements)
+        paper_link_statements = _missing_column_statements(
+            conn,
+            [INIT_SQL["problem_solutions"][3], INIT_SQL["problem_solutions"][4]],
+            "problem_solutions",
+        )
+        _apply_migration(conn, "arxiv-problem-paper-links-v1", paper_link_statements)
     logger.info("Initialized arXiv database with global tables")

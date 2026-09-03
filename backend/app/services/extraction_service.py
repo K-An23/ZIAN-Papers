@@ -270,7 +270,11 @@ class ExtractionService:
             return []
 
     def create_problem_solution(
-        self, problem: str, solutions: Dict[str, Any]
+        self,
+        problem: str,
+        solutions: Dict[str, Any],
+        paper_ids: Optional[List[str]] = None,
+        paper_titles: Optional[List[str]] = None,
     ) -> int:
         """创建问题-解决方案"""
         engine = self.db_manager.get_engine("arxiv")
@@ -281,13 +285,15 @@ class ExtractionService:
             result = conn.execute(
                 text(
                     """
-                    INSERT INTO problem_solutions (problem, solutions, source, created_at, updated_at)
-                    VALUES (:problem, :solutions, 'manual', datetime('now'), datetime('now'))
+                    INSERT INTO problem_solutions (problem, solutions, paper_ids, paper_titles, source, created_at, updated_at)
+                    VALUES (:problem, :solutions, :paper_ids, :paper_titles, 'manual', datetime('now'), datetime('now'))
                 """
                 ),
                 {
                     "problem": problem,
                     "solutions": json.dumps(solutions, ensure_ascii=False),
+                    "paper_ids": ",".join(paper_ids) if paper_ids else "",
+                    "paper_titles": ",".join(paper_titles) if paper_titles else "",
                 },
             )
             conn.commit()
@@ -380,16 +386,44 @@ class ExtractionService:
 
                 merged_solutions = {**target_solutions, **source_solutions}
 
+                # 合并论文关联列（与 solutions 字典中的论文键保持一致，去重保序）
+                merged_paper_ids: List[str] = []
+                merged_paper_titles: List[str] = []
+                for source_row in (source, target):
+                    ids = [
+                        value.strip()
+                        for value in (source_row._mapping.get("paper_ids") or "").split(",")
+                        if value.strip()
+                    ]
+                    titles = [
+                        value.strip()
+                        for value in (source_row._mapping.get("paper_titles") or "").split(",")
+                    ]
+                    for index, pid in enumerate(ids):
+                        if pid not in merged_paper_ids:
+                            merged_paper_ids.append(pid)
+                            merged_paper_titles.append(titles[index] if index < len(titles) else "")
+                # 兜底：若某行未写 paper_ids 列（旧数据），从 solutions 键中补齐
+                for pid in list(source_solutions) + list(target_solutions):
+                    for part in pid.split(","):
+                        part = part.strip()
+                        if part and part not in merged_paper_ids:
+                            merged_paper_ids.append(part)
+                            merged_paper_titles.append("")
+
                 conn.execute(
                     text(
                         """
                         UPDATE problem_solutions
-                        SET solutions = :solutions, updated_at = datetime('now')
+                        SET solutions = :solutions, paper_ids = :paper_ids, paper_titles = :paper_titles,
+                            updated_at = datetime('now')
                         WHERE id = :id
                     """
                     ),
                     {
                         "solutions": json.dumps(merged_solutions, ensure_ascii=False),
+                        "paper_ids": ",".join(merged_paper_ids),
+                        "paper_titles": ",".join(merged_paper_titles),
                         "id": target_id,
                     },
                 )
@@ -403,18 +437,33 @@ class ExtractionService:
             logger.error(f"合并问题-解决方案失败: {e}")
             return False
 
-    def _remove_paper_global_records(self, conn: Any, paper_id: str) -> None:
-        """精确移除论文关联的全局记录，并保留仍关联其他论文的共享记录。"""
+    def _remove_paper_global_records(
+        self, conn: Any, paper_id: str, auto_only: bool = False
+    ) -> int:
+        """精确移除论文关联的全局记录，并保留仍关联其他论文的共享记录。
+
+        - auto_only=False：移除该论文的所有记录（自动/手动），用于 force 重新发布前的清场；
+        - auto_only=True：仅移除自动提取(auto)来源的记录，手动(manual)记录保留，
+          用于“论文提取失败后的同步清理”——手动内容不与失败语义绑定。
+        返回被删除/修改的记录数。
+        """
+        removed = 0
         phenomenon_rows = conn.execute(
-            text("SELECT id, paper_ids, paper_titles FROM general_phenomena")
+            text("SELECT id, paper_ids, paper_titles, source FROM general_phenomena")
         ).fetchall()
         for row in phenomenon_rows:
-            paper_ids = [value.strip() for value in (row.paper_ids or "").split(",") if value.strip()]
+            source = row._mapping.get("source") or "auto"
+            if auto_only and source != "auto":
+                continue
+            paper_ids = [
+                value.strip() for value in (row.paper_ids or "").split(",") if value.strip()
+            ]
             if paper_id not in paper_ids:
                 continue
             kept_indexes = [index for index, value in enumerate(paper_ids) if value != paper_id]
             if not kept_indexes:
                 conn.execute(text("DELETE FROM general_phenomena WHERE id = :id"), {"id": row.id})
+                removed += 1
                 continue
             titles = (row.paper_titles or "").split(",")
             kept_titles = [titles[index].strip() for index in kept_indexes if index < len(titles)]
@@ -430,16 +479,65 @@ class ExtractionService:
                     "paper_titles": ",".join(kept_titles),
                 },
             )
+            removed += 1
 
         solution_rows = conn.execute(
-            text("SELECT id, solutions FROM problem_solutions")
+            text("SELECT id, solutions, paper_ids, paper_titles, source FROM problem_solutions")
         ).fetchall()
         for row in solution_rows:
+            source = row._mapping.get("source") or "auto"
+            if auto_only and source != "auto":
+                continue
             try:
                 solutions = json.loads(row.solutions or "{}")
             except (json.JSONDecodeError, TypeError):
-                logger.warning("跳过无法解析的问题-解决方案记录: id=%s", row.id)
+                solutions = None
+            column_ids = [
+                value.strip()
+                for value in (row.paper_ids or "").split(",")
+                if value.strip()
+            ]
+
+            # 新结构：按 paper_ids 列精确判断归属
+            if paper_id in column_ids:
+                kept_indexes = [
+                    index for index, value in enumerate(column_ids) if value != paper_id
+                ]
+                if not kept_indexes:
+                    conn.execute(
+                        text("DELETE FROM problem_solutions WHERE id = :id"), {"id": row.id}
+                    )
+                    removed += 1
+                    continue
+                titles = (row.paper_titles or "").split(",")
+                kept_titles = [
+                    titles[index].strip() for index in kept_indexes if index < len(titles)
+                ]
+                # 同步摘除 solutions 中该论文的键（行内容与关联保持一致）
+                if isinstance(solutions, dict):
+                    for key in [k for k in solutions if paper_id in (part.strip() for part in k.split(","))]:
+                        del solutions[key]
+                    solutions_json = json.dumps(solutions, ensure_ascii=False)
+                else:
+                    solutions_json = row.solutions or "{}"
+                conn.execute(
+                    text("""
+                        UPDATE problem_solutions
+                        SET paper_ids = :paper_ids, paper_titles = :paper_titles,
+                            solutions = :solutions, updated_at = datetime('now')
+                        WHERE id = :id
+                    """),
+                    {
+                        "id": row.id,
+                        "paper_ids": ",".join(column_ids[index] for index in kept_indexes),
+                        "paper_titles": ",".join(kept_titles),
+                        "solutions": solutions_json,
+                    },
+                )
+                removed += 1
                 continue
+
+            # 兼容旧数据：paper_ids 列为空时，以 solutions JSON 的键作为论文归属
             if not isinstance(solutions, dict):
                 continue
             matched_keys = [
@@ -461,6 +559,28 @@ class ExtractionService:
                     """),
                     {"id": row.id, "solutions": json.dumps(solutions, ensure_ascii=False)},
                 )
+            removed += 1
+
+        return removed
+
+    def remove_paper_contributions(self, paper_id: str, auto_only: bool = True) -> int:
+        """移除某篇论文在全局知识库（现象 / 问题-解决方案）中的发布记录。
+
+        供“论文提取失败/总结失败后的同步清理”调用：
+        - 默认 auto_only=True：只移除自动提取(auto)来源的记录，手动(manual)记录保留；
+        - auto_only=False：移除该论文的全部记录（force 重新发布前清场也可复用）。
+        """
+        engine = self.db_manager.get_engine("arxiv")
+        if not engine:
+            return 0
+        try:
+            with engine.connect() as conn:
+                removed = self._remove_paper_global_records(conn, paper_id, auto_only=auto_only)
+                conn.commit()
+                return removed
+        except Exception as e:
+            logger.error(f"移除论文全局发布记录失败 [{paper_id}]: {e}")
+            return 0
 
     def publish_to_global_db(
         self, result: ExtractionResult, force: bool = False
@@ -499,11 +619,16 @@ class ExtractionService:
                 conn.execute(
                     text(
                         """
-                        INSERT INTO problem_solutions (problem, solutions, source, created_at, updated_at)
-                        VALUES (:problem, :solutions, 'auto', datetime('now'), datetime('now'))
+                        INSERT INTO problem_solutions (problem, solutions, paper_ids, paper_titles, source, created_at, updated_at)
+                        VALUES (:problem, :solutions, :paper_ids, :paper_titles, 'auto', datetime('now'), datetime('now'))
                     """
                     ),
-                    {"problem": problem, "solutions": solutions_json},
+                    {
+                        "problem": problem,
+                        "solutions": solutions_json,
+                        "paper_ids": result.paper_id,
+                        "paper_titles": result.paper_title,
+                    },
                 )
 
             conn.commit()
@@ -556,11 +681,16 @@ class ExtractionService:
                 conn.execute(
                     text(
                         """
-                        INSERT INTO problem_solutions (problem, solutions, source, created_at, updated_at)
-                        VALUES (:problem, :solutions, 'manual', datetime('now'), datetime('now'))
+                        INSERT INTO problem_solutions (problem, solutions, paper_ids, paper_titles, source, created_at, updated_at)
+                        VALUES (:problem, :solutions, :paper_ids, :paper_titles, 'manual', datetime('now'), datetime('now'))
                     """
                     ),
-                    {"problem": problem, "solutions": solutions_json},
+                    {
+                        "problem": problem,
+                        "solutions": solutions_json,
+                        "paper_ids": request.paper_id,
+                        "paper_titles": request.paper_title,
+                    },
                 )
 
             conn.commit()
@@ -594,12 +724,12 @@ class ExtractionService:
                     for row in phen_rows
                 ]
 
-                # 查询关联解决方案：solutions 字段为 JSON，包含 paper_id 作为 key
+                # 查询关联解决方案：paper_ids 列精确归属；旧数据未回填时兼容 solutions JSON 键
                 sol_rows = conn.execute(
                     text(
                         """
                         SELECT id, problem, solutions FROM problem_solutions
-                        WHERE solutions LIKE :pattern
+                        WHERE paper_ids LIKE :pattern OR solutions LIKE :pattern
                         ORDER BY updated_at DESC
                         """
                     ),
@@ -663,7 +793,7 @@ class ExtractionService:
 
                 solutions_count = conn.execute(
                     text(
-                        "SELECT COUNT(*) FROM problem_solutions WHERE solutions LIKE :paper_id"
+                        "SELECT COUNT(*) FROM problem_solutions WHERE paper_ids LIKE :paper_id OR solutions LIKE :paper_id"
                     ),
                     {"paper_id": f"%{paper_id}%"},
                 ).scalar()

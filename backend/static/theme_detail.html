@@ -1598,6 +1598,12 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             } catch (e) {
                 console.error('保存失败状态到数据库失败:', e);
             }
+            // 同步其它页面：该论文旧总结派生发布到全局现象/解决方案页的 auto 条目一并撤销
+            try {
+                await api.extraction.unpublishPaper(paper.id);
+            } catch (e) {
+                console.warn('同步清除论文全局发布记录失败:', e);
+            }
         }
 
         /** 手动“重新提取并同步”失败时：清除旧的自动提取内容并落库（失败不留旧内容）。 */
