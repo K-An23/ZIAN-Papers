@@ -51,6 +51,10 @@ node_modules/
 # Catpaw skill backups
 *.bak
 
+# 本地依赖安装/自测临时目录（可随时手动删除；部分子目录可能被沙箱 ACL 锁住无法自动清理）
+.testenv/
+.testenv2/
+
 # Data / user-generated content（不得入库）
 db/
 backend/db/
