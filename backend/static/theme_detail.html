@@ -2633,14 +2633,25 @@ if (!paper.summary) {
                         paper.method_solutions_json = result.data.method_solutions_json || '{}';
                         paper.raw_summary_output = result.data.raw_response || '';
                     } else {
+                        // 失败不留旧内容：本次会话内存同样清空（后端已同步清库），
+                        // 避免页面残留上一次成功提取的历史内容
                         failedCount++;
                         paper.extraction_status = 'failed';
                         paper.extraction_error = result.message || '未知错误';
+                        paper.metadata_json = '[]';
+                        paper.core_question = '';
+                        paper.general_phenomena = '[]';
+                        paper.method_solutions_json = '{}';
                     }
                 } catch (e) {
+                    // 失败不留旧内容：同上，内存同步清空
                     failedCount++;
                     paper.extraction_status = 'failed';
                     paper.extraction_error = e.message;
+                    paper.metadata_json = '[]';
+                    paper.core_question = '';
+                    paper.general_phenomena = '[]';
+                    paper.method_solutions_json = '{}';
                 }
 
                 // 更新论文卡片显示

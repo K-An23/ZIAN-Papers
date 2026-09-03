@@ -281,6 +281,8 @@ async def extract_paper(
     )
 
     if not result["success"]:
+        # 失败不留旧内容：手动/批量重新提取失败时，上一次成功提取的历史内容一并清空，
+        # 只保留失败状态与原因（用户点击“重新提取/重试”即表示不再需要旧内容）。
         await loop.run_in_executor(
             None,
             paper_service.update_paper,
@@ -289,6 +291,10 @@ async def extract_paper(
             PaperUpdate(
                 extraction_status="failed",
                 extraction_error=result.get("message", "提取失败"),
+                metadata_json="[]",
+                core_question="",
+                general_phenomena="[]",
+                method_solutions_json="{}",
             ),
         )
         return APIResponse(
