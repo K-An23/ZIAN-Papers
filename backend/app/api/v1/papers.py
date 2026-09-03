@@ -308,12 +308,18 @@ async def summarize_paper(
                 global_sync_status = "pending"
                 global_sync_error = None
                 extraction_warning = f"；自动知识提取失败：{extraction.get('message', '未知错误')}"
+                # 提取失败即清空旧的自动提取内容：用户点击“重新总结/重试”意味着不再需要
+                # 旧内容，失败状态下不允许残留上一次成功提取的历史结果（手动编辑内容保留）。
                 service.update_paper(
                     paper_id,
                     conference,
                     PaperUpdate(
                         extraction_status="failed",
                         extraction_error=extraction.get("message", "自动提取失败"),
+                        metadata_json="[]",
+                        core_question="",
+                        general_phenomena="[]",
+                        method_solutions_json="{}",
                     ),
                 )
 

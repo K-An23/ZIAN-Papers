@@ -540,7 +540,6 @@
 </button>
             </div>
             <div id="extraction-error-text" class="mt-2 text-red-400 text-sm hidden"></div>
-            <div id="extraction-stale-note" class="mt-2 text-yellow-400 text-sm hidden"></div>
           </div>
           
           <!-- Metadata 部分 -->
@@ -1389,34 +1388,6 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             } else {
                 errorDiv.classList.add('hidden');
             }
-
-            // “提取失败”但下方仍有历史提取内容时，明确提示这些内容不是本次提取的产物，
-            // 避免用户误把旧内容当成当前总结的提取结果（提取失败时后端会保留旧内容以便参考）。
-            const staleDiv = document.getElementById('extraction-stale-note');
-            if (staleDiv) {
-                const hasAutoContent = (() => {
-                    try {
-                        const md = paper.metadata_json ? JSON.parse(paper.metadata_json) : [];
-                        if (Array.isArray(md) && md.length) return true;
-                    } catch (e) { /* ignore */ }
-                    if (paper.core_question && paper.core_question.trim() && paper.core_question !== '暂无') return true;
-                    try {
-                        const ph = paper.general_phenomena ? JSON.parse(paper.general_phenomena) : [];
-                        if (Array.isArray(ph) && ph.length) return true;
-                    } catch (e) { /* ignore */ }
-                    try {
-                        const ms = paper.method_solutions_json ? JSON.parse(paper.method_solutions_json) : {};
-                        if (ms && typeof ms === 'object' && Object.keys(ms).length) return true;
-                    } catch (e) { /* ignore */ }
-                    return false;
-                })();
-                if (extractionStatus === 'failed' && hasAutoContent) {
-                    staleDiv.textContent = '说明：该论文的自动提取未成功，下方仍是数据库中较早前保存的历史提取结果（可能基于旧版总结），仅供对比参考，不代表当前总结已提取；请点击右上角「🔄 重新提取并同步」基于当前总结重新生成。';
-                    staleDiv.classList.remove('hidden');
-                } else {
-                    staleDiv.classList.add('hidden');
-                }
-            }
             
             // 加载 metadata
             try {
@@ -1577,8 +1548,8 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
         }
 
         /** 把后端返回的 extraction 结果合并到某篇论文对象上。
-         *  只同步“状态/错误/全局同步状态”；内容字段仅在提取成功时覆盖，
-         *  失败时后端仍保留上一次成功提取的历史内容（供对比/重试），不能清空。 */
+         *  后端在提取失败时会把旧的自动提取内容清空后随响应返回（内容字段为 []/''），
+         *  因此这里无论成功还是失败都原样同步内容字段；同时同步状态与错误。 */
         function applyPaperExtractionResult(paper, extraction) {
             if (!paper || !extraction || typeof extraction !== 'object') return;
             const status = extraction.extraction_status;
@@ -1587,29 +1558,76 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 ? extraction.extraction_error : paper.extraction_error;
             if (extraction.global_sync_status !== undefined) paper.global_sync_status = extraction.global_sync_status;
             if (extraction.global_sync_error !== undefined) paper.global_sync_error = extraction.global_sync_error;
-            if (status === 'completed') {
-                if (extraction.metadata_json !== undefined) paper.metadata_json = extraction.metadata_json;
-                if (extraction.core_question !== undefined) paper.core_question = extraction.core_question;
-                if (extraction.general_phenomena !== undefined) paper.general_phenomena = extraction.general_phenomena;
-                if (extraction.method_solutions_json !== undefined) paper.method_solutions_json = extraction.method_solutions_json;
-            }
+            if (extraction.metadata_json !== undefined) paper.metadata_json = extraction.metadata_json;
+            if (extraction.core_question !== undefined) paper.core_question = extraction.core_question;
+            if (extraction.general_phenomena !== undefined) paper.general_phenomena = extraction.general_phenomena;
+            if (extraction.method_solutions_json !== undefined) paper.method_solutions_json = extraction.method_solutions_json;
         }
 
-        /** 将单篇论文标记为“总结失败”，并把失败标记持久化到数据库（覆盖旧总结）：
-         *  与会议论文集页 updateCardFailedStatus 行为一致。否则失败只存在于本次会话
-         *  内存中，刷新页面或详情弹窗重新拉取数据后，会回退显示旧的总结内容。 */
+        /** 将单篇论文标记为“总结失败”，并把失败标记持久化到数据库（覆盖旧总结）。
+         *  用户点击“重新总结/重试”即表示不再需要旧内容：失败状态下旧的自动提取内容
+         *  也一并清除（extraction_status=failed、内容字段清空），不允许残留旧内容。
+         *  （手动编辑内容字段不在此列，保留用户自己写的内容。） */
         async function markThemePaperSummaryFailed(paper, errorMsg) {
             const marker = themeSummaryFailureMarker(errorMsg);
-            paper.summary = marker;
+            const applyTo = (target) => {
+                target.summary = marker;
+                target.extraction_status = 'failed';
+                target.extraction_error = errorMsg;
+                target.metadata_json = '[]';
+                target.core_question = '';
+                target.general_phenomena = '[]';
+                target.method_solutions_json = '{}';
+            };
+            applyTo(paper);
             const paperIndex = allPapers.findIndex(p => p && p.id === paper.id);
-            if (paperIndex !== -1) {
-                allPapers[paperIndex].summary = marker;
+            if (paperIndex !== -1 && allPapers[paperIndex] !== paper) {
+                applyTo(allPapers[paperIndex]);
             }
             const conference = paper.conf || paper.source_lib || 'arxiv';
             try {
-                await api.papers.updateSummary(paper.id, conference, marker);
+                await api.papers.update(paper.id, conference, {
+                    summary: marker,
+                    extraction_status: 'failed',
+                    extraction_error: errorMsg,
+                    metadata_json: '[]',
+                    core_question: '',
+                    general_phenomena: '[]',
+                    method_solutions_json: '{}',
+                });
             } catch (e) {
                 console.error('保存失败状态到数据库失败:', e);
+            }
+        }
+
+        /** 手动“重新提取并同步”失败时：清除旧的自动提取内容并落库（失败不留旧内容）。 */
+        async function markThemeExtractionFailed(paper, errorMsg) {
+            const reason = errorMsg || '提取失败';
+            const applyTo = (target) => {
+                target.extraction_status = 'failed';
+                target.extraction_error = reason;
+                target.metadata_json = '[]';
+                target.core_question = '';
+                target.general_phenomena = '[]';
+                target.method_solutions_json = '{}';
+            };
+            applyTo(paper);
+            const paperIndex = allPapers.findIndex(p => p && p.id === paper.id);
+            if (paperIndex !== -1 && allPapers[paperIndex] !== paper) {
+                applyTo(allPapers[paperIndex]);
+            }
+            const conference = paper.conf || paper.source_lib || 'arxiv';
+            try {
+                await api.papers.update(paper.id, conference, {
+                    extraction_status: 'failed',
+                    extraction_error: reason,
+                    metadata_json: '[]',
+                    core_question: '',
+                    general_phenomena: '[]',
+                    method_solutions_json: '{}',
+                });
+            } catch (e) {
+                console.error('保存提取失败状态到数据库失败:', e);
             }
         }
 
@@ -1941,17 +1959,9 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 updateThemeCardAfterSummary(paper);
             },
             async onFailure(paper, displayMsg, conf) {
-                paper.summary = themeSummaryFailureMarker(displayMsg);
-                // 与会议论文集页一致：把“总结失败”标记持久化到数据库（覆盖旧总结），
-                // 否则刷新页面 / 重新打开详情后会回退显示“之前的总结内容”，
-                // 且详情弹窗从服务器拉取数据时也会用旧总结覆盖本地的失败状态。
-                if (conf) {
-                    try {
-                        await api.papers.updateSummary(paper.id, conf, paper.summary);
-                    } catch (e) {
-                        console.error('保存失败状态到数据库失败:', e);
-                    }
-                }
+                // 失败即覆盖：把“总结失败”标记 + 清空的提取状态持久化到数据库
+                //（用户点击重试即不再需要旧内容），刷新/重进详情后看到的只有失败状态与原因。
+                await markThemePaperSummaryFailed(paper, displayMsg);
                 updateThemeCardAfterSummary(paper);
             },
             onRunStart({ total, concurrency }) {
@@ -2348,7 +2358,15 @@ if (!paper.summary) {
                     paper.general_phenomena = result.data.general_phenomena || '[]';
                     paper.method_solutions_json = result.data.method_solutions_json || '{}';
                     
-                    allPapers[paper.idx] = paper;
+                    const paperIndex = allPapers.findIndex(p => p && p.id === paper.id);
+                    if (paperIndex !== -1) {
+                        allPapers[paperIndex].extraction_status = 'completed';
+                        allPapers[paperIndex].extraction_error = null;
+                        allPapers[paperIndex].metadata_json = paper.metadata_json;
+                        allPapers[paperIndex].core_question = paper.core_question;
+                        allPapers[paperIndex].general_phenomena = paper.general_phenomena;
+                        allPapers[paperIndex].method_solutions_json = paper.method_solutions_json;
+                    }
                     currentSummaryPaper = paper;
                     
                     // 重新加载提取数据
@@ -2356,12 +2374,21 @@ if (!paper.summary) {
                     renderPapers();
                     showNotification('提取成功，已同步到全局知识库', 'success');
                 } else {
-                    console.error('提取失败:', result.message);
-                    showNotification('提取失败: ' + (result.message || '未知错误'), 'error');
+                    // 失败不留旧内容：清除旧的自动提取内容并落库
+                    const failMsg = result.message || '未知错误';
+                    console.error('提取失败:', failMsg);
+                    await markThemeExtractionFailed(paper, failMsg);
+                    loadExtractionData(paper);
+                    renderPapers();
+                    showNotification('提取失败（旧的提取结果已清除）: ' + failMsg, 'error');
                 }
             } catch (e) {
+                // 失败不留旧内容：清除旧的自动提取内容并落库
                 console.error('提取出错:', e.message);
-                showNotification('提取出错: ' + e.message, 'error');
+                await markThemeExtractionFailed(paper, e.message || String(e));
+                loadExtractionData(paper);
+                renderPapers();
+                showNotification('提取出错（旧的提取结果已清除）: ' + e.message, 'error');
             } finally {
                 btn.disabled = false;
                 btn.textContent = originalText || '🔄 重新提取并同步';

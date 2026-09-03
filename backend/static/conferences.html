@@ -1233,7 +1233,35 @@ async function extractCurrentPaper(clickEvent) {
     loadExtractionData(currentSummaryPaper);
     PlatformDialog.toast('提取成功，已同步到全局知识库', 'success');
   } catch (error) {
-    PlatformDialog.toast('提取失败：' + error.message, 'error');
+    // 失败不留旧内容：手动“重新提取并同步”失败时，旧的自动提取内容一并清除并落库
+    const failMsg = error.message || '提取失败';
+    try {
+      const conf = currentSummaryPaper.conf || activeConf;
+      if (conf && conf !== 'all') {
+        await api.papers.update(currentSummaryPaper.id, conf, {
+          extraction_status: 'failed',
+          extraction_error: failMsg,
+          metadata_json: '[]',
+          core_question: '',
+          general_phenomena: '[]',
+          method_solutions_json: '{}',
+        });
+      }
+    } catch (e) {
+      console.error('保存提取失败状态到数据库失败:', e);
+    }
+    const cleared = {
+      extraction_status: 'failed',
+      extraction_error: failMsg,
+      metadata_json: '[]',
+      core_question: '',
+      general_phenomena: '[]',
+      method_solutions_json: '{}',
+    };
+    Object.assign(currentSummaryPaper, cleared);
+    if (window.papersData?.[currentSummaryPaper.id]) Object.assign(window.papersData[currentSummaryPaper.id], cleared);
+    loadExtractionData(currentSummaryPaper);
+    PlatformDialog.toast('提取失败，旧的提取结果已清除：' + failMsg, 'error');
   } finally {
     button.disabled = false;
     button.textContent = originalText;
@@ -1660,16 +1688,34 @@ async function updateCardFailedStatus(paperId, errorMsg, paperConf) {
   // 同步更新全局 papersData，确保翻页/重渲染时卡片仍显示失败状态
   window.papersData = window.papersData || {};
   if (window.papersData[paperId]) {
-    window.papersData[paperId].summary = errorSummary;
+    const pd = window.papersData[paperId];
+    pd.summary = errorSummary;
+    // 失败不留旧内容：旧的自动提取内容一并清除
+    pd.extraction_status = 'failed';
+    pd.extraction_error = errorMsg;
+    pd.metadata_json = '[]';
+    pd.core_question = '';
+    pd.general_phenomena = '[]';
+    pd.method_solutions_json = '{}';
   }
   
   // 确定会议名称（优先使用传入的参数）
   const conf = paperConf || activeConf;
   
-  // 保存到数据库，这样刷新后仍能看到失败状态（无论卡片是否在当前页面）
+  // 保存到数据库，这样刷新后仍能看到失败状态（无论卡片是否在当前页面）；
+  // 用户点击“重新总结/重试”即表示不再需要旧内容：旧总结被失败标记覆盖，
+  // 旧的自动提取内容也一并清空（手动编辑内容保留）。
   try {
     if (conf && conf !== 'all') {
-      await api.papers.updateSummary(paperId, conf, errorSummary);
+      await api.papers.update(paperId, conf, {
+        summary: errorSummary,
+        extraction_status: 'failed',
+        extraction_error: errorMsg,
+        metadata_json: '[]',
+        core_question: '',
+        general_phenomena: '[]',
+        method_solutions_json: '{}',
+      });
     }
   } catch (e) {
     console.error('保存失败状态到数据库失败:', e);
@@ -2349,13 +2395,12 @@ const batchController = window.BatchSummarize.createController({
         ? extraction.extraction_error : target.extraction_error;
       if (extraction.global_sync_status !== undefined) target.global_sync_status = extraction.global_sync_status;
       if (extraction.global_sync_error !== undefined) target.global_sync_error = extraction.global_sync_error;
-      // 只有提取“成功”才覆盖内容字段；失败时后端保留上一次的历史提取内容，不能清空。
-      if (status === 'completed') {
-        if (extraction.metadata_json !== undefined) target.metadata_json = extraction.metadata_json;
-        if (extraction.core_question !== undefined) target.core_question = extraction.core_question;
-        if (extraction.general_phenomena !== undefined) target.general_phenomena = extraction.general_phenomena;
-        if (extraction.method_solutions_json !== undefined) target.method_solutions_json = extraction.method_solutions_json;
-      }
+      // 无论成功还是失败都同步内容字段：后端在提取失败时会清空旧的自动提取内容
+      //（返回 []/''），失败状态下不允许残留上一次的历史提取结果。
+      if (extraction.metadata_json !== undefined) target.metadata_json = extraction.metadata_json;
+      if (extraction.core_question !== undefined) target.core_question = extraction.core_question;
+      if (extraction.general_phenomena !== undefined) target.general_phenomena = extraction.general_phenomena;
+      if (extraction.method_solutions_json !== undefined) target.method_solutions_json = extraction.method_solutions_json;
     }
     // 实时更新卡片上的总结状态
     updateCardSummaryStatus(paper.id, summary);
