@@ -41,6 +41,9 @@ cache/
 
 # Models
 models/
+# 误伤修正：backend/app/models 是受版本管理的 Python 包（pydantic 请求/响应模型），
+# 不应被上面的通用 models/ 规则忽略；否则该目录永远不会入库
+!backend/app/models/
 
 # Node
 node_modules/
