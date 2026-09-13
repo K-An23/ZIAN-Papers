@@ -271,24 +271,22 @@ class CrawlScheduler:
     async def _generate_daily_briefing_job(self) -> None:
         """定时生成当日 AI 日报快照。
 
-        构建过程本身是同步阻塞代码（网络请求 + LLM 调用），放到线程池中执行。
+        统一走 `start_generation()` 启动后台线程，而不是在此直接调用 `get_briefing()`：
+        这样定时任务的 task_id 会登记到后台任务存储中，前端补齐逻辑与各接口
+        才能通过 `find_active_task()` 发现"定时任务已经在跑"，从而复用而非重复开跑。
+        构建过程（网络请求 + LLM 调用）在该线程内执行，不阻塞事件循环。
         """
-        tracker = get_background_task_service()
-        task_id = tracker.create_task("daily_briefing_generation", "AI 每日情报生成", total=1)
-        tracker.update_task(task_id, status="running", message="开始生成 AI 日报")
         logger.info("开始定时生成 AI 日报")
         try:
             from app.services.daily_briefing_service import get_daily_briefing_service
 
             service = get_daily_briefing_service()
-            loop = asyncio.get_event_loop()
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                await loop.run_in_executor(executor, lambda: service.get_briefing(refresh=True))
-            tracker.update_task(task_id, processed=1, succeeded=1)
-            tracker.complete(task_id, "AI 日报定时生成完成")
-            logger.info("AI 日报定时生成完成")
+            # start_generation 内部已处理去重：若其它入口正在生成，会复用同一任务。
+            task_id = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: service.start_generation(force=True)
+            )
+            logger.info("AI 日报定时生成任务已提交：task_id=%s", task_id)
         except Exception as e:
-            tracker.fail(task_id, f"AI 日报定时生成失败: {e}")
             logger.error(f"AI 日报定时生成失败: {e}")
 
     # ------------------------------------------------------------------

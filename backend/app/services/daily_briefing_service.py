@@ -126,15 +126,27 @@ class DailyBriefingService:
         )
 
     def start_generation(self, force: bool = True) -> str:
-        """创建当天日报生成任务；同一天运行中的任务复用同一 ID。"""
+        """创建当天日报生成任务；同一天运行中的任务复用同一 ID。
+
+        去重不能只看进程内的 `_generation_tasks`：定时任务与各接口都可能启动生成，
+        只有查磁盘上的任务记录才能识别出"别的入口已经在跑"，避免重复抓取与双倍 LLM 开销。
+        """
         target_date = date.today()
         date_key = target_date.isoformat()
+        tracker = get_background_task_service()
         with self._generation_lock:
-            existing_id = self._generation_tasks.get(date_key)
-            existing = get_background_task_service().get_task(existing_id) if existing_id else None
-            if existing and existing.get("status") in {"pending", "running"}:
-                return existing_id
-            task_id = get_background_task_service().create_task(
+            active = tracker.find_active_task("daily_briefing_generation")
+            if active:
+                active_id = str(active.get("id") or "")
+                # 复用期间保持字典指向真实运行中的任务，便于展示层读取 task_id。
+                if active_id:
+                    self._generation_tasks[date_key] = active_id
+                logger.info(
+                    "当天日报已有生成任务在运行，复用任务：task_id=%s，date=%s",
+                    active_id, date_key,
+                )
+                return active_id
+            task_id = tracker.create_task(
                 "daily_briefing_generation", "AI 每日情报生成", total=4,
                 metadata={"date": date_key, "force": force},
             )

@@ -129,6 +129,22 @@ class BackgroundTaskService:
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return self._read_task(task_id)
 
+    def find_active_task(self, task_type: str) -> Optional[Dict[str, Any]]:
+        """查找指定类型中尚未结束的任务（最近创建的一个）。
+
+        任务状态持久化在磁盘上，因此该查询既能发现本次进程内启动的任务，
+        也能发现同一进程里由其它入口（定时任务 / 接口）启动的任务。
+        """
+        candidates = [
+            task
+            for task in self.list_tasks(limit=200)
+            if task.get("type") == task_type
+            and task.get("status") not in self._TERMINAL_STATUSES
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda task: task.get("created_at", ""))
+
     def get_logs(self, task_id: str, limit: int = 300) -> List[str]:
         path = self._log_path(task_id)
         if not path.exists():
