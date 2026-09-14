@@ -41,6 +41,36 @@ from app.models.paper import (
 logger = get_logger(__name__)
 
 
+def _parse_retry_after(headers: Any) -> Optional[float]:
+    """解析 HTTP 响应头中的 Retry-After（秒）。
+
+    仅支持"秒数"形式；HTTP-date 形式对本地时钟敏感，这里直接忽略并回退到指数退避。
+    """
+    if not headers:
+        return None
+    raw = headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        seconds = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds >= 0 else None
+
+
+def _compute_backoff(attempt: int, status_code: Optional[int]) -> float:
+    """计算退避秒数：优先尊重服务端 Retry-After，否则按 429/其他分别指数退避。
+
+    attempt 从 0 开始计数；基数与上限来自 `settings.arxiv`，便于按网络情况调整。
+    """
+    config = settings.arxiv
+    base = config.retry_backoff_base
+    if status_code != 429:
+        # 非限流错误（连接重置/超时等）通常可较快恢复，用基数的 1/4 起退避。
+        base = max(1.0, base / 4)
+    return min(base * (2 ** attempt), config.retry_backoff_max)
+
+
 class CrawlTaskManager:
     """爬取任务管理器"""
 
@@ -298,7 +328,7 @@ class ArxivService:
         all_papers = []
         start = 0
         batch_size = min(100, max_results)
-        max_retries = 3
+        max_retries = settings.arxiv.max_retries
 
         while start < max_results:
             batch = None
@@ -311,11 +341,13 @@ class ArxivService:
                     last_exc = exc
                     status_code = exc.details.get("status_code")
                     if attempt < max_retries - 1:
-                        # 429 使用更长退避；其他错误使用较短退避
-                        wait_time = 10 * (2 ** attempt) if status_code == 429 else 3 * (2 ** attempt)
+                        # 优先使用服务端 Retry-After；否则按 429/其他错误指数退避。
+                        wait_time = exc.details.get("retry_after") or _compute_backoff(
+                            attempt, status_code
+                        )
                         logger.warning(
                             f"search_papers: arXiv 请求失败（尝试 {attempt + 1}/{max_retries}，"
-                            f"status={status_code}），{wait_time}s 后重试..."
+                            f"status={status_code}），{wait_time:.0f}s 后重试..."
                         )
                         await asyncio.sleep(wait_time)
                     else:
@@ -446,9 +478,11 @@ class ArxivService:
         query: str,
         start: int,
         max_results: int,
-        max_retries: int = 3,
+        max_retries: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """带重试与限流退避的批量获取（仅 `search()` 使用）"""
+        if max_retries is None:
+            max_retries = settings.arxiv.max_retries
         for attempt in range(max_retries):
             try:
                 return await self._fetch_batch_with_fallback(query, start, max_results)
@@ -458,9 +492,11 @@ class ArxivService:
                     f"Fetch attempt {attempt + 1}/{max_retries} failed: {exc.message}"
                 )
                 if attempt < max_retries - 1:
-                    # 429 时使用更保守的退避，避免立即重试再次被限流。
-                    wait_time = 5 * (2 ** attempt) if status_code == 429 else 2 ** attempt
-                    logger.info(f"Retrying arXiv request in {wait_time}s...")
+                    # 尊重服务端 Retry-After；否则指数退避，避免在限流窗口内反复撞墙。
+                    wait_time = exc.details.get("retry_after") or _compute_backoff(
+                        attempt, status_code
+                    )
+                    logger.info(f"Retrying arXiv request in {wait_time:.0f}s...")
                     await asyncio.sleep(wait_time)
                 else:
                     logger.error(f"All {max_retries} arXiv fetch attempts failed")
@@ -545,6 +581,7 @@ class ArxivService:
 
         last_error: Optional[Exception] = None
         last_url: Optional[str] = None
+        last_retry_after: Optional[float] = None
         for url in urls:
             try:
                 async with self._request_lock:
@@ -563,6 +600,11 @@ class ArxivService:
                 logger.warning(f"arXiv endpoint returned HTTP {exc.code}: {url}")
                 # 限流时不再请求备用节点或立即重试，避免进一步加重限流。
                 if exc.code == 429:
+                    last_retry_after = _parse_retry_after(getattr(exc, "headers", None))
+                    if last_retry_after:
+                        logger.warning(
+                            f"arXiv 返回 Retry-After={last_retry_after:.0f}s，将按该值退避"
+                        )
                     break
                 continue
             except (URLError, TimeoutError) as exc:
@@ -585,7 +627,12 @@ class ArxivService:
         )
         raise ArxivAPIException(
             message=error_message,
-            details={"url": last_url or urls[0], "urls": urls, "status_code": status_code},
+            details={
+                "url": last_url or urls[0],
+                "urls": urls,
+                "status_code": status_code,
+                "retry_after": last_retry_after,
+            },
         )
 
     def _sync_fetch(self, url: str) -> List[Dict[str, Any]]:

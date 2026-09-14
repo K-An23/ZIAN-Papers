@@ -109,6 +109,14 @@ class ArxivConfig(BaseSettings):
     max_results_per_request: int = Field(default=100, ge=1, le=1000)
     timeout: int = Field(default=30, ge=1)
 
+    # 限流退避配置：arXiv 触发 429 后的冷却窗口通常以分钟计，
+    # 早期 5/10/20 秒的退避会在窗口内反复撞墙，导致整批抓取被判失败。
+    retry_backoff_base: float = Field(default=20.0, ge=1.0, description="429 首次退避秒数")
+    retry_backoff_max: float = Field(default=180.0, ge=1.0, description="单次退避上限秒数")
+    max_retries: int = Field(default=3, ge=1, le=10, description="429/网络错误的最大重试次数")
+    # 相邻两个主题（而非单次请求）之间的最小间隔，避免 16 个主题连续猛发请求。
+    theme_interval: float = Field(default=10.0, ge=0.0, description="主题间抓取间隔秒数")
+
     # 爬取配置
     default_years: List[int] = Field(default=list(range(2020, 2026)))
 

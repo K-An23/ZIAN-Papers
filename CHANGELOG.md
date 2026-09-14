@@ -1,5 +1,28 @@
 # 变更记录
 
+## 2026-09-14: arXiv 抓取限流退避与主题间节流
+
+### 问题
+- 每日主题抓取（`daily_crawl`）与数据源健康检测同为整点 cron，00:00 撞车叠加请求；
+  更根本的是 16 个主题 × 6 个年份连续请求 arXiv，瞬时限流（HTTP 429）被直接触发。
+- 原有退避过短：`search_papers` 为 10/20s、`_fetch_with_retry` 为 5/10/20s，
+  远小于 arXiv 的实际限流窗口，重试全部落在窗口内 → 三次重试全失败、整批放弃。
+- 实测 2026-09-14 00:00 那一轮 16 个主题几乎全部失败，白跑 23 分钟无新论文入库。
+
+### 改动
+- `config.ArxivConfig` 新增可调参数：`retry_backoff_base`（默认 20s）、
+  `retry_backoff_max`（默认 180s）、`max_retries`（默认 3）、`theme_interval`（默认 10s）。
+- `arxiv_service` 新增 `_parse_retry_after()` 与 `_compute_backoff()`：
+  429 时**优先尊重服务端 `Retry-After`**（与 `vector_search_service` 的处理方式一致），
+  否则按 429/其他错误分别指数退避并封顶；HTTP-date 形式的 Retry-After 忽略并回退。
+- `_fetch_batch_core` 的 429 分支解析并透传 `retry_after` 到异常 details，
+  供上层重试逻辑使用。
+- `search_papers` 与 `_fetch_with_retry` 统一改用上述共享退避逻辑，
+  `max_retries` 改为读配置而非硬编码。
+- `crawl_scheduler`：主题之间、以及同一主题的年份之间均按 `theme_interval` 留出间隔；
+  主题遍历改为 `sorted()` 保证稳定顺序；单个主题全部年份均无数据时按错误级别记录，
+  不再静默当作成功。
+
 ## 2026-09-03: 失败内容同步撤销全局发布条目；problem_solutions 增加论文关联列
 
 ### 目标语义

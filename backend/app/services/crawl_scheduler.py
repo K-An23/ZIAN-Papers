@@ -201,7 +201,14 @@ class CrawlScheduler:
         tracker.update_task(task_id, status="running", message="开始每日主题论文抓取")
         logger.info("开始每日爬取任务")
 
-        for index, theme in enumerate(self.known_themes, start=1):
+        theme_list = sorted(self.known_themes)
+        for index, theme in enumerate(theme_list, start=1):
+            # 主题之间留出间隔：16 个主题连续猛发请求会直接触发 arXiv 429，
+            # 导致整轮抓取全灭（详见 config.ArxivConfig.theme_interval）。
+            if index > 1:
+                interval = settings.arxiv.theme_interval
+                if interval > 0:
+                    await asyncio.sleep(interval)
             tracker.update_task(task_id, processed=index - 1, current_item=theme, message=f"正在抓取主题：{theme}")
             await self._crawl_theme(theme)
             tracker.update_task(task_id, processed=index)
@@ -225,8 +232,12 @@ class CrawlScheduler:
                 keywords = [self._theme_to_keywords(theme)]
 
             arxiv_service = get_arxiv_service()
+            succeeded_years = 0
 
-            for year in settings.arxiv.default_years:
+            for index, year in enumerate(settings.arxiv.default_years):
+                # 同一主题的多年份查询之间也要留间隔，避免瞬间连发被限流。
+                if index > 0 and settings.arxiv.theme_interval > 0:
+                    await asyncio.sleep(settings.arxiv.theme_interval)
                 papers = await arxiv_service.search_papers(
                     keywords=";".join(keywords),
                     year=year,
@@ -234,8 +245,12 @@ class CrawlScheduler:
                 )
                 if papers:
                     await arxiv_service.save_papers(papers)
+                    succeeded_years += 1
 
-            logger.info(f"主题 '{theme}' 爬取完成")
+            if succeeded_years == 0:
+                logger.error(f"主题 '{theme}' 全部年份均未取到数据（可能被 arXiv 限流）")
+            else:
+                logger.info(f"主题 '{theme}' 爬取完成（{succeeded_years} 个年份有数据）")
 
         except Exception as e:
             logger.error(f"爬取主题 '{theme}' 失败: {e}")
