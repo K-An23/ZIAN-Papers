@@ -71,23 +71,26 @@ def _probe(name: str, method: str, url: str, **kwargs: Any) -> Dict[str, Any]:
 
 
 def _probe_huggingface() -> Dict[str, Any]:
-    """先探测 Hugging Face 官方 API，失败时自动尝试 hf-mirror 镜像。
+    """探测 Hugging Face Daily Papers：固定以 hf-mirror.com 镜像为准。
 
-    只展示最终实际生效的数据源及其自身状态：官方源可用则显示"官方"，
-    官方源不可达并成功切换镜像则直接显示"镜像"（视为正常连接，不额外标注降级）；
-    仅当官方源与镜像均不可达时才判定为 offline。
+    实测本环境访问官方 huggingface.co 为确定性不可达（连接超时，连续多次均在
+    12 秒左右失败，无随机性），镜像约 400ms 返回且可用，与日报抓取
+    （daily_briefing_service._fetch_huggingface_papers）保持同一数据源。
+    因此这里不再先探测官方、失败后再切镜像——那会让健康检查每次都白等一个
+    超时窗口（原实现约 12 秒）。仅当镜像不可达时才回退探测官方，用于如实区分
+    「镜像单点故障」与「HF 整体不可达」。
     """
-    official = _probe("Hugging Face", "GET", "https://huggingface.co/api/daily_papers?limit=1")
-    if official["status"] == "online":
-        official["endpoint_used"] = "huggingface.co（官方）"
-        return official
     mirror = _probe("HF Mirror", "GET", "https://hf-mirror.com/api/daily_papers?limit=1")
     mirror["endpoint_used"] = "hf-mirror.com（镜像）"
     if mirror["status"] == "online":
-        mirror["error"] = ""
-    else:
-        mirror["status"] = "offline"
-        mirror["error"] = f"官方源与镜像均不可达：官方「{official['error']}」，镜像「{mirror['error']}」"
+        return mirror
+    official = _probe("Hugging Face", "GET", "https://huggingface.co/api/daily_papers?limit=1")
+    if official["status"] == "online":
+        official["endpoint_used"] = "huggingface.co（官方）"
+        official["error"] = ""
+        return official
+    mirror["status"] = "offline"
+    mirror["error"] = f"镜像与官方源均不可达：镜像「{mirror['error']}」，官方「{official['error']}」"
     return mirror
 
 
@@ -149,7 +152,7 @@ def check_all_data_sources() -> List[Dict[str, Any]]:
             "huggingface_daily_papers",
             {
                 "name": "Hugging Face Daily Papers",
-                "usage": "AI 日报「论文精选」栏目，获取社区每日热度论文（官方不可达时自动切换 hf-mirror 镜像）",
+                "usage": "AI 日报「论文精选」栏目，获取社区每日热度论文（固定走 hf-mirror 镜像，镜像不可达时回退官方）",
             },
             _probe_huggingface,
         ),
@@ -181,7 +184,7 @@ def check_all_data_sources() -> List[Dict[str, Any]]:
         probe = probe_results.get(source_id, {"status": "offline", "error": "探测超时或未执行"})
         # HuggingFace 探测结果需要弹出 endpoint_used 字段作为 endpoint
         if source_id == "huggingface_daily_papers":
-            meta["endpoint"] = probe.pop("endpoint_used", "huggingface.co / hf-mirror.com")
+            meta["endpoint"] = probe.pop("endpoint_used", "hf-mirror.com（镜像）")
         results.append({"id": source_id, **meta, **probe})
 
     return results

@@ -1,5 +1,29 @@
 # 变更记录
 
+## 2026-09-14: Hugging Face Daily Papers 固定走 hf-mirror 镜像
+
+### 问题
+- 实测本机访问官方 `huggingface.co` 为**确定性不可达**（连接超时，连续 3 次均在
+  12.0~12.1 秒失败，无随机波动），而 `hf-mirror.com` 约 400ms 即可正常返回。
+- 原实现是「先请求官方、失败后再切镜像」，意味着**每次生成日报都要先白等一个
+  20 秒超时窗口**才拿到实际可用的镜像数据；健康检查页同样每次白等约 12 秒。
+
+### 改动
+- `daily_briefing_service._fetch_huggingface_papers()`：数据源顺序调整为
+  **镜像优先**（`hf-mirror.com` → `huggingface.co`），官方降级为镜像失败时的兜底，
+  保证栏目不会整体空白。
+- `data_source_health_service._probe_huggingface()`：同步改为镜像优先探测，
+  仅当镜像不可达时才回退探测官方，用于如实区分「镜像单点故障」与「HF 整体不可达」；
+  失败原因文案相应改为「镜像与官方源均不可达」。
+- 修正 `huggingface_daily_papers` 的 `usage` 说明与 `endpoint` 兜底值，与新行为一致。
+
+### 效果
+- 实测日报抓取：**815ms 返回 50 篇论文**（此前需先耗掉 20 秒超时）；
+  健康探测：**1.6 秒**返回 `online`，`endpoint_used=hf-mirror.com（镜像）`。
+- 回归验证：`pytest tests` 改动前后均为 `10 failed, 194 passed, 13 errors`，
+  失败项全是 `test_library_*` 的 Windows 临时 SQLite 文件占用（WinError 32），
+  与本次改动无关、属改动前既存问题；本次改动**未引入任何新失败**。
+
 ## 2026-09-14: arXiv 抓取限流退避与主题间节流
 
 ### 问题

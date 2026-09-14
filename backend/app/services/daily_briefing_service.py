@@ -654,9 +654,17 @@ class DailyBriefingService:
             return False
 
     def _fetch_huggingface_papers(self) -> Dict[str, Any]:
+        """抓取 Hugging Face Daily Papers。
+
+        固定使用 hf-mirror.com 镜像：实测本环境访问官方 huggingface.co 为
+        确定性不可达（连接超时，连续多次均在 12 秒左右失败，无随机性），
+        而镜像约 400ms 即可返回。原先「先等官方超时 20 秒、再切镜像」的写法
+        每次生成日报都要白白浪费 20 秒，故镜像改为唯一默认源。
+        镜像若偶尔失败，再回退官方作为兜底，保证栏目不会整体空白。
+        """
         sources = (
-            ("Hugging Face Daily Papers", "https://huggingface.co/api/daily_papers"),
             ("HF Mirror Daily Papers", "https://hf-mirror.com/api/daily_papers"),
+            ("Hugging Face Daily Papers", "https://huggingface.co/api/daily_papers"),
         )
         errors = []
         for source, endpoint in sources:
