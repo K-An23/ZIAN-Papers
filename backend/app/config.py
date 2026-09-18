@@ -206,6 +206,12 @@ class AppConfig(BaseSettings):
     log_rotation: str = Field(default="1 day", alias="APP_LOG_ROTATION")
     log_retention: str = Field(default="30 days", alias="APP_LOG_RETENTION")
 
+    # 桌面 agent 总结产物目录（投递箱）。
+    # 抓取与 AI 总结已全部移交给桌面端 agent（WorkBuddy），本系统只读取其产出的
+    # 总结文件用于可视化展示，自身不再抓取外部数据源、不再调用 LLM 生成日报。
+    # 默认指向 backend/cache/agent/summary；换目录只需改这一个配置。
+    agent_summary_dir: Optional[Path] = Field(default=None, alias="AGENT_SUMMARY_DIR")
+
     # RSS / 公网数据源配置。RSS_PROXY 为空时沿用系统 HTTP(S)_PROXY 环境变量或直连。
     rss_proxy: Optional[str] = Field(default=None, alias="RSS_PROXY")
     rss_timeout: float = Field(default=20.0, alias="RSS_TIMEOUT", ge=1.0, le=120.0)
@@ -252,6 +258,18 @@ class AppConfig(BaseSettings):
     def base_dir(self) -> Path:
         """获取项目根目录"""
         return BASE_DIR
+
+    @property
+    def agent_summary_path(self) -> Path:
+        """桌面 agent 总结产物目录的绝对路径。
+
+        未显式配置 AGENT_SUMMARY_DIR 时，默认使用 backend/cache/agent/summary。
+        仅做路径解析，不创建目录——目录由桌面 agent 负责创建与投递。
+        """
+        if self.agent_summary_dir:
+            path = Path(self.agent_summary_dir).expanduser()
+            return path if path.is_absolute() else (BASE_DIR / path)
+        return CACHE_DIR / "agent" / "summary"
 
     @field_validator("log_level")
     @classmethod
