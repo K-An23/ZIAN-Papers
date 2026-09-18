@@ -386,13 +386,25 @@ class CrawlScheduler:
         logger.info(f"已设置 AI 日报定时生成时间为: {hour:02d}:{minute:02d}")
 
     def start(self) -> None:
-        """启动调度器"""
+        """启动调度器。
+
+        ⚠️ 抓取类定时任务已断开接入（详见 docs/DEPRECATED_MODULES.md）：
+        抓取与 AI 总结已整体移交给桌面端 agent（WorkBuddy），本系统退化为纯展示层，
+        不再抓取 arXiv / GitHub / HuggingFace / RSS，也不再调用 LLM 生成日报。
+        断开这三个任务同时消除了原先 arXiv 批量抓取触发的 429 限流问题。
+
+        下面三个 _reschedule/_schedule 调用全部注释保留：代码本身不变，仅不再注册任务，
+        便于日后需要恢复时直接取消注释。调度器本身仍会 start()，以支持
+        "后台任务中心"等页面读取既有状态。
+        """
         self._init_known_themes()
-        self._reschedule_daily_crawl()
-        self._schedule_data_source_check()
-        self._schedule_daily_briefing()
+        # ── 以下三个抓取/探测/日报任务已断开（职责移交桌面端 agent）──
+        # self._reschedule_daily_crawl()       # arXiv 主题批量抓取（429 来源）
+        # self._schedule_data_source_check()   # 每 4 小时探测外部数据源
+        # self._schedule_daily_briefing()      # 定时抓取 + LLM 生成日报
         self.scheduler.start()
-        logger.info("爬取调度器已启动")
+        logger.info("爬取调度器已启动（抓取类定时任务已断开，改由桌面端 agent 负责）")
+
 
     def shutdown(self) -> None:
         """关闭调度器"""
