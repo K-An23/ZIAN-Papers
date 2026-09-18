@@ -82,6 +82,18 @@ class AgentSummaryService:
                 names.append(stem)
         return sorted(names, reverse=True)
 
+    def _file_meta(self, path: Path) -> Dict[str, Any]:
+        """返回文件的写入时间与陈旧天数，供前端区分"最新"与"回退展示中的旧数据"。"""
+        meta: Dict[str, Any] = {"written_at": None, "age_days": None}
+        try:
+            stat = path.stat()
+        except OSError:
+            return meta
+        written = datetime.fromtimestamp(stat.st_mtime).astimezone()
+        meta["written_at"] = written.isoformat(timespec="seconds")
+        meta["age_days"] = (datetime.now().astimezone() - written).days
+        return meta
+
     def status(self) -> Dict[str, Any]:
         """报告投递箱的整体状态，供前端判断"agent 是否在正常工作"。"""
         trend_path = self.root / _TREND_FILENAME
@@ -124,6 +136,7 @@ class AgentSummaryService:
         并保证 topics 恒为数组，便于前端直接渲染。
         """
         info = self._read_json(self.root / _TREND_FILENAME)
+        trend_meta = self._file_meta(self.root / _TREND_FILENAME)
         payload: Dict[str, Any] = {
             "available": info["ok"],
             "error": info["error"] if not info["ok"] else "",
@@ -134,6 +147,9 @@ class AgentSummaryService:
             "window_days": None,
             "topics": [],
             "stats": {},
+            "written_at": trend_meta["written_at"],
+            "age_days": trend_meta["age_days"],
+            "stale": bool(trend_meta["age_days"] is not None and trend_meta["age_days"] > 2),
         }
         if not info["ok"] or not isinstance(info["data"], dict):
             return payload
@@ -233,7 +249,13 @@ class AgentSummaryService:
                 "available_periods": [],
             }
 
-        info = self._read_json(self.root / subdir / f"{resolved}.json")
+        path = self.root / subdir / f"{resolved}.json"
+        info = self._read_json(path)
+        meta = self._file_meta(path)
+        # 陈旧判定：日报超过 2 天、周报超过 10 天、月报超过 40 天未更新，
+        # 视为"agent 可能已停止投递"。前端据此提示用户，而不是默默展示旧数据。
+        stale_after = {"daily": 2, "weekly": 10, "monthly": 40}.get(subdir, 7)
+        age = meta["age_days"]
         return {
             "available": info["ok"],
             "error": info["error"] if not info["ok"] else "",
@@ -241,6 +263,11 @@ class AgentSummaryService:
             key: resolved,
             "data": info["data"] if info["ok"] else None,
             "available_periods": available,
+            "written_at": meta["written_at"],
+            "age_days": age,
+            # 是否为"非当前周期"的展示（前端需标注真实周期，不可假装最新）
+            "is_latest": resolved == (available[0] if available else None),
+            "stale": bool(age is not None and age > stale_after),
         }
 
     @staticmethod

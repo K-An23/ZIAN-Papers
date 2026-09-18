@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZIAN-Papers 趋势看板 · 演示</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0b1020; color: #e6edf7; padding: 28px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 6px; }
+  .sub { color: #8b98ad; font-size: 13px; margin-bottom: 22px; }
+
+  .demo-note {
+    background: #16203a; border-left: 3px solid #f0b429;
+    padding: 12px 16px; border-radius: 6px; margin-bottom: 26px;
+    font-size: 13px; color: #c9d6e8;
+  }
+  .demo-note b { color: #f0b429; }
+
+  .panel {
+    background: #121a2e; border: 1px solid #22304d;
+    border-radius: 12px; padding: 20px 22px; margin-bottom: 22px;
+  }
+  .panel-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    flex-wrap: wrap; gap: 10px; margin-bottom: 4px;
+  }
+  .panel-title { font-size: 16px; font-weight: 600; }
+  .panel-meta { font-size: 12px; color: #7b8aa3; }
+  .panel-desc { font-size: 12.5px; color: #8b98ad; margin-bottom: 16px; }
+
+  /* ── 场景切换 ── */
+  .switcher { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+  .switcher button {
+    background: #16203a; color: #9fb0c9; border: 1px solid #2a3a5c;
+    padding: 9px 16px; border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-family: inherit; transition: .15s;
+  }
+  .switcher button:hover { border-color: #3d5691; color: #d5e2f5; }
+  .switcher button.active {
+    background: #1d4ed8; border-color: #3b82f6; color: #fff; font-weight: 600;
+  }
+
+  .scene { display: none; }
+  .scene.active { display: block; }
+
+  /* ── 主题行 ── */
+  .topic {
+    display: grid; grid-template-columns: 1fr 160px 78px;
+    gap: 14px; align-items: center;
+    padding: 11px 0; border-bottom: 1px solid #1b2540;
+  }
+  .topic:last-child { border-bottom: none; }
+  .topic-name { font-size: 14px; color: #dfe8f5; }
+  .topic-note { font-size: 12px; color: #7b8aa3; margin-top: 2px; }
+
+  .spark { width: 160px; height: 34px; display: block; }
+
+  .heat-cell { text-align: right; }
+  .heat-val { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .delta { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .up { color: #34d399; }
+  .down { color: #f87171; }
+  .flat { color: #7b8aa3; }
+
+  .badge {
+    display: inline-block; font-size: 10.5px; padding: 1px 7px;
+    border-radius: 999px; margin-left: 7px; vertical-align: middle;
+    font-weight: 600; letter-spacing: .2px;
+  }
+  .b-new { background: #164e3a; color: #4ade80; }
+  .b-hot { background: #5c1f1f; color: #fca5a5; }
+  .b-watch { background: #3b2f10; color: #fcd34d; }
+
+  /* ── 首次运行空态 ── */
+  .empty {
+    text-align: center; padding: 34px 20px; color: #7b8aa3; font-size: 13.5px;
+  }
+  .empty-ico { font-size: 34px; opacity: .5; display: block; margin-bottom: 10px; }
+
+  /* ── 分层说明 ── */
+  .layers { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 14px; }
+  .layer {
+    background: #16203a; border: 1px solid #24314f;
+    border-radius: 10px; padding: 15px 17px;
+  }
+  .layer h4 { font-size: 13.5px; margin-bottom: 7px; color: #93c5fd; }
+  .layer p { font-size: 12.5px; color: #94a3b8; }
+  .layer code {
+    background: #0b1020; padding: 1px 6px; border-radius: 4px;
+    font-size: 11.5px; color: #7dd3fc;
+  }
+  svg text { font-family: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>ZIAN-Papers 趋势看板 · 演示</h1>
+  <p class="sub">主看板只展示「当前热点主题 + 热度变化」，不展示原始新闻。以下为不同数据积累阶段的实际样子。</p>
+
+  <div class="demo-note">
+    <b>关键设计：</b>看板本身只看最近 <b>7 天</b>（滑动窗口），所以天数再多也不会挤爆。
+    更早的历史由 <b>周报 / 月报</b> 承载 —— 它们负责把长期趋势压缩成结论。
+  </div>
+
+  <div class="switcher">
+    <button class="active" data-scene="s1">第 1 天（当前真实状态）</button>
+    <button data-scene="s2">第 3 天</button>
+    <button data-scene="s3">第 30 天（含长期记忆）</button>
+    <button data-scene="s4">分层说明</button>
+  </div>
+
+  <!-- ══════════ 场景 1：第 1 天 ══════════ -->
+  <section class="scene active" id="s1">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">今日热点主题</div>
+        <div class="panel-meta">数据日期 2026-09-18 · 已积累 1 天</div>
+      </div>
+      <p class="panel-desc">热度变化需要至少 2 天数据才能计算。当前为基线，仅展示热度值。</p>
+
+      <div class="topic">
+        <div><div class="topic-name">模型失准披露与隐藏指令<span class="badge b-new">首日</span></div>
+        <div class="topic-note">OpenAI 一次性公开六起训练期事故并给出披露框架。</div></div>
+        <svg class="spark" viewBox="0 0 160 34"><circle cx="80" cy="17" r="4.5" fill="#60a5fa"/></svg>
+        <div class="heat-cell"><div class="heat-val">88</div><div class="delta flat">—</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">AI 自我改进与研发自动化<span class="badge b-new">首日</span></div>
+        <div class="topic-note">Anthropic 与智谱同日给出「AI 改进 AI」的可核查数字。</div></div>
+        <svg class="spark" viewBox="0 0 160 34"><circle cx="80" cy="17" r="4.5" fill="#60a5fa"/></svg>
+        <div class="heat-cell"><div class="heat-val">84</div><div class="delta flat">—</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">AI 版权诉讼与训练数据争议<span class="badge b-new">首日</span></div>
+        <div class="topic-note">解封文件集中披露双方内部表态。</div></div>
+        <svg class="spark" viewBox="0 0 160 34"><circle cx="80" cy="17" r="4.5" fill="#60a5fa"/></svg>
+        <div class="heat-cell"><div class="heat-val">79</div><div class="delta flat">—</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">桌面与办公智能体落地<span class="badge b-new">首日</span></div>
+        <div class="topic-note">同日三家把智能体塞进用户既有工作界面。</div></div>
+        <svg class="spark" viewBox="0 0 160 34"><circle cx="80" cy="17" r="4.5" fill="#60a5fa"/></svg>
+        <div class="heat-cell"><div class="heat-val">76</div><div class="delta flat">—</div></div>
+      </div>
+
+      <div class="empty">
+        <span class="empty-ico">📈</span>
+        再积累 1~2 天，这里就会出现趋势线
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 场景 2：第 3 天 ══════════ -->
+  <section class="scene" id="s2">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">今日热点主题</div>
+        <div class="panel-meta">数据日期 2026-09-20 · 已积累 3 天</div>
+      </div>
+      <p class="panel-desc">趋势线开始成形：绿升、红降、灰平。鼠标悬停可见每日热度。</p>
+
+      <div class="topic">
+        <div><div class="topic-name">AI 自我改进与研发自动化<span class="badge b-hot">持续上升</span></div>
+        <div class="topic-note">连续 3 天上升，Anthropic 与智谱数据被反复引用。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,26 80,17 150,6" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="6" r="3.6" fill="#34d399"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">91</div><div class="delta up">▲ +7</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">模型失准披露与隐藏指令</div>
+        <div class="topic-note">热度小幅回落，但仍是当日最高分话题之一。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,8 80,12 150,19" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="19" r="3.6" fill="#f87171"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">82</div><div class="delta down">▼ -6</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">桌面与办公智能体落地<span class="badge b-new">新晋</span></div>
+        <div class="topic-note">第 2 天出现，Meta 与 OpenAI 同日发布桌面端产品。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="80,28 150,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="10" r="3.6" fill="#34d399"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">78</div><div class="delta up">▲ +11</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">中国算力与芯片供应链</div>
+        <div class="topic-note">热度平稳，无显著变化。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,17 80,16 150,17" fill="none" stroke="#7b8aa3" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="17" r="3.6" fill="#7b8aa3"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">72</div><div class="delta flat">— 0</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 场景 3：第 30 天 ══════════ -->
+  <section class="scene" id="s3">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">今日热点主题</div>
+        <div class="panel-meta">数据日期 2026-10-17 · 已积累 30 天</div>
+      </div>
+      <p class="panel-desc">
+        积累到 30 天时，折线仍是 <b>最近 7 天</b> —— 窗口滑动，不会越画越长。
+        更早的历史在下方「长期趋势」区。
+      </p>
+
+      <div class="topic">
+        <div><div class="topic-name">AI 自我改进与研发自动化<span class="badge b-hot">持续上升</span></div>
+        <div class="topic-note">近 7 天持续走高，本月第二次刷新峰值。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,28 55,23 95,15 150,5" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="5" r="3.6" fill="#34d399"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">94</div><div class="delta up">▲ +18</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">模型失准披露与隐藏指令</div>
+        <div class="topic-note">从月初高位持续回落，但仍是长期主线之一。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,6 55,13 95,20 150,26" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="26" r="3.6" fill="#f87171"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">66</div><div class="delta down">▼ -22</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">端侧模型与个人智能体<span class="badge b-new">新晋</span></div>
+        <div class="topic-note">第 26 天才出现，近 4 天快速爬升。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="95,30 150,8" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="8" r="3.6" fill="#34d399"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">81</div><div class="delta up">▲ +25</div></div>
+      </div>
+
+      <div class="topic">
+        <div><div class="topic-name">资本开支与收入结构<span class="badge b-watch">观察中</span></div>
+        <div class="topic-note">热度持平，缺乏新增证据支撑。</div></div>
+        <svg class="spark" viewBox="0 0 160 34">
+          <polyline points="10,18 55,17 95,19 150,18" fill="none" stroke="#7b8aa3" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="150" cy="18" r="3.6" fill="#7b8aa3"/>
+        </svg>
+        <div class="heat-cell"><div class="heat-val">68</div><div class="delta flat">— +1</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">长期趋势（来自月报）</div>
+        <div class="panel-meta">2026-10 月报</div>
+      </div>
+      <p class="panel-desc">
+        超出 7 天窗口的历史不会堆在折线里，而是由月报压缩成结论展示。
+      </p>
+
+      <div class="layers">
+        <div class="layer">
+          <h4>AI 自我改进与研发自动化</h4>
+          <p>本月 <b>41 → 94</b>，全月持续上升。<br>里程碑：09-12 首次进入前 3；09-17 达峰值。</p>
+        </div>
+        <div class="layer">
+          <h4>模型失准披露与隐藏指令</h4>
+          <p>本月 <b>88 → 66</b>，月初高位后逐步回落。<br>属结构性议题，未退出主线。</p>
+        </div>
+        <div class="layer">
+          <h4>端侧模型与个人智能体</h4>
+          <p>本月中下旬新出现，<b>4 天内升至 81</b>。<br>被列为下月重点观察。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 场景 4：分层说明 ══════════ -->
+  <section class="scene" id="s4">
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">三层时间尺度</div></div>
+      <p class="panel-desc">不同时间跨度的信息，由不同文件承载，避免"天数越多越挤"。</p>
+
+      <div class="layers">
+        <div class="layer">
+          <h4>① 看板 · 最近 7 天</h4>
+          <p>读 <code>trend_state.json</code><br>
+          <code>history</code> 是<b>滑动窗口</b>，最长 7 点。<br>
+          展示：热度排行 + 7 日折线 + 升降箭头。</p>
+        </div>
+        <div class="layer">
+          <h4>② 周报 · 每周</h4>
+          <p>读 <code>weekly/2026-W38.json</code><br>
+          本周 7 天的汇总 + <b>与上周对比</b>。<br>
+          展示：新晋主题、消退主题、关键变化。</p>
+        </div>
+        <div class="layer">
+          <h4>③ 月报 · 每月</h4>
+          <p>读 <code>monthly/2026-09.json</code><br>
+          本月高低点 + <b>与上月对比</b> + 长期观察。<br>
+          展示：结构性趋势、下月观察清单。</p>
+        </div>
+      </div>
+
+      <div class="demo-note" style="margin-top:18px;margin-bottom:0">
+        <b>为什么这样分：</b>原始素材每天约 900KB，若月报直接读 30 天 ≈ 27MB，
+        既超上下文又会重复总结。所以 agent 每天先把当天提炼进 <code>trend_state.json</code>，
+        周报/月报再基于这个<b>已提炼的中间态</b>逐层汇总。
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  document.querySelectorAll('.switcher button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.switcher button').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.scene').forEach(s => s.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.scene).classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>
