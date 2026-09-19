@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>趋势看板 · 设计稿</title>
+    <!-- 与全站一致：主题偏好、Tailwind、ECharts、Inter 字体 -->
+    <link rel="stylesheet" href="theme.css?v=20260802-2">
+    <script src="theme-init.js?v=20260811-1"></script>
+    <script src="state-persist.js?v=20260811-1"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* 看板专属：仅补充全站 theme.css 未覆盖的部分，配色沿用主题变量 */
+        .kb-section-title { letter-spacing: .01em; }
+
+        /* 主题行：名称 | 迷你趋势 | 热度 */
+        .kb-topic {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 150px 88px;
+            gap: 14px;
+            align-items: center;
+            padding: 11px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, .06);
+        }
+        .kb-topic:last-child { border-bottom: none; padding-bottom: 2px; }
+        @media (max-width: 860px) {
+            .kb-topic { grid-template-columns: minmax(0, 1fr) 84px; }
+            .kb-topic .kb-spark { display: none; }
+        }
+
+        .kb-spark { width: 150px; height: 34px; display: block; }
+
+        /* 徽标：沿用日报里既有的 badge 语汇 */
+        .kb-badge {
+            display: inline-block;
+            font-size: 10px;
+            padding: 1px 7px;
+            border-radius: 999px;
+            margin-left: 7px;
+            vertical-align: middle;
+            font-weight: 600;
+        }
+        .kb-badge-new  { background: rgba(52, 211, 153, .16); color: #34d399; }
+        .kb-badge-hot  { background: rgba(248, 113, 113, .16); color: #f87171; }
+        .kb-badge-flat { background: rgba(148, 163, 184, .16); color: #94a3b8; }
+
+        /* 顶部速览：沿用日报 .briefing-summary 的左侧青条语汇 */
+        .kb-hero {
+            background: linear-gradient(120deg, rgba(34, 211, 238, .10) 0%, rgba(167, 139, 250, .08) 55%, rgba(255,255,255,.03) 100%);
+            border-left: 3px solid var(--platform-cyan);
+        }
+
+        /* 长期趋势结论卡 */
+        .kb-digest { border-left: 3px solid var(--platform-cyan); }
+        .kb-digest.rising  { border-left-color: #34d399; }
+        .kb-digest.falling { border-left-color: #f87171; }
+
+        /* 论文 Tab */
+        .kb-tab {
+            padding: 6px 15px;
+            border-radius: .5rem;
+            font-size: .8125rem;
+            border: 1px solid rgba(255, 255, 255, .12);
+            color: #9ca3af;
+            transition: all .2s ease;
+        }
+        .kb-tab:hover { border-color: var(--platform-cyan); color: #e5e7eb; }
+        .kb-tab.kb-tab-on {
+            background: rgba(34, 211, 238, .14);
+            border-color: var(--platform-cyan);
+            color: #22d3ee;
+            font-weight: 600;
+        }
+        .kb-pane { display: none; }
+        .kb-pane.kb-pane-on { display: block; }
+
+        /* 仓库行 */
+        .kb-repo {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 112px 108px;
+            gap: 13px;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, .06);
+        }
+        .kb-repo:last-child { border-bottom: none; }
+        @media (max-width: 860px) {
+            .kb-repo { grid-template-columns: minmax(0, 1fr) 92px; }
+            .kb-repo .kb-repo-lang { display: none; }
+        }
+        .kb-repo-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8125rem; }
+    </style>
+</head>
+<body class="text-gray-100">
+    <!-- ══════════ 导航栏（与全站一致） ══════════ -->
+    <nav class="fixed top-0 left-0 right-0 z-40 bg-gray-900 bg-opacity-80 backdrop-blur-md border-b border-gray-700">
+        <div class="platform-shell px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-6">
+                    <div class="flex items-center">
+                        <div class="text-2xl font-bold text-gradient whitespace-nowrap">📊 学术动态分析平台</div>
+                    </div>
+                    <div class="hidden md:flex space-x-4">
+                        <a href="conferences.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">会议论文库</a>
+                        <a href="index.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">仪表盘</a>
+                        <a href="trends.html" class="nav-link active text-white hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">趋势看板</a>
+                        <a href="themes.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">主题管理</a>
+                        <a href="search.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">论文检索</a>
+                        <a href="config.html" class="nav-link text-gray-300 hover:text-blue-400 px-2 py-2 text-sm whitespace-nowrap">系统配置</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center text-xs text-gray-300">
+                        <span class="status-indicator"></span>
+                        <span>agent 投递正常</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- ══════════ 主内容 ══════════ -->
+    <main class="platform-shell px-4 sm:px-6 lg:px-8 pt-24 pb-16">
+
+        <!-- 设计稿提示 -->
+        <div class="glass-card rounded-xl px-5 py-3 mb-6 border-l-4 border-l-amber-400">
+            <div class="text-xs text-amber-300 font-medium">设计稿 · 数据为假</div>
+            <div class="text-xs text-gray-400 mt-1">
+                本页沿用全站设计规范（Tailwind + theme.css + 品牌青紫色 + Inter），仅用于确认布局与信息层级。
+            </div>
+        </div>
+
+        <!-- ══════════ ① 今日速览 ══════════ -->
+        <section class="mb-10 fade-in-up">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h2 class="text-2xl font-bold text-white flex items-center">
+                    <span class="mr-3">📌</span>今日速览
+                </h2>
+                <div class="text-sm text-gray-400">2026-09-19 星期六</div>
+            </div>
+
+            <div class="glass-card kb-hero rounded-xl p-6">
+                <p class="text-base text-gray-100 leading-relaxed mb-5">
+                    今日 AI 领域主线仍是<span class="text-cyan-300 font-medium">模型安全与对齐披露</span>；
+                    开源侧<span class="text-cyan-300 font-medium">Agent 工具链</span>持续升温，多个仓库单日涨星破千；
+                    研究侧<span class="text-cyan-300 font-medium">多模态推理</span>与<span class="text-cyan-300 font-medium">长上下文记忆</span>成为当日最集中的两个方向。
+                </p>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="rounded-lg bg-black bg-opacity-30 p-4 border border-gray-700">
+                        <div class="text-xs text-gray-400 mb-2">🔥 AI 热点</div>
+                        <div class="text-sm text-gray-200 leading-relaxed">
+                            最热主题为「<span class="text-cyan-300">AI 幻觉与高风险决策</span>」(热度 90)，
+                            另有 2 个主题热度超 85。共扫描 460 条，精选 15 条。
+                        </div>
+                    </div>
+                    <div class="rounded-lg bg-black bg-opacity-30 p-4 border border-gray-700">
+                        <div class="text-xs text-gray-400 mb-2">⭐ 开源动态</div>
+                        <div class="text-sm text-gray-200 leading-relaxed">
+                            17 个上榜仓库中，<span class="text-cyan-300">5 个</span>属 Agent 工具链方向；
+                            推荐关注 <span class="text-cyan-300">3 个</span>与你工作相关的项目。
+                        </div>
+                    </div>
+                    <div class="rounded-lg bg-black bg-opacity-30 p-4 border border-gray-700">
+                        <div class="text-xs text-gray-400 mb-2">📄 论文研究</div>
+                        <div class="text-sm text-gray-200 leading-relaxed">
+                            当日 <span class="text-cyan-300">24 篇</span>热门论文，归纳为
+                            <span class="text-cyan-300">6 个</span>研究主题；本周「多模态推理」连续 4 天居首。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ══════════ ② AI 热点 ══════════ -->
+        <section class="mb-10 fade-in-up">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h2 class="text-2xl font-bold text-white flex items-center">
+                    <span class="mr-3">🔥</span>AI 热点
+                    <span class="ml-3 text-xs font-normal px-2 py-1 rounded bg-cyan-500 bg-opacity-20 text-cyan-300">aihot</span>
+                </h2>
+                <div class="text-sm text-gray-400">已累积 3 天</div>
+            </div>
+
+            <div class="glass-card hover-card rounded-xl p-6 mb-5">
+                <h3 class="text-lg font-semibold text-white mb-1">今日热点主题</h3>
+                <p class="text-sm text-gray-400 mb-4">按热度排序，折线为近 7 日走势（滑动窗口）。</p>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">
+                            AI 幻觉与高风险决策<span class="kb-badge kb-badge-hot">持续上升</span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">医疗与法律场景下的幻觉案例被集中讨论，多家机构发布评测。</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,27 80,20 140,6" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="6" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">90</div>
+                        <div class="text-xs text-emerald-400">▲ +12</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">AI 系统攻防与工具链安全</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">针对 Agent 工具调用的注入攻击与防护方案同日出现。</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,10 80,14 140,19" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="19" r="3.6" fill="#f87171"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">88</div>
+                        <div class="text-xs text-red-400">▼ -5</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">
+                            AI 版权诉讼与训练数据争议<span class="kb-badge kb-badge-hot">持续上升</span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">解封文件继续披露内部表态，内容产业谈判同步推进。</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,24 80,16 140,9" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="9" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">84</div>
+                        <div class="text-xs text-emerald-400">▲ +5</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">
+                            桌面与办公智能体落地<span class="kb-badge kb-badge-new">新晋</span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">多家厂商把智能体嵌入既有办公界面，产品路径分化。</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="80,25 140,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="10" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">79</div>
+                        <div class="text-xs text-emerald-400">▲ +8</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">中国算力与芯片供应链</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">热度平稳，无显著新增证据。</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,17 80,17 140,17" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="17" r="3.6" fill="#94a3b8"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">72</div>
+                        <div class="text-xs text-gray-500">— 0</div>
+                    </div>
+                </div>
+
+                <div class="text-xs text-gray-500 mt-4">
+                    共 12 个主题，此处展示前 5 ·
+                    <span class="text-cyan-400 cursor-pointer hover:underline">展开全部 →</span>
+                </div>
+            </div>
+
+            <div class="glass-card hover-card rounded-xl p-6">
+                <h3 class="text-lg font-semibold text-white mb-1">长期趋势</h3>
+                <p class="text-sm text-gray-400 mb-4">超出 7 日窗口的历史，由周报/月报压缩为结论。</p>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="kb-digest rounded-r-lg bg-black bg-opacity-30 p-4">
+                        <div class="text-sm font-medium text-cyan-300 mb-2">📅 本周（2026-W38）</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            「AI 幻觉与高风险决策」由周初第 6 位升至首位，<span class="text-white font-medium">+12</span>；
+                            「模型失准披露」自周中高位回落。新晋主题 2 个，消退 1 个。
+                        </div>
+                    </div>
+                    <div class="kb-digest rounded-r-lg bg-black bg-opacity-30 p-4">
+                        <div class="text-sm font-medium text-cyan-300 mb-2">🗓️ 本月（2026-09）</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            主线由「产品发布」转向「<span class="text-white font-medium">安全与合规</span>」；
+                            结构性变化：监管与诉讼类主题连续 3 周上升。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ══════════ ③ 开源动态 ══════════ -->
+        <section class="mb-10 fade-in-up">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h2 class="text-2xl font-bold text-white flex items-center">
+                    <span class="mr-3">⭐</span>开源动态
+                    <span class="ml-3 text-xs font-normal px-2 py-1 rounded bg-violet-500 bg-opacity-20 text-violet-300">github trending</span>
+                </h2>
+                <div class="text-sm text-gray-400">已累积 2 天</div>
+            </div>
+
+            <div class="glass-card hover-card rounded-xl p-6 mb-5">
+                <h3 class="text-lg font-semibold text-white mb-1">今日热点主题</h3>
+                <p class="text-sm text-gray-400 mb-4">agent 把当日上榜仓库归纳为若干方向，并统计仓库数与涨星总量。</p>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">
+                            Agent 工具链与编排<span class="kb-badge kb-badge-hot">持续上升</span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">5 个仓库 · 合计 +4,820 stars today</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,26 80,19 140,7" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="7" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">86</div>
+                        <div class="text-xs text-emerald-400">▲ +9</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">本地大模型推理</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">4 个仓库 · 合计 +3,140 stars today（量化与端侧部署为主）</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,19 80,16 140,14" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="14" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">74</div>
+                        <div class="text-xs text-emerald-400">▲ +4</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">
+                            Rust 重写基础设施<span class="kb-badge kb-badge-new">新晋</span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">3 个仓库 · 合计 +2,070 stars today（运行时与工具链重构）</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="80,27 140,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="10" r="3.6" fill="#34d399"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">68</div>
+                        <div class="text-xs text-emerald-400">▲ +15</div>
+                    </div>
+                </div>
+
+                <div class="kb-topic">
+                    <div>
+                        <div class="text-sm font-medium text-gray-100">前端与可视化框架</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">2 个仓库 · 合计 +610 stars today</div>
+                    </div>
+                    <svg class="kb-spark" viewBox="0 0 150 34">
+                        <polyline points="10,13 80,18 140,22" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="140" cy="22" r="3.6" fill="#f87171"/>
+                    </svg>
+                    <div class="text-right">
+                        <div class="text-base font-bold text-white">52</div>
+                        <div class="text-xs text-red-400">▼ -6</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card hover-card rounded-xl p-6 mb-5">
+                <h3 class="text-lg font-semibold text-white mb-1">今日推荐仓库</h3>
+                <p class="text-sm text-gray-400 mb-4">agent 阅读 README 后给出「这仓库做什么」与「为什么推荐给你」。</p>
+
+                <div class="kb-repo">
+                    <div>
+                        <div class="kb-repo-name text-gray-100">example/agent-harness</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">轻量 Agent 编排框架：把工具调用、记忆与重试抽象为可组合的中间件，支持断点续跑。</div>
+                    </div>
+                    <div class="text-center text-xs px-2 py-1 rounded bg-gray-700 bg-opacity-60 text-gray-300">Python</div>
+                    <div class="text-right text-sm text-amber-300">+1,842 today</div>
+                </div>
+
+                <div class="kb-repo">
+                    <div>
+                        <div class="kb-repo-name text-gray-100">example/local-infer</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">端侧推理运行时：4-bit 量化下把 7B 模型跑进 8GB 显存，提供 OpenAI 兼容接口。</div>
+                    </div>
+                    <div class="text-center text-xs px-2 py-1 rounded bg-gray-700 bg-opacity-60 text-gray-300">Rust</div>
+                    <div class="text-right text-sm text-amber-300">+1,205 today</div>
+                </div>
+
+                <div class="kb-repo">
+                    <div>
+                        <div class="kb-repo-name text-gray-100">example/eval-forge</div>
+                        <div class="text-xs text-gray-400 mt-1 leading-relaxed">LLM 评测编排工具：把数据集、评分器与报表串成流水线，支持自定义指标与回归对比。</div>
+                    </div>
+                    <div class="text-center text-xs px-2 py-1 rounded bg-gray-700 bg-opacity-60 text-gray-300">TypeScript</div>
+                    <div class="text-right text-sm text-amber-300">+934 today</div>
+                </div>
+
+                <div class="text-xs text-gray-500 mt-4">
+                    今日上榜 17 个，推荐 3 个 ·
+                    <span class="text-cyan-400 cursor-pointer hover:underline">查看全部上榜仓库 →</span>
+                </div>
+            </div>
+
+            <div class="glass-card hover-card rounded-xl p-6">
+                <h3 class="text-lg font-semibold text-white mb-1">长期趋势</h3>
+                <p class="text-sm text-gray-400 mb-4">各方向的热度变化。</p>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="kb-digest rising rounded-r-lg bg-black bg-opacity-30 p-4">
+                        <div class="text-sm font-medium text-emerald-400 mb-2">📅 本周（2026-W38）</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            Agent 工具链连续 5 天居首，累计涨星 <span class="text-white font-medium">+18,400</span>；
+                            Rust 重写基础设施本周首次进入前 3。
+                        </div>
+                    </div>
+                    <div class="kb-digest rounded-r-lg bg-black bg-opacity-30 p-4">
+                        <div class="text-sm font-medium text-cyan-300 mb-2">🗓️ 本月（2026-09）</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            结构变化：从「模型权重与训练框架」整体转向「<span class="text-white font-medium">Agent 运行时与工具生态</span>」。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ══════════ ④ 论文研究 ══════════ -->
+        <section class="mb-10 fade-in-up">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h2 class="text-2xl font-bold text-white flex items-center">
+                    <span class="mr-3">📄</span>论文研究
+                    <span class="ml-3 text-xs font-normal px-2 py-1 rounded bg-cyan-500 bg-opacity-20 text-cyan-300">hf daily papers</span>
+                </h2>
+                <div class="text-sm text-gray-400">已累积 1 天</div>
+            </div>
+
+            <div class="flex items-center gap-2 mb-5">
+                <button type="button" class="kb-tab kb-tab-on" data-pane="pane-today">今日热点研究</button>
+                <button type="button" class="kb-tab" data-pane="pane-week">本周</button>
+                <button type="button" class="kb-tab" data-pane="pane-month">本月</button>
+            </div>
+
+            <!-- 今日 -->
+            <div class="kb-pane kb-pane-on" id="pane-today">
+                <div class="glass-card hover-card rounded-xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-1">今日热点研究</h3>
+                    <p class="text-sm text-gray-400 mb-4">agent 把当日 24 篇论文归纳为 6 个研究方向。</p>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">
+                                多模态推理与视觉忠实性<span class="kb-badge kb-badge-hot">当日最热</span>
+                            </div>
+                            <div class="text-xs text-gray-400 mt-1 leading-relaxed">6 篇 · 平均 31 upvotes · 聚焦"答案是否有视觉证据支撑"。</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,27 80,19 140,7" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="7" r="3.6" fill="#34d399"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">82</div>
+                            <div class="text-xs text-emerald-400">▲ +7</div>
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">Agent 记忆与长程任务</div>
+                            <div class="text-xs text-gray-400 mt-1 leading-relaxed">4 篇 · 平均 24 upvotes · 讨论流式记忆与跨会话状态保持。</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,17 80,15 140,12" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="12" r="3.6" fill="#34d399"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">76</div>
+                            <div class="text-xs text-emerald-400">▲ +3</div>
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">视觉-语言-动作模型（VLA）</div>
+                            <div class="text-xs text-gray-400 mt-1 leading-relaxed">3 篇 · 平均 18 upvotes · 多臂协作与流式时序建模。</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,20 80,21 140,22" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="22" r="3.6" fill="#94a3b8"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">70</div>
+                            <div class="text-xs text-gray-500">— +1</div>
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">
+                                强化学习后训练<span class="kb-badge kb-badge-new">新晋</span>
+                            </div>
+                            <div class="text-xs text-gray-400 mt-1 leading-relaxed">3 篇 · 平均 16 upvotes · on-policy 蒸馏与可验证奖励。</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="80,27 140,12" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="12" r="3.6" fill="#34d399"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">64</div>
+                            <div class="text-xs text-emerald-400">▲ +11</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 本周 -->
+            <div class="kb-pane" id="pane-week">
+                <div class="glass-card hover-card rounded-xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-1">本周热点研究 · 2026-W38</h3>
+                    <p class="text-sm text-gray-400 mb-4">由 agent 每周归纳，对比上周变化。</p>
+
+                    <div class="kb-digest rounded-r-lg bg-black bg-opacity-30 p-4 mb-5">
+                        <div class="text-sm font-medium text-cyan-300 mb-2">📅 本周主线</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            本周论文重心从「模型架构创新」转向「<span class="text-white font-medium">评测与可靠性</span>」。
+                            「多模态推理与视觉忠实性」连续 4 天居首，累计 21 篇；
+                            「Agent 记忆与长程任务」由上周第 5 位升至第 2。
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">多模态推理与视觉忠实性</div>
+                            <div class="text-xs text-gray-400 mt-1">本周 21 篇 · 上周 14 篇</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,25 80,16 140,7" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="7" r="3.6" fill="#34d399"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">88</div>
+                            <div class="text-xs text-emerald-400">▲ +14</div>
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">Agent 记忆与长程任务</div>
+                            <div class="text-xs text-gray-400 mt-1">本周 16 篇 · 上周 9 篇</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,23 80,17 140,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="10" r="3.6" fill="#34d399"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">81</div>
+                            <div class="text-xs text-emerald-400">▲ +9</div>
+                        </div>
+                    </div>
+
+                    <div class="kb-topic">
+                        <div>
+                            <div class="text-sm font-medium text-gray-100">模型架构与效率</div>
+                            <div class="text-xs text-gray-400 mt-1">本周 8 篇 · 上周 17 篇</div>
+                        </div>
+                        <svg class="kb-spark" viewBox="0 0 150 34">
+                            <polyline points="10,8 80,17 140,25" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+                            <circle cx="140" cy="25" r="3.6" fill="#f87171"/>
+                        </svg>
+                        <div class="text-right">
+                            <div class="text-base font-bold text-white">58</div>
+                            <div class="text-xs text-red-400">▼ -12</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 本月 -->
+            <div class="kb-pane" id="pane-month">
+                <div class="glass-card hover-card rounded-xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-1">本月热点研究 · 2026-09</h3>
+                    <p class="text-sm text-gray-400 mb-4">由 agent 每月归纳，含跨月结构性观察。</p>
+
+                    <div class="kb-digest rounded-r-lg bg-black bg-opacity-30 p-4 mb-5">
+                        <div class="text-sm font-medium text-cyan-300 mb-2">🗓️ 本月主线</div>
+                        <div class="text-sm text-gray-300 leading-relaxed">
+                            9 月研究主线是「<span class="text-white font-medium">从能力展示转向可靠性与可评测</span>」。
+                            与 8 月相比，纯架构创新类论文占比下降约 30%，
+                            而评测基准、失败分析、安全性论文占比明显上升。
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="kb-digest rising rounded-r-lg bg-black bg-opacity-30 p-4">
+                            <div class="text-sm font-medium text-emerald-400 mb-2">📈 上升方向</div>
+                            <div class="text-sm text-gray-300 leading-relaxed">
+                                多模态推理与视觉忠实性（月内 41 → 88）<br>
+                                Agent 记忆与长程任务（月内 33 → 81）
+                            </div>
+                        </div>
+                        <div class="kb-digest falling rounded-r-lg bg-black bg-opacity-30 p-4">
+                            <div class="text-sm font-medium text-red-400 mb-2">📉 回落方向</div>
+                            <div class="text-sm text-gray-300 leading-relaxed">
+                                模型架构与效率（月内 79 → 58）<br>
+                                纯扩散生成模型（月内 62 → 44）
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="glass-card rounded-xl p-6 text-center">
+            <div class="text-sm text-gray-300 mb-1">🧩 这是纯前端设计稿</div>
+            <div class="text-xs text-gray-500">
+                所有数据均为假数据，用于确认布局与信息层级。确认后将接入真实 API
+                <code class="px-2 py-0.5 rounded bg-gray-800 text-cyan-300">/api/v1/agent-summary/*</code>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // 论文 Tab 切换（骨架演示）
+        document.querySelectorAll('.kb-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                document.querySelectorAll('.kb-tab').forEach(function (b) { b.classList.remove('kb-tab-on'); });
+                document.querySelectorAll('.kb-pane').forEach(function (p) { p.classList.remove('kb-pane-on'); });
+                btn.classList.add('kb-tab-on');
+                var target = document.getElementById(btn.dataset.pane);
+                if (target) target.classList.add('kb-pane-on');
+            });
+        });
+    </script>
+</body>
+</html>
