@@ -64,6 +64,19 @@
             background: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 247, 250, 0.98) 100%);
             border: 1px solid rgba(15, 23, 42, 0.08);
         }
+
+        /* ─── 弹窗层级（嵌套弹窗必须能盖住打开它的那个弹窗）───
+           本页 5 个弹窗原本都只有 z-50，层级完全由 DOM 顺序决定；而
+           #theme-change-modal 在 DOM 中排在 #paper-detail-modal / #summary-modal
+           之前，导致从"论文详情/总结"弹窗内的"🔄 更改主题"按钮打开它时，
+           它被压在下面（只露出半透明遮罩，用户必须先关掉总结弹窗才能看到更改主题窗口）。
+           这里显式声明层级，用 ID 选择器（特异性高于 Tailwind 的 z-50 工具类），
+           保证嵌套打开的弹窗始终叠在最上层，且不依赖 HTML 书写顺序。 */
+        #paper-detail-modal,
+        #summary-modal { z-index: 50; }
+        #theme-change-modal { z-index: 60; }
+        #confirm-modal,
+        #confirm-overwrite-modal { z-index: 70; }
         
         .hover-card:hover {
             transform: translateY(-4px);
