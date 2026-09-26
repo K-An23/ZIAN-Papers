@@ -547,8 +547,13 @@
         </div>
         <div class="mb-4">
           <label class="block text-xs text-gray-400 mb-1">新增自定义主题（可选）</label>
-          <input type="text" id="theme-change-custom" placeholder="输入新主题名，回车添加"
+          <input type="text" id="theme-change-custom" placeholder="输入新主题名：不存在则新建该主题"
                  class="w-full rounded border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-white">
+          <p class="text-xs text-gray-500 mt-1 leading-relaxed">
+            输入后按回车会加进上方列表并自动勾选；<span class="text-gray-400">直接点「确认更改」同样会生效</span>。
+            主题由论文承载——保存后该名字会立刻出现在「主题管理」的<b>未分组</b>里（可在那里拖进文件夹）；
+            若之后没有任何论文再用它，它会自动消失。
+          </p>
         </div>
         <div class="flex items-center gap-2 mb-4">
           <button onclick="clearAllThemeCheckboxes()" class="text-xs text-gray-400 hover:text-red-400">取消全选</button>
@@ -1523,18 +1528,29 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
         /**
          * 新增 / 勾选一个自定义主题（输入框回车，以及"当前主题名不在主题列表里"时使用）。
          * 自定义主题会出现在树的"未归类 / 自定义"区，方便随时取消勾选。
+         *
+         * 注意：主题在本项目里不是独立实体，而是由论文的 theme 字段推导出来的
+         * （见 theme_service.get_all_themes）。所以这里输入的新名字一经保存到论文上，
+         * 就会自动成为"主题列表里的一个主题"，并出现在主题管理页的「未分组」里。
          * @param {string} name — 主题名
          * @param {boolean} checked — 是否勾选
+         * @returns {boolean} 是否被接受
          */
         function addCustomThemeTag(name, checked) {
             const n = (name || '').trim();
-            if (!n) return;
+            if (!n) return false;
+            // `|` 是多主题的分隔符，混进主题名会把一个名字拆成两个主题（A|B），必须拦住
+            if (n.includes('|')) {
+                PlatformDialog.toast('❌ 主题名不能包含分隔符「|」（它用于分隔同一篇论文的多个主题）', 'warning');
+                return false;
+            }
             if (!themeChangeCustom.includes(n) && !themeChangeAllThemes.includes(n)) {
                 themeChangeCustom.push(n);
             }
             if (checked) themeChangeSelected.add(n);
             else themeChangeSelected.delete(n);
             themeChangeRender();
+            return true;
         }
 
         /** 取消所有勾选（自定义主题条目保留，便于再次勾选） */
@@ -1713,6 +1729,18 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 return;
             }
 
+            // "新增自定义主题"输入框里已输入但**没按回车**的名字也要算数：
+            // 否则用户输入后直接点「确认更改」会被静默丢弃，误以为这个输入框没用。
+            // addCustomThemeTag() 会把它加进树并勾选，因此要在收集勾选之前执行。
+            const customInput = document.getElementById('theme-change-custom');
+            const pendingCustom = ((customInput && customInput.value) || '').trim();
+            if (pendingCustom) {
+                if (!addCustomThemeTag(pendingCustom, true)) {
+                    return;   // 名字不合法（如含分隔符 |）：已提示，弹窗保持打开等用户修改
+                }
+                customInput.value = '';
+            }
+
             // 收集所有勾选的主题
             const checkedBoxes = document.querySelectorAll('#theme-change-checkboxes input.theme-chk:checked');
             const selectedThemes = Array.from(checkedBoxes).map(cb => cb.value);
@@ -1724,6 +1752,10 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             } else {
                 newTheme = selectedThemes.join('|');
             }
+
+            // 本次提交里"此前不存在"的主题名 = 由这次操作新建出来的主题
+            // （主题由论文承载：写入后它会出现在主题列表与主题管理页的「未分组」里）
+            const createdThemes = parseThemeList(newTheme).filter(t => !themeChangeAllThemes.includes(t));
 
             const btn = document.querySelector('#theme-change-modal button.bg-indigo-600');
             if (btn) { btn.disabled = true; btn.textContent = '更改中…'; }
@@ -1737,7 +1769,10 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                     closePaperDetailModal();
                     // 如果总结弹窗开着也关掉
                     document.getElementById('summary-modal').style.display = 'none';
-                    PlatformDialog.toast(`✅ 主题已更新为：${newTheme || '（无主题）'}`, 'success');
+                    const createdHint = createdThemes.length
+                        ? `（已新建主题：${createdThemes.join('、')}，可在「主题管理」页把它拖进文件夹）`
+                        : '';
+                    PlatformDialog.toast(`✅ 主题已更新为：${newTheme || '（无主题）'}${createdHint}`, 'success');
                 } else {
                     PlatformDialog.toast('❌ 更新失败: ' + res.error, 'error');
                 }
