@@ -265,6 +265,7 @@ Compose 会持久化论文库（`db/`）、页面保存的 API 档案和提示�
 - `GET /api/v1/themes/{name}/papers` - 获取主题论文
 - `GET /api/v1/themes/{name}/stats` - 获取主题统计
 - 主题分组（文件夹）接口：`GET/POST /api/v1/themes/groups`、`PUT/DELETE /api/v1/themes/groups/{id}`、`PUT /api/v1/themes/{theme}/group`。创建分组请求体支持可选 `parent_id` 用于在文件夹下创建子文件夹（无限层级），`GET /groups` 返回含 `parent_id` 的扁平分组列表，由前端递归渲染。
+- 同一批能力已封装为命令行工具（外部 agent 推送论文时建目录用）：见 [主题界面文件夹树的命令行工具](#主题界面文件夹树的命令行工具供外部-agent-建目录)。
 
 ### ArXiv 接口
 - `POST /api/v1/arxiv/search` - 搜索 ArXiv（预览，不保存）
@@ -383,6 +384,37 @@ mypy app/
 # 代码检查
 flake8 app/
 ```
+
+#### 主题界面文件夹树的命令行工具（供外部 agent 建目录）
+
+主题界面里的文件夹（主题分组）除手工点击外，还可用命令行操作，方便**外部 agent 推送论文时顺手把目录建好**：
+
+```bash
+# Windows（任意工作目录）
+scripts\zian.cmd folders create --path "大模型/推理优化"     # 父/子/孙自动补齐中间层
+scripts\zian.cmd folders create --path "大模型" --name "多模态"  # 在已有文件夹下建子文件夹
+scripts\zian.cmd folders list --with-themes                  # 看目录树（含每个文件夹下的主题）
+scripts\zian.cmd themes assign "LLM Reasoning" --path "大模型/推理优化"
+scripts\zian.cmd folders delete --path "旧目录" --dry-run     # 预演影响范围
+scripts\zian.cmd folders delete --path "旧目录" --yes         # 真正删除
+
+# 非 Windows 或已激活 conda 环境时
+python scripts/zian.py folders create --path "大模型/推理优化"
+```
+
+要点：
+
+- **纯 HTTP 客户端**：直接调 `GET/POST /api/v1/themes/groups` 等接口，与前端文件夹操作共用同一服务层，
+  建完刷新页面即可看到；不再使用时前端无需重启后端。
+- **只用标准库**：任何 Python 3.8+ 均可运行，不依赖 conda 环境里的三方包（`scripts/zian.cmd` 会依次尝试
+  `ZIAN_PYTHON` → conda 环境 `zian-papers` → `python` → `py -3`）。
+- **幂等**：同名文件夹已存在时默认返回成功（`already_exists: true`）而非报错，便于 agent 重复推送；
+  需要「已存在即失败」时加 `--no-ensure`（退出码 4）。
+- **后端地址**：默认自动探测 `http://127.0.0.1:8765`（启动命令端口）与 `.env` 的 `APP_PORT` 中实际可连通者，
+  也可用 `--base-url` 或环境变量 `ZIAN_API_BASE` 指定（跨机器调用时指向部署机地址）。
+- **机器可读输出**：任意子命令加 `--json`（放前放后都行）返回 `{ok, command, ...}`，便于 agent 解析。
+- **退出码**：`0` 成功、`1` 业务/接口错误、`2` 参数用法错误、`3` 连不上后端、`4` 已存在且指定了 `--no-ensure`。
+- 写操作也会影响真实目录树，删除文件夹会让组内主题回到「未分组」（主题与论文本身不会被删除）。
 
 ### 运行测试
 
