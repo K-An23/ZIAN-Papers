@@ -77,6 +77,102 @@
         #theme-change-modal { z-index: 60; }
         #confirm-modal,
         #confirm-overwrite-modal { z-index: 70; }
+
+        /* ─── 「更改主题」弹窗内的文件夹树选择器 ───
+           主题数量会随使用持续增长（本机已 24 个），扁平 checkbox 列表难以定位；
+           这里按 /themes/groups 的分组树分层展示（与主题管理页左侧目录同源数据），
+           默认展开并高亮"该论文当前主题所在文件夹"，同时仍可跨文件夹选择任意主题。
+           颜色用 CSS 变量定义，便于适配 body.light-mode（浅色模式）。 */
+        #theme-change-checkboxes {
+            --tct-fg: #e2e8f0;
+            --tct-dim: #94a3b8;
+            --tct-hover: rgba(255, 255, 255, 0.08);
+            --tct-line: rgba(255, 255, 255, 0.10);
+            --tct-badge-bg: rgba(255, 255, 255, 0.10);
+            --tct-current-bg: rgba(34, 211, 238, 0.14);
+            --tct-current-fg: #22d3ee;
+        }
+        body.light-mode #theme-change-checkboxes {
+            --tct-fg: #1f2937;
+            --tct-dim: #64748b;
+            --tct-hover: rgba(15, 23, 42, 0.06);
+            --tct-line: rgba(15, 23, 42, 0.12);
+            --tct-badge-bg: rgba(15, 23, 42, 0.08);
+            --tct-current-bg: rgba(8, 145, 178, 0.12);
+            --tct-current-fg: #0e7490;
+        }
+        .tct-folder {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            cursor: pointer;
+            padding: 0.3rem 0.5rem;
+            border-radius: 0.45rem;
+            font-size: 0.82rem;
+            color: var(--tct-fg);
+            user-select: none;
+        }
+        .tct-folder:hover { background: var(--tct-hover); }
+        .tct-folder.tct-current {
+            background: var(--tct-current-bg);
+            color: var(--tct-current-fg);
+            font-weight: 600;
+        }
+        .tct-toggle {
+            width: 0.85rem;
+            flex-shrink: 0;
+            text-align: center;
+            font-size: 0.6rem;
+            color: var(--tct-dim);
+            transition: transform 0.15s;
+        }
+        .tct-folder.tct-expanded .tct-toggle { transform: rotate(90deg); }
+        .tct-children {
+            display: none;
+            margin-left: 0.85rem;
+            padding-left: 0.45rem;
+            border-left: 1px solid var(--tct-line);
+        }
+        .tct-children.tct-shown { display: block; }
+        .tct-leaf {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.4rem;
+            font-size: 0.78rem;
+            color: var(--tct-dim);
+        }
+        .tct-leaf:hover { background: var(--tct-hover); color: var(--tct-fg); }
+        .tct-leaf input { flex-shrink: 0; }
+        .tct-badge {
+            flex-shrink: 0;
+            font-size: 0.62rem;
+            padding: 0 0.3rem;
+            border-radius: 0.4rem;
+            background: var(--tct-badge-bg);
+            color: var(--tct-dim);
+        }
+        .tct-now {
+            flex-shrink: 0;
+            font-size: 0.6rem;
+            padding: 0 0.25rem;
+            border: 1px solid currentColor;
+            border-radius: 0.35rem;
+            color: var(--tct-current-fg);
+        }
+        .tct-hint {
+            padding: 0.3rem 0.5rem 0.1rem;
+            font-size: 0.68rem;
+            color: var(--tct-dim);
+        }
+        .tct-empty {
+            padding: 0.2rem 0.6rem;
+            font-size: 0.72rem;
+            color: var(--tct-dim);
+            opacity: 0.6;
+        }
         
         .hover-card:hover {
             transform: translateY(-4px);
@@ -432,26 +528,27 @@
       </div>
     </div>
 
-    <!-- 单篇论文更改主题弹窗：多选 checkbox 列表（支持多主题，用 | 拼接存储） -->
+    <!-- 单篇论文更改主题弹窗：按文件夹树分层多选（支持多主题，用 | 拼接存储） -->
     <div id="theme-change-modal"
          class="fixed inset-0 bg-black bg-opacity-60 items-center justify-center z-50"
          style="display:none"
          onclick="event.target === this && closeThemeChangeModal()">
-      <div class="modal-card rounded-xl p-6 max-w-md max-h-[85vh] overflow-y-auto w-full text-white mx-4" onclick="event.stopPropagation()">
+      <div class="modal-card rounded-xl p-6 max-w-lg max-h-[85vh] overflow-y-auto w-full text-white mx-4" onclick="event.stopPropagation()">
         <div class="flex justify-between items-center mb-4">
           <h3 class="text-xl font-bold">🔄 更改论文主题</h3>
           <button onclick="closeThemeChangeModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
         </div>
         <p id="theme-change-paper-title" class="text-sm text-gray-300 mb-4 break-all"></p>
-        <label class="block text-xs text-gray-400 mb-2">勾选主题（可多选）</label>
-        <div id="theme-change-checkboxes" class="space-y-2 max-h-64 overflow-y-auto pr-1 mb-3">
+        <label class="block text-xs text-gray-400 mb-2">勾选主题（可多选，按文件夹树组织）</label>
+        <input type="text" id="theme-change-search" placeholder="🔍 搜索主题或文件夹名，可跨文件夹选择"
+               class="w-full rounded border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-white mb-2">
+        <div id="theme-change-checkboxes" class="max-h-72 overflow-y-auto pr-1 mb-3" style="scrollbar-width:thin">
           <p class="text-gray-500 text-sm">加载中…</p>
         </div>
         <div class="mb-4">
           <label class="block text-xs text-gray-400 mb-1">新增自定义主题（可选）</label>
           <input type="text" id="theme-change-custom" placeholder="输入新主题名，回车添加"
                  class="w-full rounded border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-white">
-          <div id="theme-change-custom-tags" class="flex flex-wrap gap-2 mt-2"></div>
         </div>
         <div class="flex items-center gap-2 mb-4">
           <button onclick="clearAllThemeCheckboxes()" class="text-xs text-gray-400 hover:text-red-400">取消全选</button>
@@ -1064,69 +1161,271 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
         /* ─── 单篇论文更改主题 ─── */
         let themeChangeTargetPaper = null; // 当前要更改主题的论文对象
 
+        /* 「更改主题」弹窗的文件夹树选择器状态。
+           勾选结果以 themeChangeSelected 为唯一数据源，DOM 只是它的渲染结果——
+           搜索/展开/收起都会整体重绘，靠这套状态保证用户已勾选的内容不丢。 */
+        let themeChangeGroupsLoaded = false;       // 分组树是否加载成功（失败时退化为扁平列表）
+        let themeChangeGroupTree = null;           // /themes/groups 返回的 { groups, ungrouped }
+        let themeChangeAllThemes = [];             // /themes 返回的全部主题名（兜底，保证不漏可选项）
+        let themeChangeCounts = new Map();         // 主题名 → 论文数
+        let themeChangeSelected = new Set();       // 当前勾选的主题名（含临时自定义主题）
+        let themeChangeOriginal = new Set();       // 打开弹窗时该论文已有的主题（标"当前"）
+        let themeChangeCustom = [];                // 自定义 / 不在主题列表中的主题名
+        let themeChangeExpanded = new Set();       // 已展开的文件夹 id（'ungrouped' 表示"未分组"）
+        let themeChangeCurrentFolders = new Set(); // 该论文当前主题所在文件夹（高亮 + 默认展开）
+        let themeChangeKeyword = '';               // 搜索关键词（空串表示不过滤）
+
+        /** 主题列表项可能是字符串或对象，统一取主题名 */
+        function themeChangeNameOf(t) {
+            return typeof t === 'string' ? t : ((t && (t.name || t.theme_name)) || '');
+        }
+
+        function themeChangeEscapeHtml(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        /** 拼进 onclick 参数的主题名/文件夹 id（做转义，避免自定义主题名里的引号破坏 HTML） */
+        function themeChangeJsArg(s) {
+            return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        function themeChangeGroups() {
+            return (themeChangeGroupTree && themeChangeGroupTree.groups) || [];
+        }
+
+        /** 某个文件夹的直接子文件夹 */
+        function themeChangeChildGroups(parentId) {
+            const pid = parentId || null;
+            return themeChangeGroups().filter(g => (g.parent_id || null) === pid);
+        }
+
+        /** 顶层文件夹：没有 parent_id，或其父文件夹已不存在（数据残留时避免整棵子树凭空消失） */
+        function themeChangeIsRootGroup(group) {
+            const pid = group.parent_id;
+            if (!pid) return true;
+            return !themeChangeGroups().some(g => g.id === pid);
+        }
+
+        /** 收集某文件夹（含全部子文件夹）下的主题名 */
+        function themeChangeSubtreeThemes(groupId) {
+            const group = themeChangeGroups().find(g => g.id === groupId);
+            if (!group) return [];
+            let names = (group.theme_names || []).slice();
+            themeChangeChildGroups(groupId).forEach(child => {
+                names = names.concat(themeChangeSubtreeThemes(child.id));
+            });
+            return names;
+        }
+
+        /** 某文件夹的全部上级文件夹 id（用于把"当前主题"的父级一并默认展开） */
+        function themeChangeAncestorIds(groupId) {
+            const out = [];
+            let cur = themeChangeGroups().find(g => g.id === groupId);
+            let guard = 0;
+            while (cur && cur.parent_id && guard++ < 50) {
+                out.push(cur.parent_id);
+                cur = themeChangeGroups().find(g => g.id === cur.parent_id);
+            }
+            return out;
+        }
+
+        /** 主题名 → 直接包含它的文件夹列表 */
+        function themeChangeFoldersOfTheme(name) {
+            return themeChangeGroups().filter(g => (g.theme_names || []).includes(name));
+        }
+
+        /** 不在任何文件夹、也不在"未分组"里的主题（含用户临时新增的自定义主题） */
+        function themeChangeLooseNames() {
+            const inTree = new Set();
+            themeChangeGroups().forEach(g => (g.theme_names || []).forEach(n => inTree.add(n)));
+            ((themeChangeGroupTree && themeChangeGroupTree.ungrouped) || []).forEach(n => inTree.add(n));
+            const loose = [];
+            themeChangeAllThemes.forEach(n => { if (!inTree.has(n)) loose.push(n); });
+            themeChangeCustom.forEach(n => { if (!loose.includes(n)) loose.push(n); });
+            return loose;
+        }
+
+        /** 渲染单个主题叶子（勾选状态一律取自 themeChangeSelected） */
+        function themeChangeRenderLeaf(name) {
+            const checked = themeChangeSelected.has(name) ? ' checked' : '';
+            const nowTag = themeChangeOriginal.has(name)
+                ? '<span class="tct-now" title="该论文当前挂在此主题下">当前</span>' : '';
+            const countTag = themeChangeCounts.has(name)
+                ? `<span class="tct-badge" title="该主题下的论文数">${themeChangeCounts.get(name)}</span>` : '';
+            const customTag = (themeChangeCustom.includes(name) && !themeChangeAllThemes.includes(name))
+                ? '<span class="tct-badge" title="不在主题列表中的自定义主题">自定义</span>' : '';
+            const safe = themeChangeEscapeHtml(name);
+            return `<label class="tct-leaf" title="${safe}">
+                      <input type="checkbox" class="theme-chk w-4 h-4 rounded border-gray-600 bg-gray-800 text-indigo-600 focus:ring-indigo-500" value="${safe}"${checked}>
+                      <span class="truncate">${safe}</span>
+                      ${nowTag}${countTag}${customTag}
+                    </label>`;
+        }
+
+        /** 渲染一个可展开节点的外壳（文件夹与"未分组"共用） */
+        function themeChangeShell(id, labelHtml, themeCount, bodyHtml, isCurrent, expanded) {
+            const arg = themeChangeJsArg(id);
+            const badge = themeCount === null ? ''
+                : `<span class="tct-badge" title="含子文件夹在内的主题数">${themeCount}</span>`;
+            return `<div class="tct-node">
+                      <div class="tct-folder ${expanded ? 'tct-expanded' : ''} ${isCurrent ? 'tct-current' : ''}"
+                           onclick="toggleThemeChangeFolder('${arg}', event)"
+                           title="${expanded ? '点击收起' : '点击展开'}">
+                        <span class="tct-toggle">▶</span>
+                        <span class="truncate">${labelHtml}</span>
+                        ${badge}
+                      </div>
+                      <div class="tct-children ${expanded ? 'tct-shown' : ''}">${bodyHtml}</div>
+                    </div>`;
+        }
+
         /**
-         * 从论文基础详情弹窗中打开"更改主题"弹窗。
-         * 依赖全局变量 currentThemeChangePaper（由 showPaperDetailModal 设置）。
+         * 递归渲染文件夹节点。返回 null 表示该节点及其整棵子树与当前搜索关键词无关。
+         * @param {boolean} forceShow — 上级文件夹命中关键词时，整棵子树都显示
          */
+        function themeChangeRenderGroupNode(group, forceShow) {
+            const kw = themeChangeKeyword.trim().toLowerCase();
+            const folderHit = kw !== '' && String(group.name || '').toLowerCase().includes(kw);
+            const showAll = forceShow || folderHit;
+            let matched = showAll;
+            const body = [];
+
+            themeChangeChildGroups(group.id).forEach(child => {
+                const html = themeChangeRenderGroupNode(child, showAll);
+                if (html) { body.push(html); matched = true; }
+            });
+
+            const ownNames = (group.theme_names || [])
+                .filter(n => showAll || (kw !== '' && String(n).toLowerCase().includes(kw)));
+            if (ownNames.length) {
+                body.push(ownNames.map(themeChangeRenderLeaf).join(''));
+                matched = true;
+            }
+            if (!matched) return null;
+
+            // 展开状态与"是否显示"是两件事：搜索时把命中的分支全部展开（否则看不到结果），
+            // 无关键词时只展开用户点开过的文件夹（含打开弹窗时默认展开的"当前文件夹"及其上级）
+            const expanded = kw !== '' || themeChangeExpanded.has(group.id);
+            const subtreeCount = themeChangeSubtreeThemes(group.id).length;
+            return themeChangeShell(
+                group.id,
+                '📁 ' + themeChangeEscapeHtml(group.name || '未命名文件夹'),
+                subtreeCount,
+                body.join('') || '<div class="tct-empty">— 空 —</div>',
+                themeChangeCurrentFolders.has(group.id),
+                expanded
+            );
+        }
+
+        /** 根据当前状态整体重绘树（搜索 / 展开收起 / 勾选 / 新增自定义主题共用同一入口） */
+        function themeChangeRender() {
+            const container = document.getElementById('theme-change-checkboxes');
+            if (!container) return;
+            const keepScroll = container.scrollTop;
+            const kw = themeChangeKeyword.trim().toLowerCase();
+            const parts = [];
+
+            if (themeChangeGroupsLoaded && themeChangeGroupTree) {
+                // 没有搜索关键词时整棵树都要显示（forceShow=true），
+                // 否则 themeChangeRenderGroupNode 会按"无命中"把文件夹连同子树一起丢掉
+                const noKeyword = kw === '';
+                themeChangeGroups().filter(themeChangeIsRootGroup).forEach(g => {
+                    const html = themeChangeRenderGroupNode(g, noKeyword);
+                    if (html) parts.push(html);
+                });
+                const ungrouped = ((themeChangeGroupTree.ungrouped) || [])
+                    .filter(n => kw === '' || String(n).toLowerCase().includes(kw));
+                if (ungrouped.length || kw === '') {
+                    const expanded = kw !== '' || themeChangeExpanded.has('ungrouped');
+                    parts.push(themeChangeShell(
+                        'ungrouped', '📂 未分组', ungrouped.length,
+                        ungrouped.map(themeChangeRenderLeaf).join('') || '<div class="tct-empty">— 空 —</div>',
+                        themeChangeCurrentFolders.has('ungrouped'), expanded
+                    ));
+                }
+            } else {
+                // 分组接口不可用：退化为扁平列表，保证"换主题"这件事本身不受影响
+                const names = themeChangeAllThemes.filter(n => kw === '' || String(n).toLowerCase().includes(kw));
+                parts.push('<div class="tct-hint">⚠️ 文件夹分组加载失败，已按主题列表平铺展示</div>' +
+                    names.map(themeChangeRenderLeaf).join(''));
+            }
+
+            // 未归类 / 自定义：输入的临时主题也在这里，保证回车后立刻能看到并能取消勾选。
+            // 分组树正常时 = 不在任何文件夹里的主题 + 自定义主题；分组不可用（已按扁平列表
+            // 渲染了全部主题）时只渲染自定义主题，否则同名主题会重复出现两份。
+            const looseSource = themeChangeGroupsLoaded ? themeChangeLooseNames() : themeChangeCustom.slice();
+            const loose = looseSource.filter(n => kw === '' || String(n).toLowerCase().includes(kw));
+            if (loose.length) {
+                parts.push('<div class="tct-hint">📄 未归类 / 自定义（不在任何文件夹）</div>' +
+                    loose.map(themeChangeRenderLeaf).join(''));
+            }
+
+            container.innerHTML = parts.filter(Boolean).join('') ||
+                '<div class="tct-empty">— 没有匹配的主题 —</div>';
+            container.scrollTop = keepScroll;
+        }
+
+        /** 展开 / 收起文件夹（只更新状态后重绘树，不重绘整个弹窗） */
+        function toggleThemeChangeFolder(groupId, event) {
+            if (event) event.preventDefault();
+            if (themeChangeExpanded.has(groupId)) themeChangeExpanded.delete(groupId);
+            else themeChangeExpanded.add(groupId);
+            themeChangeRender();
+        }
+
         /**
-         * 填充主题多选 checkbox 列表，并预选当前论文已有的主题。
+         * 填充「更改主题」弹窗的主题树，并预选当前论文已有的主题。
+         * 主题按文件夹树分层展示（与主题管理页左侧目录同一数据源 /themes/groups），
+         * 但选择范围仍是全部主题——可展开任意文件夹跨目录勾选，不限制在某个文件夹内。
          * @param {string} currentThemeStr — 论文当前的 theme 字段原始值，可能是 "A|B" 形式
          */
         function populateThemeCheckboxes(currentThemeStr) {
             const container = document.getElementById('theme-change-checkboxes');
             if (!container) return;
             container.innerHTML = '<p class="text-gray-500 text-sm">加载中…</p>';
-            // 清空自定义标签区
-            const customTags = document.getElementById('theme-change-custom-tags');
-            if (customTags) customTags.innerHTML = '';
+
+            // 重置选择器状态
+            const currentThemes = (currentThemeStr || '').split('|').map(t => t.trim()).filter(Boolean);
+            themeChangeSelected = new Set(currentThemes);
+            themeChangeOriginal = new Set(currentThemes);
+            themeChangeCustom = [];
+            themeChangeExpanded = new Set();
+            themeChangeCurrentFolders = new Set();
+            themeChangeGroupTree = null;
+            themeChangeGroupsLoaded = false;
+            themeChangeAllThemes = [];
+            themeChangeCounts = new Map();
+            themeChangeKeyword = '';
+
+            const searchInput = document.getElementById('theme-change-search');
+            if (searchInput) searchInput.value = '';
             const customInput = document.getElementById('theme-change-custom');
             if (customInput) customInput.value = '';
 
-            // 解析当前论文已有的主题列表
-            const currentThemes = (currentThemeStr || '').split('|').map(t => t.trim()).filter(Boolean);
-
-            api.themes.list()
-                .then(result => {
-                    const themes = (result.data || result) || [];
-                    container.innerHTML = '';
-                    if (themes.length === 0) {
-                        container.innerHTML = '<p class="text-gray-500 text-sm">暂无主题，请在下方输入框新建</p>';
-                    } else {
-                        themes.forEach(t => {
-                            const name = typeof t === 'string' ? t : (t.name || t.theme_name || t);
-                            if (!name) return;
-                            const checked = currentThemes.includes(name) ? 'checked' : '';
-                            const div = document.createElement('label');
-                            div.className = 'flex items-center gap-2 cursor-pointer hover:bg-gray-700/50 rounded px-2 py-1';
-                            div.innerHTML = `
-                                <input type="checkbox" value="${name.replace(/"/g,'&quot;')}" ${checked}
-                                       class="theme-chk w-4 h-4 rounded border-gray-600 bg-gray-800 text-indigo-600 focus:ring-indigo-500">
-                                <span class="text-sm text-gray-200">${name}</span>
-                            `;
-                            container.appendChild(div);
-                        });
-                    }
-                    // 把当前已有但不在主题列表中的主题也显示为临时标签
-                    const customTagContainer = document.getElementById('theme-change-custom-tags');
-                    if (customTagContainer) {
-                        currentThemes.forEach(t => {
-                            if (!themes.some(th => (typeof th === 'string' ? th : (th.name||'')) === t)) {
-                                addCustomThemeTag(t, true);
-                            }
-                        });
-                    }
-                })
-                .catch(err => {
-                    console.error('加载主题列表失败:', err);
-                    container.innerHTML = '<p class="text-red-400 text-sm">加载失败，请关闭后重试</p>';
-                    if (window.PlatformDialog) {
-                        window.PlatformDialog.toast('加载主题列表失败: ' + (err.message || '网络错误'), 'error');
-                    }
+            // 事件只在首次打开时绑定；监听挂在容器本身，因此 innerHTML 整体重绘不会丢监听
+            if (!container._tctBound) {
+                container._tctBound = true;
+                container.addEventListener('change', (e) => {
+                    const cb = e.target;
+                    if (!cb || !cb.classList || !cb.classList.contains('theme-chk')) return;
+                    if (cb.checked) themeChangeSelected.add(cb.value);
+                    else themeChangeSelected.delete(cb.value);
                 });
-
-            // 绑定自定义输入框回车添加
-            if (customInput && !customInput._bound) {
-                customInput._bound = true;
+            }
+            if (searchInput && !searchInput._tctBound) {
+                searchInput._tctBound = true;
+                searchInput.addEventListener('input', () => {
+                    themeChangeKeyword = searchInput.value || '';
+                    container.scrollTop = 0; // 搜索后回到顶部，避免停在看不到结果的位置
+                    themeChangeRender();
+                });
+            }
+            if (customInput && !customInput._tctBound) {
+                customInput._tctBound = true;
                 customInput.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1138,35 +1437,93 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                     }
                 });
             }
+
+            // 主题列表与分组树并行加载。用 allSettled 而不是 all：分组接口失败时
+            // 仍能退化为扁平主题列表，而不是整个"更改主题"功能不可用。
+            Promise.allSettled([api.themes.list(), api.themes.getGroups()])
+                .then(([themeRes, groupRes]) => {
+                    // 两边都失败才认定为加载失败（与原来的报错文案保持一致）
+                    if (themeRes.status === 'rejected' && groupRes.status === 'rejected') {
+                        throw (themeRes.reason || new Error('网络错误'));
+                    }
+
+                    const themes = themeRes.status === 'fulfilled'
+                        ? ((themeRes.value && (themeRes.value.data || themeRes.value)) || []) : [];
+                    themeChangeAllThemes = themes.map(themeChangeNameOf).filter(Boolean);
+                    themeChangeCounts = new Map();
+                    themes.forEach(t => {
+                        const n = themeChangeNameOf(t);
+                        if (n) themeChangeCounts.set(n, (t && t.paper_count) || 0);
+                    });
+
+                    const tree = groupRes.status === 'fulfilled'
+                        ? ((groupRes.value && (groupRes.value.data || groupRes.value)) || null) : null;
+                    if (tree && Array.isArray(tree.groups)) {
+                        themeChangeGroupTree = tree;
+                        themeChangeGroupsLoaded = true;
+                    } else {
+                        if (groupRes.status === 'rejected') {
+                            console.warn('加载主题文件夹分组失败，已退化为扁平列表:', groupRes.reason);
+                        }
+                        themeChangeGroupTree = { groups: [], ungrouped: [] };
+                        themeChangeGroupsLoaded = false;
+                    }
+
+                    // "当前主题"所在文件夹：高亮，并把该文件夹及其全部上级默认展开，
+                    // 让用户一打开弹窗就知道这篇论文现在挂在哪个文件夹下
+                    currentThemes.forEach(name => {
+                        themeChangeFoldersOfTheme(name).forEach(g => {
+                            themeChangeCurrentFolders.add(g.id);
+                            themeChangeExpanded.add(g.id);
+                            themeChangeAncestorIds(g.id).forEach(id => themeChangeExpanded.add(id));
+                        });
+                    });
+                    const ungroupedNames = (themeChangeGroupTree.ungrouped || []);
+                    if (currentThemes.some(n => ungroupedNames.includes(n))) {
+                        themeChangeCurrentFolders.add('ungrouped');
+                        themeChangeExpanded.add('ungrouped');
+                    }
+
+                    // 当前主题已不在主题列表里（被删除/改名）时放进"未归类 / 自定义"，
+                    // 否则整体重绘后它会消失，用户会以为勾选丢了
+                    currentThemes.forEach(n => {
+                        if (!themeChangeAllThemes.includes(n) && !themeChangeCustom.includes(n)) {
+                            themeChangeCustom.push(n);
+                        }
+                    });
+
+                    themeChangeRender();
+                })
+                .catch(err => {
+                    console.error('加载主题列表失败:', err);
+                    container.innerHTML = '<p class="text-red-400 text-sm">加载失败，请关闭后重试</p>';
+                    if (window.PlatformDialog) {
+                        window.PlatformDialog.toast('加载主题列表失败: ' + ((err && err.message) || '网络错误'), 'error');
+                    }
+                });
         }
 
         /**
-         * 在自定义标签区添加一个主题标签（以 checkbox+label 形式追加到列表中）。
+         * 新增 / 勾选一个自定义主题（输入框回车，以及"当前主题名不在主题列表里"时使用）。
+         * 自定义主题会出现在树的"未归类 / 自定义"区，方便随时取消勾选。
          * @param {string} name — 主题名
-         * @param {boolean} checked — 是否默认勾选
+         * @param {boolean} checked — 是否勾选
          */
         function addCustomThemeTag(name, checked) {
-            const container = document.getElementById('theme-change-checkboxes');
-            if (!container) return;
-            // 如果已经存在同名 checkbox，不重复添加
-            const existing = container.querySelector(`input.theme-chk[value="${name.replace(/"/g,'&quot;')}"]`);
-            if (existing) {
-                existing.checked = checked;
-                return;
+            const n = (name || '').trim();
+            if (!n) return;
+            if (!themeChangeCustom.includes(n) && !themeChangeAllThemes.includes(n)) {
+                themeChangeCustom.push(n);
             }
-            const div = document.createElement('label');
-            div.className = 'flex items-center gap-2 cursor-pointer hover:bg-gray-700/50 rounded px-2 py-1';
-            div.innerHTML = `
-                <input type="checkbox" value="${name.replace(/"/g,'&quot;')}" ${checked ? 'checked' : ''}
-                       class="theme-chk w-4 h-4 rounded border-gray-600 bg-gray-800 text-indigo-600 focus:ring-indigo-500">
-                <span class="text-sm text-gray-200">${name}</span>
-            `;
-            container.appendChild(div);
+            if (checked) themeChangeSelected.add(n);
+            else themeChangeSelected.delete(n);
+            themeChangeRender();
         }
 
-        /** 取消所有勾选 */
+        /** 取消所有勾选（自定义主题条目保留，便于再次勾选） */
         function clearAllThemeCheckboxes() {
-            document.querySelectorAll('#theme-change-checkboxes input.theme-chk').forEach(cb => cb.checked = false);
+            themeChangeSelected.clear();
+            themeChangeRender();
         }
 
         /** 移除所有主题 = 取消全部勾选，标记为待清空 */
