@@ -1,5 +1,58 @@
 # 变更记录
 
+## 2026-09-26: 会议论文库页面支持直接导入数据库文件（严格格式检查 + 自动备份）
+
+### 需求与背景
+- 每个论文库对应一个独立 SQLite 文件：预设会议库在 `backend/db/<库名>.db`
+  （arxiv/iclr/neurips/icml/aaai/cvpr/iccv/eccv/colm/acl），自定义库在
+  `backend/db/custom_libraries/<lib_id>.db`。
+- 此前要把外部导出的 `.db` 交给某个会议，只能手工把文件拷进 `backend/db/` 再重启后端；
+  既没有格式校验，放错结构（缺列、非 SQLite）时表现为「库是空的」或接口报错，难以定位。
+- 现在在会议论文集页选中任一会议/论文库后，可直接上传 `.db` 文件导入：
+  **格式完全正确才导入，不正确则逐条给出错误提示，且不会改动任何现有数据**。
+
+### 改动
+- 新增 `app/services/library_db_service.py`：
+  - `resolve_library_target()`：lib_id → 真实数据库文件路径，白名单字符校验防路径遍历，
+    区分预设会议库（读 `DatabaseConfig` 的 `<lib_id>_path`，支持 `DB_*_PATH` 覆盖）与自定义库；
+  - `validate_database_file()`：**严格**格式检查——SQLite 文件头、papers 表存在且为普通表、
+    papers 列与 `INIT_SQL` 派生的期望列（35 列）逐项比对（类型按 SQLite 类型亲和性比较，
+    `VARCHAR(64)`/`TEXT`、`INT`/`INTEGER`、`DATETIME`/`TIMESTAMP` 等价写法视为一致）、
+    `id` 必须为主键、`title` 必须 NOT NULL、id/title 不允许为空、`PRAGMA quick_check` 完整性；
+    额外列、缺 FTS 索引、空库等作为警告返回；检查过程只读，绝不静默补列；
+  - arxiv 专属加固：arxiv 库同时承载全局知识库（`general_phenomena`、`problem_solutions`、
+    `theme_analysis`），缺这三张表一律判为不合格，避免导入 papers-only 文件把全局知识清空；
+  - `commit_import()`：仅在检查全通过后执行「WAL checkpoint → 备份原文件到 `db/backups/`
+    → 清理旧 `-wal`/`-shm` → 原子替换 → 重建引擎并补齐索引/FTS」，备份按库保留最近 10 份。
+- 新增 `app/api/v1/library_db.py` 与路由注册（前缀 `/library-db`）：
+  `GET /{lib_id}/info`（含数据库绝对路径、当前条数、备份目录）、
+  `POST /{lib_id}/validate`（只校验不落盘）、`POST /{lib_id}/import`（校验通过才导入）。
+  校验失败返回 `success=false` + 完整报告（errors/warnings/stats），前端据此逐条展示。
+- `app/core/database.py`：新增 `LIBRARY_ID_PATTERN`、`library_db_path()`、
+  `detach_library()`（checkpoint + dispose + 注销）、`reload_library()`（按 id 重建引擎并补齐迁移与 FTS）、
+  `library_has_fts()`。
+- `app/services/library_service.py`：新增 `invalidate_engine()` 与 `refresh_paper_count()`；
+  修复 `create_library()` 未释放临时引擎连接池的问题——Windows 上残留句柄会锁住新建库文件，
+  导致紧随其后的「删除库」或「导入覆盖」直接失败（`WinError 32`）。
+- 前端 `static/conferences.html`：选中具体会议/论文库时显示「📥 导入数据库」按钮，
+  弹窗内展示目标库名称、类型、**数据库文件绝对路径**、当前状态、导入方式（覆盖替换 + 自动备份）
+  与格式要求；提供「🔍 仅校验格式」和「✅ 校验并导入」两个动作，校验结果以
+  绿色通过摘要 / 红色错误清单 / 黄色警告清单 / 检查详情明细呈现；导入成功后自动刷新标签、
+  年份胶囊与论文列表。
+- 前端 `static/api-client.js`：新增 `api.libraryDb.{getInfo,validate,importFile}`，
+  以 `FormData` 上传（显式清空 headers 让浏览器自带 multipart 边界）；各页面引用版本号
+  同步提升到 `v=20260926-1` 以避开浏览器缓存。
+
+### 效果
+- 新增 `backend/tests/test_library_db_import.py`（30 个用例）覆盖路径解析与遍历防护、
+  非 SQLite/空文件/缺表/缺列/类型不符/空标题/arxiv 缺全局表等拒绝场景，以及
+  覆盖导入后的备份、引擎重建、FTS 补齐、自定义库计数刷新与四个 HTTP 端点的行为。
+- 回归验证：`pytest tests` 全绿 —— `234 passed`。
+- 真机 HTTP 验证（后端 8765，真实 DB 目录）：合法文件 `validate`/`import` 均通过且
+  3 篇论文可被列表接口读出、原文件自动备份；非法文件被拒绝且 `iclr.db` 未被创建、
+  无残留 `.upload-*` 临时文件、`arxiv.db` 未被改动（校验路径完全只读）；
+  未知库 404、路径遍历 id 404。测试用的 ZZTEST 自定义库与备份已全部清理。
+
 ## 2026-09-14: Hugging Face Daily Papers 固定走 hf-mirror 镜像
 
 ### 问题

@@ -84,23 +84,28 @@ class LibraryService:
         db_path = self.libs_dir / f"{lib_id}.db"
         engine = create_engine(f"sqlite:///{db_path}", future=True)
 
-        with engine.connect() as conn:
-            conn.execute(text("""
-                CREATE TABLE IF NOT EXISTS papers (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    authors TEXT,
-                    abstract TEXT,
-                    pdf_url TEXT,
-                    year INTEGER,
-                    conference TEXT DEFAULT '',
-                    summary TEXT DEFAULT '',
-                    theme TEXT DEFAULT '',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """))
-            conn.commit()
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS papers (
+                        id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        authors TEXT,
+                        abstract TEXT,
+                        pdf_url TEXT,
+                        year INTEGER,
+                        conference TEXT DEFAULT '',
+                        summary TEXT DEFAULT '',
+                        theme TEXT DEFAULT '',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.commit()
+        finally:
+            # 必须显式释放连接池：Windows 上未关闭的 SQLite 句柄会锁住文件，
+            # 导致紧随其后的「删除库」「导入 .db 覆盖替换」直接失败。
+            engine.dispose()
 
         logger.info(f"创建自定义库: {name} ({lib_id})")
         return lib_id
@@ -200,6 +205,38 @@ class LibraryService:
             engine = create_engine(f"sqlite:///{db_path}", future=True)
             self._engine_cache[lib_id] = engine
             return engine
+
+    def invalidate_engine(self, lib_id: str) -> None:
+        """释放并移除某个库的缓存引擎。
+
+        页面直接导入 .db 覆盖替换库文件时调用：必须先关掉旧的连接池，
+        否则 Windows 上文件被占用无法替换，且替换后旧连接指向的仍是旧文件。
+        """
+        with self._engine_cache_lock:
+            cached_engine = self._engine_cache.pop(lib_id, None)
+        if cached_engine is not None:
+            cached_engine.dispose()
+
+    def refresh_paper_count(self, lib_id: str) -> Optional[int]:
+        """重新统计库内论文数并写回 metadata，返回最新条数。"""
+        engine = self.get_engine(lib_id)
+        if not engine:
+            return None
+        try:
+            with engine.connect() as conn:
+                count = int(conn.execute(text("SELECT COUNT(*) FROM papers")).scalar() or 0)
+        except Exception as e:
+            logger.error(f"统计论文数量失败 [{lib_id}]: {e}")
+            return None
+
+        with self._metadata_lock:
+            metadata = self._load_metadata()
+            for lib in metadata:
+                if lib["id"] == lib_id:
+                    lib["paper_count"] = count
+                    break
+            self._save_metadata(metadata)
+        return count
 
     def add_paper(self, lib_id: str, paper: Dict[str, Any]) -> bool:
         """添加论文到库"""
@@ -341,26 +378,8 @@ class LibraryService:
             return False
 
     def _update_paper_count(self, lib_id: str) -> None:
-        """更新库的论文数量统计"""
-        engine = self.get_engine(lib_id)
-        if not engine:
-            return
-
-        try:
-            with engine.connect() as conn:
-                count = conn.execute(
-                    text("SELECT COUNT(*) FROM papers")
-                ).scalar()
-
-            with self._metadata_lock:
-                metadata = self._load_metadata()
-                for lib in metadata:
-                    if lib["id"] == lib_id:
-                        lib["paper_count"] = count
-                        break
-                self._save_metadata(metadata)
-        except Exception as e:
-            logger.error(f"更新论文数量失败: {e}")
+        """更新库的论文数量统计（内部入口，逻辑统一委托给 refresh_paper_count）。"""
+        self.refresh_paper_count(lib_id)
 
 
 # 服务单例

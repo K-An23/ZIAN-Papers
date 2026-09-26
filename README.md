@@ -36,6 +36,7 @@ zian_papers/
 │   │   │       ├── arxiv.py           # ArXiv 搜索/爬取
 │   │   │       ├── extraction.py      # 提取接口（现象/方案 CRUD）
 │   │   │       ├── custom_libraries.py # 自定义论文库管理
+│   │   │       ├── library_db.py       # 论文库数据库文件导入（上传/校验/覆盖）
 │   │   │       ├── settings.py        # 系统配置（API档案/向量检索）
 │   │   │       └── daily_briefing.py  # AI 每日情报
 │   │   ├── core/              # 核心组件
@@ -55,6 +56,7 @@ zian_papers/
 │   │   │   ├── theme_service.py
 │   │   │   ├── extraction_service.py     # 提取服务
 │   │   │   ├── library_service.py        # 自定义库服务
+│   │   │   ├── library_db_service.py     # 论文库 .db 导入（严格格式检查 + 备份替换）
 │   │   │   ├── settings_service.py       # 配置服务
 │   │   │   ├── vector_search_service.py  # 向量检索服务
 │   │   │   ├── llm_usage_service.py      # LLM 用量统计
@@ -74,7 +76,9 @@ zian_papers/
 │   │   ├── config.html        # 系统配置
 │   │   └── search.html        # 论文检索
 │   ├── db/                   # SQLite 数据库文件
-│   │   └── custom_libraries/  # 自定义库独立 DB
+│   │   ├── <会议名>.db        # 预设会议库：arxiv/iclr/neurips/icml/aaai/cvpr/iccv/eccv/colm/acl
+│   │   ├── custom_libraries/  # 自定义库独立 DB
+│   │   └── backups/           # 页面导入数据库时的原文件备份（按库保留最近 10 份）
 │   ├── tests/                 # 测试代码
 │   ├── requirements.txt
 │   ├── pyproject.toml         # 项目配置
@@ -174,6 +178,39 @@ GET http://localhost:8000/api/v1/papers/search?conference=emnlp_2026&page=1&size
 
 项目已提供项目级 Skill：`.catpaw/skills/zian-paper-library/SKILL.md`。当需要创建、导入、校验或排查论文库时，使用该 Skill 可完成从数据库创建到前端加载验证的全流程。
 
+### 在页面上直接导入数据库文件（推荐）
+
+会议论文集页选中任一会议（或自定义论文库）后，点击「📥 导入数据库」，选择本地 `.db` 文件即可导入。
+弹窗会先显示该库的**数据库文件绝对路径**、当前论文数与备份目录，导入分两步：
+
+1. **格式检查（严格）**：文件必须是合法 SQLite（文件头 `SQLite format 3`）、必须包含 `papers` 表，
+   且表结构必须与系统要求的 35 个列完全一致（列名、类型亲和性、`id` 主键、`title NOT NULL`），
+   `id` / `title` 不允许存在空值，并通过 `PRAGMA quick_check` 完整性检查。
+   额外列、缺少 `papers_fts` 索引、空库等只会作为警告列出；缺列或类型不符一律判为不合格。
+2. **导入**：只有检查全部通过才会执行覆盖替换——先备份原文件到 `backend/db/backups/`
+   （按库保留最近 10 份），清理旧 `-wal` / `-shm` 边车文件，原子替换目标 `.db`，
+   随后重建数据库引擎并补齐索引与全文索引，最后刷新页面数据。
+
+检查不通过时**不会改动任何文件**，弹窗内会逐条列出错误码与原因（例如 `NOT_SQLITE_FILE`、
+`MISSING_PAPERS_TABLE`、`MISSING_COLUMNS`、`COLUMN_TYPE_MISMATCH`、`EMPTY_TITLE_ROWS`），
+点「🔍 仅校验格式」可只做检查、不导入。
+
+> `arxiv` 库同时承载系统全局知识库（实验现象 / 问题解决方案 / 主题分析）。
+> 导入 arxiv 时若文件缺少 `general_phenomena`、`problem_solutions`、`theme_analysis` 三张表，
+> 会被直接拒绝（`ARXIV_GLOBAL_TABLES_MISSING`），以免全局知识页被清空。
+
+各库数据库文件的保存位置：
+
+| 库类型 | 数据库文件位置 |
+| --- | --- |
+| 预设会议库（ICLR / NeurIPS / ICML / AAAI / CVPR / ICCV / ECCV / COLM / ACL / arXiv） | `backend/db/<会议小写名>.db` |
+| 自定义论文库（页面上带 📚 的标签） | `backend/db/custom_libraries/<lib_id>.db` |
+| 导入时的原文件备份 | `backend/db/backups/<lib_id>.<时间戳>.db` |
+
+以上路径可通过环境变量迁移：`ZIAN_DB_DIR` 整体重定向数据库目录；
+`DB_ARXIV_PATH`、`DB_ICLR_PATH` 等按库覆盖（两者不可同时使用）。
+页面弹窗中显示的即为该库当前生效的绝对路径，可直接用于核对。
+
 ## 🐳 Docker 部署
 
 ```bash
@@ -246,6 +283,15 @@ Compose 会持久化论文库（`db/`）、页面保存的 API 档案和提示�
 - `GET /api/v1/custom-libraries/{id}/papers` - 获取库内论文
 - `POST /api/v1/custom-libraries/{id}/papers` - 向库中添加论文
 - `PUT /api/v1/custom-libraries/{id}/papers/{paper_id}` - 编辑库内论文
+
+### 论文库数据库文件导入接口
+- `GET /api/v1/library-db/{lib_id}/info` - 目标库信息（数据库文件绝对路径、当前论文数、备份目录、必需列清单）
+- `POST /api/v1/library-db/{lib_id}/validate` - 只做严格格式检查（不落任何数据），返回 errors/warnings/stats
+- `POST /api/v1/library-db/{lib_id}/import` - 校验全部通过才覆盖导入该库的 `.db`，原文件自动备份
+
+`lib_id` 为会议小写名（如 `iclr`、`arxiv`）或自定义库 id；两者都不匹配时返回 404，含非法字符时返回 400。
+`validate` / `import` 均以 `multipart/form-data` 上传字段 `file`；校验不通过时返回 `success=false`，
+`data.errors` 中逐条给出 `code` 与中文原因说明，前端据此渲染错误提示。
 
 ### 论文总结与对话接口
 - `POST /api/v1/papers/{paper_id}/summarize?conference={库}` - 生成或重新生成总结；成功后自动结构化提取并返回提取状态/结果
@@ -357,7 +403,7 @@ tail -f logs/system_test_*.log
 open backend/htmlcov/index.html
 ```
 
-#### 测试覆盖范围（191 个测试用例）
+#### 测试覆盖范围（234 个测试用例）
 
 | 模块 | 测试文件 | 用例数 | 说明 |
 |------|---------|--------|------|
@@ -367,6 +413,7 @@ open backend/htmlcov/index.html
 | 主题标签 | `test_theme_tags.py` | 24 | 多主题分隔符编解码、SQL辅助函数 |
 | 论文服务 | `test_paper_service.py` | 20 | 搜索(RRF/FTS5)、CRUD、统计、主题检索 |
 | 自定义库服务 | `test_library_service.py` | 20 | 库CRUD、引擎管理、论文管理 |
+| 库文件导入 | `test_library_db_import.py` | 30 | 库路径解析与遍历防护、严格格式检查各失败场景、备份覆盖导入、HTTP 端点 |
 | API 健康检查 | `test_api_health.py` | 11 | 健康检查、CORS、Gzip、异常处理 |
 | 论文 API | `test_api_papers.py` | 18 | 搜索/详情/更新/统计 HTTP 集成 |
 | 自定义库 API | `test_api_libraries.py` | 13 | 库管理/论文管理 HTTP 集成 |

@@ -192,6 +192,37 @@ return apiRequest(`/papers/search?${queryParams.toString()}`);
         },
     },
 
+    // 会议论文库数据库文件导入（上传 .db → 严格格式检查 → 覆盖导入）
+    libraryDb: {
+        // 目标库信息：数据库文件绝对路径、当前论文数、备份目录等
+        getInfo: (libId) => {
+            return apiRequest(`/library-db/${encodeURIComponent(libId)}/info`);
+        },
+
+        // 仅做格式检查（不落任何数据），返回完整校验报告
+        validate: (libId, file) => {
+            const form = new FormData();
+            form.append('file', file, file.name);
+            // headers 传空对象覆盖默认的 JSON Content-Type，让浏览器自行补上 multipart 边界
+            return apiRequest(`/library-db/${encodeURIComponent(libId)}/validate`, {
+                method: 'POST',
+                body: form,
+                headers: {},
+            });
+        },
+
+        // 校验通过则覆盖替换该库的数据库文件（自动备份原文件）
+        importFile: (libId, file) => {
+            const form = new FormData();
+            form.append('file', file, file.name);
+            return apiRequest(`/library-db/${encodeURIComponent(libId)}/import`, {
+                method: 'POST',
+                body: form,
+                headers: {},
+            });
+        },
+    },
+
     // 主题相关
     themes: {
         // 获取所有主题

@@ -10,6 +10,7 @@ from app.api.v1 import (
     dashboard,
     data_sources,
     extraction,
+    library_db,
     papers,
     scheduler,
     settings,
@@ -32,6 +33,8 @@ router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(scheduler.router, prefix="/scheduler", tags=["scheduler"])
 router.include_router(system.router, prefix="/system", tags=["system"])
 router.include_router(custom_libraries.router, prefix="/custom-libraries", tags=["custom-libraries"])
+# 会议论文库数据库文件导入：页面直接上传 .db，做严格格式检查后覆盖导入
+router.include_router(library_db.router, prefix="/library-db", tags=["library-db"])
 
 # ── 已断开接入的旧日报路由 ──────────────────────────────────────────────
 # daily_briefing 依赖后端抓取外部源（HN/量子位/GitHub/HF）+ 调用 LLM 生成日报，

@@ -2,6 +2,7 @@
 数据库连接和会话管理
 使用 SQLAlchemy 2.0 的异步支持
 """
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Sequence
@@ -15,6 +16,9 @@ from app.config import settings
 from app.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# 论文库 id 会被拼进文件名（<lib_id>.db），只允许白名单字符，防止路径遍历。
+LIBRARY_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class DatabaseManager:
@@ -145,6 +149,93 @@ class DatabaseManager:
     def get_engine(self, name: str) -> Optional[Engine]:
         """获取指定数据库引擎"""
         return self.engines.get(name.lower())
+
+    def library_db_path(self, library_id: str) -> Optional[Path]:
+        """解析某个论文库对应的 SQLite 文件路径。
+
+        优先使用已注册的路径；未注册时回退到 DatabaseConfig 中对应的
+        ``<lib_id>_path`` 配置（支持 DB_*_PATH 环境变量覆盖）。
+        非法 id / 未配置的库返回 None。
+        """
+        name = (library_id or "").lower()
+        if not LIBRARY_ID_PATTERN.match(name):
+            return None
+        if name in self.database_paths:
+            return self.database_paths[name]
+        field_name = f"{name}_path"
+        model_fields = getattr(type(settings.database), "model_fields", {})
+        if field_name in model_fields:
+            return Path(getattr(settings.database, field_name))
+        return None
+
+    def library_has_fts(self, library_id: str) -> bool:
+        """判断某个论文库是否已具备 papers_fts 全文索引。"""
+        engine = self.get_engine(library_id)
+        if engine is None:
+            return False
+        try:
+            with engine.connect() as conn:
+                return conn.execute(
+                    text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='papers_fts'")
+                ).scalar() is not None
+        except Exception as exc:  # noqa: BLE001 - 探测性查询，失败即视为不具备
+            logger.warning("检查 FTS 索引失败 [%s]: %s", library_id, exc)
+            return False
+
+    def detach_library(self, library_id: str) -> None:
+        """释放并注销某个论文库的引擎，使其数据库文件可以被替换。
+
+        导入新数据库文件前必须调用：先 checkpoint 把 WAL 内容落盘（否则备份文件会
+        丢掉最近写入的数据），再 dispose 关闭连接池，否则 Windows 上文件被占用、
+        替换会直接失败。
+        """
+        name = (library_id or "").lower()
+        engine = self.engines.pop(name, None)
+        self.session_makers.pop(name, None)
+        self.database_paths.pop(name, None)
+        self.migration_errors.pop(name, None)
+        if engine is None:
+            return
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
+        except Exception as exc:  # noqa: BLE001 - checkpoint 失败不阻断替换流程
+            logger.warning("WAL checkpoint 失败 [%s]: %s", name, exc)
+        engine.dispose()
+        logger.debug("已注销论文库引擎: %s", name)
+
+    def reload_library(self, library_id: str) -> Optional[Engine]:
+        """重新加载某个论文库的引擎，并补齐缺失的迁移与全文索引。
+
+        数据库文件被整体替换（如页面导入 .db）之后调用：注销旧引擎 → 依据
+        ``<lib_id>_path`` 或默认 ``db 目录/<lib_id>.db`` 重新建引擎并执行初始化迁移。
+        文件不存在或已不含 papers 表时返回 None。
+        """
+        name = (library_id or "").lower()
+        if not LIBRARY_ID_PATTERN.match(name):
+            logger.warning("非法的 library_id，拒绝重载: %r", library_id)
+            return None
+
+        self.detach_library(name)
+
+        db_path = self.library_db_path(name)
+        if db_path is None:
+            logger.warning("无法解析论文库路径，跳过重载: %s", name)
+            return None
+        if not db_path.exists() or not self._has_papers_table(db_path):
+            logger.warning("论文库文件不可用或不含 papers 表，跳过重载: %s", db_path)
+            return None
+
+        engine = self._create_engine(name, db_path)
+        try:
+            if name == "arxiv":
+                init_arxiv_database(engine)
+            else:
+                init_database(engine)
+        except DatabaseMigrationError as exc:
+            self.migration_errors[name] = str(exc)
+            logger.exception("重载论文库迁移失败: %s", name)
+        return engine
 
     def get_session_maker(self, name: str) -> Optional[sessionmaker]:
         """获取指定数据库的会话工厂"""
