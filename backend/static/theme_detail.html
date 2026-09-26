@@ -1086,21 +1086,38 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 // 徽章（总结状态/提取状态）统一由 themeBadgesHtml 生成，
                 // 整表渲染与批量总结单卡原地更新共用同一逻辑。
                 const sourceLabel = (p.source_lib || p.conference || '未知').toString().toUpperCase();
+                // 卡片内联主题控件：勾选框 = 该论文是否属于"本主题"（取消勾选即移出本页），
+                // 按钮 = 打开文件夹树弹窗做完整多主题设置（不必先进总结/详情弹窗）。
+                // 放在顶部徽章行右侧（而不是底部作者行），避免挤占作者名宽度导致更早被截断。
+                const belongsToTheme = parseThemeList(p.theme).includes(currentTheme);
+                const safeThemeName = themeChangeEscapeHtml(currentTheme || '');
+                const cardThemeControl = `
+                            <div class="flex items-center gap-2 shrink-0">
+                                <label class="flex items-center gap-1 cursor-pointer select-none text-xs text-cyan-300 hover:text-cyan-200"
+                                       title="取消勾选 = 把「${safeThemeName}」从该论文的主题中移除（其他主题保留），该论文随即从本页消失，可撤销"
+                                       onclick="event.stopPropagation()">
+                                    <input type="checkbox" class="h-4 w-4 rounded accent-cyan-500" ${belongsToTheme ? 'checked' : ''}
+                                           onchange="toggleCardCurrentTheme(${idx}, this)">
+                                    <span class="whitespace-nowrap">本主题</span>
+                                </label>
+                                <button type="button" class="text-xs text-indigo-300 hover:text-indigo-200 whitespace-nowrap"
+                                        title="设置该论文的主题（按文件夹树多选）"
+                                        onclick="event.stopPropagation(); openThemeChangeModalForPaper(allPapers[${idx}])">🔄 主题</button>
+                                ${themeSelectionMode ? `<input type="checkbox" class="theme-paper-select h-4 w-4 rounded accent-cyan-500" ${p._selected ? 'checked' : ''}
+                                       title="勾选后可批量重新总结"
+                                       onclick="event.stopPropagation()"
+                                       onchange="toggleThemePaperSelect(allPapers[${idx}], this.checked)">` : ''}
+                            </div>`;
                 
                 return `
                     <div class="glass-card rounded-xl p-5 hover-card cursor-pointer" data-index="${idx}" onclick="showPaperDetail(${idx})">
-                        <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center justify-between mb-3 gap-2">
                             <div class="flex items-center space-x-2 flex-wrap">
                                 <span class="px-2 py-1 bg-blue-600 text-white text-xs rounded-full whitespace-nowrap flex-shrink-0">${p.year || '未知'}</span>
                                 <span class="px-2 py-1 bg-purple-600 text-white text-xs rounded-full whitespace-nowrap flex-shrink-0">${sourceLabel}</span>
                                 <span class="theme-summary-badges">${themeBadgesHtml(p, idx)}</span>
                             </div>
-                            ${themeSelectionMode ? `<span class="flex shrink-0 items-center">
-                                <input type="checkbox" class="theme-paper-select h-4 w-4 rounded accent-cyan-500" ${p._selected ? 'checked' : ''}
-                                       title="勾选后可批量重新总结"
-                                       onclick="event.stopPropagation()"
-                                       onchange="toggleThemePaperSelect(allPapers[${idx}], this.checked)">
-                            </span>` : ''}
+                            ${cardThemeControl}
                         </div>
                         <h3 class="text-white font-semibold mb-2 line-clamp-2">${escapedTitle}</h3>
                         <p class="text-gray-300 text-sm mb-3 line-clamp-3">${safeAbstract}</p>
@@ -1532,17 +1549,20 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             window._themeChangeRemoveAll = true;
         }
 
-        function openThemeChangeModalFromDetail() {
-            if (!themeChangeTargetPaper) {
-                if (currentSummaryPaper) {
-                    themeChangeTargetPaper = currentSummaryPaper;
-                } else {
-                    PlatformDialog.toast('无法获取论文信息，请重新打开论文详情', 'error');
-                    return;
-                }
+        /**
+         * 打开「更改主题」弹窗。三个入口共用：卡片上的「🔄 主题」按钮、
+         * 论文详情弹窗、总结弹窗——都只是把目标论文传进来，不再各自复制一份逻辑。
+         * @param {object} [paper] — 目标论文对象；缺省时回退到当前详情/总结弹窗里的论文
+         * @returns {boolean} 是否成功打开
+         */
+        function openThemeChangeModalForPaper(paper) {
+            const target = paper || themeChangeTargetPaper || currentSummaryPaper;
+            if (!target) {
+                PlatformDialog.toast('无法获取论文信息，请重新打开论文详情', 'error');
+                return false;
             }
-            const paper = themeChangeTargetPaper;
-            document.getElementById('theme-change-paper-title').textContent = paper.title || '';
+            themeChangeTargetPaper = target;
+            document.getElementById('theme-change-paper-title').textContent = target.title || '';
             window._themeChangeRemoveAll = false;
             document.getElementById('theme-change-modal').style.display = 'flex';
             // 重置弹窗滚动位置
@@ -1551,8 +1571,135 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
             const _checkboxes = document.getElementById('theme-change-checkboxes');
             if (_checkboxes) _checkboxes.scrollTop = 0;
             // 用当前论文的 theme 字段预选已有主题
-            const currentThemeStr = paper.theme || currentTheme || '';
-            populateThemeCheckboxes(currentThemeStr);
+            populateThemeCheckboxes(target.theme || currentTheme || '');
+            return true;
+        }
+
+        function openThemeChangeModalFromDetail() {
+            if (!themeChangeTargetPaper && currentSummaryPaper) {
+                themeChangeTargetPaper = currentSummaryPaper;
+            }
+            openThemeChangeModalForPaper(themeChangeTargetPaper);
+        }
+
+        /** 解析 "A|B" 形式的主题字段为数组 */
+        function parseThemeList(str) {
+            return (str == null ? '' : String(str)).split('|').map(t => t.trim()).filter(Boolean);
+        }
+
+        /**
+         * 更新单篇论文的主题字段并同步本页列表：调用 PATCH /api/v1/papers/{id}/theme。
+         *
+         * 卡片上的「本主题」勾选框与弹窗里的「确认更改」共用这一份逻辑，
+         * 避免两处各写一遍"成功判断 / 是否还属于当前主题 / 是否从列表移除"。
+         * 本函数不弹提示、不吞异常：由调用方决定提示文案与失败处理。
+         *
+         * @param {object} paper — 目标论文对象
+         * @param {string} newTheme — 新的 theme 字段原始值（"A|B"，或空串表示无主题）
+         * @returns {Promise<{ok:boolean, removed:boolean, index:number, error?:string}>}
+         *          removed 为 true 表示该论文已不再属于当前主题并从本页列表移除；
+         *          index 为移除前的列表下标（撤销时可据此插回原位，-1 表示未找到）。
+         */
+        async function updatePaperThemeField(paper, newTheme) {
+            const conference = paper.conf || paper.source_lib || paper.conference || 'arxiv';
+            const result = await api.papers.updateTheme(paper.id, conference, newTheme);
+            if (!result || !result.success) {
+                return { ok: false, removed: false, index: -1,
+                    error: (result && (result.message || result.detail)) || '未知错误' };
+            }
+            // 本地对象同步，保证撤销/再次勾选时读到的是最新值
+            paper.theme = newTheme;
+            if (parseThemeList(newTheme).includes(currentTheme)) {
+                return { ok: true, removed: false, index: -1 };
+            }
+            const index = allPapers.findIndex(p => p.id === paper.id);
+            if (index === -1) return { ok: true, removed: false, index: -1 };
+            allPapers.splice(index, 1);
+            renderPapers();
+            return { ok: true, removed: true, index };
+        }
+
+        /**
+         * 卡片上的「本主题」勾选框。
+         * 取消勾选 = 把当前主题从该论文的 theme 字段里去掉（其他主题保留），
+         * 该论文随即从本主题页面消失，并给出可「撤销」的提示；再次勾选则加回本主题。
+         * @param {number} idx — 该卡片在 allPapers 中的下标
+         * @param {HTMLInputElement} checkboxEl — 触发事件的勾选框
+         */
+        async function toggleCardCurrentTheme(idx, checkboxEl) {
+            const paper = allPapers[idx];
+            if (!paper || !currentTheme) {
+                if (checkboxEl) checkboxEl.checked = true;
+                PlatformDialog.toast('无法获取论文信息，请刷新后重试', 'error');
+                return;
+            }
+            const originalTheme = paper.theme || '';
+            const originalIndex = idx;
+            const themes = parseThemeList(originalTheme);
+            const wantsIn = checkboxEl.checked;
+
+            if (wantsIn) {
+                // 勾选 = 把当前主题加回该论文（撤销后用户也可能再次手动勾选）
+                const next = themes.includes(currentTheme) ? themes : themes.concat(currentTheme);
+                checkboxEl.disabled = true;
+                try {
+                    const res = await updatePaperThemeField(paper, next.join('|'));
+                    if (res.ok) {
+                        PlatformDialog.toast(`✅ 已把该论文放回「${currentTheme}」`, 'success');
+                    } else {
+                        checkboxEl.checked = false;
+                        PlatformDialog.toast('❌ 更新失败: ' + res.error, 'error');
+                    }
+                } catch (err) {
+                    console.error('更新论文主题失败:', err);
+                    checkboxEl.checked = false;
+                    PlatformDialog.toast('❌ 网络错误，更新主题失败', 'error');
+                } finally {
+                    checkboxEl.disabled = false;
+                }
+                return;
+            }
+
+            // 取消勾选 = 移出本主题，保留其余主题
+            const remaining = themes.filter(t => t !== currentTheme);
+            checkboxEl.disabled = true;
+            try {
+                const res = await updatePaperThemeField(paper, remaining.join('|'));
+                if (!res.ok) {
+                    checkboxEl.checked = true;
+                    PlatformDialog.toast('❌ 更新失败: ' + res.error, 'error');
+                    return;
+                }
+                const restLabel = remaining.length ? `（仍属于：${remaining.join('、')}）` : '（该论文已无主题）';
+                PlatformDialog.toast(`已把该论文移出「${currentTheme}」${restLabel}`, 'success', {
+                    actionText: '撤销',
+                    onAction: async () => {
+                        try {
+                            const back = await updatePaperThemeField(paper, originalTheme);
+                            if (!back.ok) {
+                                PlatformDialog.toast('❌ 撤销失败: ' + back.error, 'error');
+                                return;
+                            }
+                            // 按原位置插回，避免撤销后卡片跳到列表末尾
+                            if (!allPapers.some(p => p.id === paper.id)) {
+                                const pos = Math.min(Math.max(originalIndex, 0), allPapers.length);
+                                allPapers.splice(pos, 0, paper);
+                                renderPapers();
+                            }
+                            PlatformDialog.toast(`↩️ 已撤销：该论文重新属于「${currentTheme}」`, 'success');
+                        } catch (err) {
+                            console.error('撤销移出主题失败:', err);
+                            PlatformDialog.toast('❌ 网络错误，撤销失败', 'error');
+                        }
+                    },
+                });
+            } catch (err) {
+                console.error('移出主题失败:', err);
+                checkboxEl.checked = true;
+                PlatformDialog.toast('❌ 网络错误，更新主题失败', 'error');
+            } finally {
+                checkboxEl.disabled = false;
+            }
         }
 
         /**
@@ -1578,32 +1725,21 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 newTheme = selectedThemes.join('|');
             }
 
-            const conference = paper.conf || paper.source_lib || paper.conference || 'arxiv';
-
             const btn = document.querySelector('#theme-change-modal button.bg-indigo-600');
             if (btn) { btn.disabled = true; btn.textContent = '更改中…'; }
 
             try {
-                const result = await api.papers.updateTheme(paper.id, conference, newTheme);
+                const res = await updatePaperThemeField(paper, newTheme);
 
-                if (result.success) {
+                if (res.ok) {
                     closeThemeChangeModal();
-                    // 解析新主题列表，判断论文是否还属于当前主题
-                    const newThemes = newTheme.split('|').map(t => t.trim()).filter(Boolean);
-                    if (!newThemes.includes(currentTheme)) {
-                        const idx = allPapers.findIndex(p => p.id === paper.id);
-                        if (idx !== -1) {
-                            allPapers.splice(idx, 1);
-                            renderPapers();
-                        }
-                    }
                     // 关闭论文详情弹窗
                     closePaperDetailModal();
                     // 如果总结弹窗开着也关掉
                     document.getElementById('summary-modal').style.display = 'none';
                     PlatformDialog.toast(`✅ 主题已更新为：${newTheme || '（无主题）'}`, 'success');
                 } else {
-                    PlatformDialog.toast('❌ 更新失败: ' + (result.message || result.detail || '未知错误'), 'error');
+                    PlatformDialog.toast('❌ 更新失败: ' + res.error, 'error');
                 }
             } catch (err) {
                 console.error('更改主题失败:', err);
@@ -1628,18 +1764,7 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                 PlatformDialog.toast('无法获取论文信息，请重新打开论文详情', 'error');
                 return;
             }
-            themeChangeTargetPaper = currentSummaryPaper;
-            document.getElementById('theme-change-paper-title').textContent = currentSummaryPaper.title || '';
-            window._themeChangeRemoveAll = false;
-            document.getElementById('theme-change-modal').style.display = 'flex';
-            // 重置弹窗滚动位置
-            const _modalCard = document.querySelector('#theme-change-modal .modal-card');
-            if (_modalCard) _modalCard.scrollTop = 0;
-            const _checkboxes = document.getElementById('theme-change-checkboxes');
-            if (_checkboxes) _checkboxes.scrollTop = 0;
-            // 用当前论文的 theme 字段预选已有主题
-            const currentThemeStr = currentSummaryPaper.theme || currentTheme || '';
-            populateThemeCheckboxes(currentThemeStr);
+            openThemeChangeModalForPaper(currentSummaryPaper);
         }
 
         // Markdown + KaTeX 渲染：统一实现见 render-utils.js 的 RenderUtils.renderMarkdownWithMath

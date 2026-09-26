@@ -161,6 +161,26 @@
             .platform-toast-error { background: linear-gradient(135deg, #ef4444, #dc2626); }
             .platform-toast-warning { background: linear-gradient(135deg, #f59e0b, #d97706); }
             .platform-toast-info { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+            /* 带操作按钮的 toast（如"移出主题"后的「撤销」） */
+            .platform-toast.is-actionable {
+                pointer-events: auto;
+                display: flex;
+                align-items: center;
+                gap: .75rem;
+            }
+            .platform-toast-text { flex: 1; min-width: 0; }
+            .platform-toast-action {
+                flex-shrink: 0;
+                background: rgba(255, 255, 255, 0.22);
+                color: #fff;
+                border: 1px solid rgba(255, 255, 255, 0.45);
+                border-radius: .4rem;
+                padding: .15rem .55rem;
+                font-size: .8rem;
+                cursor: pointer;
+                line-height: 1.4;
+            }
+            .platform-toast-action:hover { background: rgba(255, 255, 255, 0.34); }
         `;
         document.head.appendChild(style);
     }
@@ -177,19 +197,55 @@
 
     /**
      * 轻量通知条，替代 alert()。全站统一使用此实现。
+     *
+     * 可选操作按钮（如"移出主题"后让用户直接撤销）：不传 opts 时行为与旧版完全一致，
+     * 因此现有调用方无需改动。
      * @param {string} message
      * @param {'success'|'error'|'warning'|'info'} type
+     * @param {{actionText?:string, onAction?:Function, duration?:number}} [opts]
+     *        actionText 非空时显示按钮；点击后先执行 onAction（可返回 Promise），再关闭通知条。
+     *        duration 为毫秒，带按钮时默认 8000，否则 3200。
      */
-    function _toast(message, type = 'info') {
+    function _toast(message, type = 'info', opts = {}) {
         const stack = ensureToastStack();
         const el = document.createElement('div');
         el.className = `platform-toast platform-toast-${type}`;
-        el.textContent = message;
+        const actionText = opts && opts.actionText;
+        if (actionText) {
+            el.classList.add('is-actionable');
+            const textEl = document.createElement('span');
+            textEl.className = 'platform-toast-text';
+            textEl.textContent = message;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'platform-toast-action';
+            btn.textContent = actionText;
+            btn.addEventListener('click', async () => {
+                btn.disabled = true;
+                try {
+                    if (typeof opts.onAction === 'function') await opts.onAction();
+                } catch (e) {
+                    console.error('toast 操作按钮执行失败:', e);
+                }
+                dismiss();
+            });
+            el.appendChild(textEl);
+            el.appendChild(btn);
+        } else {
+            el.textContent = message;
+        }
         stack.appendChild(el);
-        setTimeout(() => {
+
+        let removed = false;
+        function dismiss() {
+            if (removed) return;
+            removed = true;
+            clearTimeout(timer);
             el.classList.add('is-leaving');
             setTimeout(() => el.remove(), 200);
-        }, 3200);
+        }
+        const duration = Number(opts && opts.duration) || (actionText ? 8000 : 3200);
+        const timer = setTimeout(dismiss, duration);
     }
 
     function ensureDom() {
@@ -312,9 +368,11 @@
          * 轻量通知条，替代 alert()。
          * @param {string} message
          * @param {'success'|'error'|'warning'|'info'} [type]
+         * @param {{actionText?:string, onAction?:Function, duration?:number}} [opts]
+         *        传 actionText 时右侧出现一个操作按钮（如「撤销」），点击后执行 onAction 并关闭。
          */
-        toast(message, type) {
-            _toast(message, type);
+        toast(message, type, opts) {
+            _toast(message, type, opts);
         },
     };
 
