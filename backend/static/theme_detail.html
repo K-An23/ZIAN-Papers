@@ -551,8 +551,8 @@
                  class="w-full rounded border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-white">
           <p class="text-xs text-gray-500 mt-1 leading-relaxed">
             输入后按回车会加进上方列表并自动勾选；<span class="text-gray-400">直接点「确认更改」同样会生效</span>。
-            主题由论文承载——保存后该名字会立刻出现在「主题管理」的<b>未分组</b>里（可在那里拖进文件夹）；
-            若之后没有任何论文再用它，它会自动消失。
+            新名字在保存时会<span class="text-gray-400">同时登记为一个正式主题</span>（即使暂时没有论文也保留），
+            随后出现在「主题管理」的<b>未分组</b>里，可拖进文件夹；也可以在那里用「＋ 主题」预先建好空主题再放论文。
           </p>
         </div>
         <div class="flex items-center gap-2 mb-4">
@@ -1604,6 +1604,28 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
         }
 
         /**
+         * 把"本次新造出来的主题名"登记为正式主题（后端 theme_registry.json）。
+         *
+         * 主题默认由论文的 theme 字段承载，登记后即使暂时没有论文也保留在主题列表里，
+         * 于是可以"先建好空主题、再往里放论文"。登记失败不影响本次主题设置结果
+         * （论文上已经写上该主题名了），因此只记录警告、不打断用户流程。
+         * @param {string[]} names
+         */
+        function registerNewThemes(names) {
+            (names || []).forEach(name => {
+                try {
+                    Promise.resolve(api.themes.create(name)).then(r => {
+                        if (r && r.success === false) {
+                            console.warn('登记新主题失败（不影响本次主题设置）:', name, r.message);
+                        }
+                    }).catch(e => console.warn('登记新主题失败（不影响本次主题设置）:', name, e));
+                } catch (e) {
+                    console.warn('登记新主题失败（不影响本次主题设置）:', name, e);
+                }
+            });
+        }
+
+        /**
          * 更新单篇论文的主题字段并同步本页列表：调用 PATCH /api/v1/papers/{id}/theme。
          *
          * 卡片上的「本主题」勾选框与弹窗里的「确认更改」共用这一份逻辑，
@@ -1767,8 +1789,13 @@ let themeSelectionMode = false;   // 是否处于“批量重新总结”选择�
                     closeThemeChangeModal();
                     // 关闭论文详情弹窗
                     closePaperDetailModal();
-                    // 如果总结弹窗开着也关掉
+                    // 如果总结弹窗也开着就一并关掉
                     document.getElementById('summary-modal').style.display = 'none';
+                    // 把本次新造出来的主题名登记为正式主题：主题默认由论文承载，若不登记，
+                    // 以后这篇论文被移出该主题时主题就会凭空消失；登记后即可"先建主题、再放论文"。
+                    if (createdThemes.length) {
+                        registerNewThemes(createdThemes);
+                    }
                     const createdHint = createdThemes.length
                         ? `（已新建主题：${createdThemes.join('、')}，可在「主题管理」页把它拖进文件夹）`
                         : '';

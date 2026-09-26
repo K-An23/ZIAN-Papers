@@ -473,7 +473,12 @@ background: #22d3ee;
                     <aside class="themes-sidebar glass-card rounded-xl p-3">
                         <div class="flex items-center justify-between mb-3 px-1">
                             <span class="text-sm font-semibold text-gray-300">📁 主题目录</span>
-                            <button onclick="window.themeUtils.createGroupDialog()" class="text-xs text-cyan-400 hover:underline" title="新建分组">＋ 新建</button>
+                            <div class="flex items-center gap-2">
+                                <button onclick="window.themeUtils.createThemeDialog()" class="text-xs text-cyan-400 hover:underline"
+                                        title="新建空主题（先把主题建好，之后再往里放论文）">＋ 主题</button>
+                                <button onclick="window.themeUtils.createGroupDialog()" class="text-xs text-cyan-400 hover:underline"
+                                        title="新建文件夹（分组）">＋ 文件夹</button>
+                            </div>
                         </div>
                         <div id="theme-tree"></div>
                     </aside>
@@ -727,15 +732,19 @@ background: #22d3ee;
                     const safeKeywords = escapeHtml((Array.isArray(theme.keywords) ? theme.keywords.join('; ') : (theme.keywords || '')).slice(0, 50));
                     const nameAttr = theme.name.replace(/"/g, '&quot;');
                     const nameJs = theme.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    // 空主题（预建、还没有论文）：计数用灰色并给出明确提示，
+                    // 否则用户会以为这个主题"坏了"或被系统忽略了。
+                    const isEmptyTheme = !theme.count;
                     return `
                     <div class="glass-card rounded-xl p-6 hover-card theme-card cursor-pointer relative" data-theme-id="${theme.id}" data-theme-name="${nameAttr}" onclick="window.themeUtils.viewThemeDetail('${nameJs}')">
                         <input type="checkbox" class="batch-checkbox" data-theme-name="${nameAttr}" onchange="window.themeUtils.onBatchCheckboxChange(this)" onclick="event.stopPropagation()" />
                         <div class="flex items-center justify-between mb-4">
-                            <div class="text-4xl">${theme.icon}</div>
-                            <div class="text-2xl font-bold text-blue-400">${theme.count}</div>
+                            <div class="text-4xl">${isEmptyTheme ? '🏷️' : theme.icon}</div>
+                            <div class="text-2xl font-bold ${isEmptyTheme ? 'text-gray-500' : 'text-blue-400'}" title="${isEmptyTheme ? '空主题：还没有论文' : '主题下论文数'}">${theme.count}</div>
                         </div>
                         
                         <h3 class="text-xl font-bold text-white mb-2">${safeName}</h3>
+                        ${isEmptyTheme ? '<p class="text-xs text-amber-400/90 mb-2">空主题 · 还没有论文：可在主题详情页把论文放进来</p>' : ''}
                         <p class="text-gray-400 text-sm mb-4">${safeDescription}</p>
                         
                         <div class="flex items-center justify-between">
@@ -1286,6 +1295,56 @@ background: #22d3ee;
 
             // 重命名主题：弹窗输入新名称，调用后端批量更新该主题下所有论文的 theme 字段，
             // 并同步迁移关键词配置与趋势分析记录。
+            // 新建（预建）空主题：与「＋ 文件夹」并列的入口。
+            // 主题在本系统中由论文的 theme 字段推导，因此"还没有论文的主题"默认不存在；
+            // 这里通过 POST /api/v1/themes 把它登记进后端注册表，实现"先把主题/目录建好、
+            // 之后再把论文放进来"。传了 groupId 时创建后直接放进该文件夹。
+            async createThemeDialog(groupId = null) {
+                const name = await PlatformDialog.prompt({
+                    icon: '🏷️',
+                    title: groupId ? '在此文件夹新建主题' : '新建主题',
+                    message: groupId
+                        ? '输入新主题名，创建后会直接放入该文件夹（此时还没有论文）：'
+                        : '输入新主题名（不要求已有论文；创建后可在主题详情页把论文放进来）：',
+                    placeholder: '例如：LLM 可解释性与机制分析',
+                    confirmText: '创建',
+                });
+                if (name === null || !name.trim()) return;
+                const themeName = name.trim();
+
+                try {
+                    const data = await api.themes.create(themeName);
+                    if (!data.success) {
+                        PlatformDialog.toast('新建主题失败: ' + (data.message || '未知错误'), 'error');
+                        return;
+                    }
+
+                    if (groupId) {
+                        const moved = await api.themes.assignThemeToGroup(themeName, groupId);
+                        if (!moved.success) {
+                            PlatformDialog.toast(
+                                `主题「${themeName}」已创建，但放入文件夹失败：${moved.message || '未知错误'}`,
+                                'warning'
+                            );
+                        }
+                    }
+
+                    PlatformDialog.toast(
+                        `✅ 已新建空主题「${themeName}」（0 篇论文）。可在主题详情页勾选论文、`
+                        + `或用「🔄 主题」弹窗把论文放进来`,
+                        'success',
+                        { duration: 7000 }
+                    );
+                    await this.loadThemesFromServer();
+                    this.renderThemesGrid();
+                    this.updateStats();
+                    this.persistState();
+                } catch (e) {
+                    console.error('新建主题失败:', e);
+                    PlatformDialog.toast('新建主题失败: ' + (e.message || '网络错误'), 'error');
+                }
+            },
+
             async renameTheme(themeName) {
                 const newName = await PlatformDialog.prompt({
                     icon: '✏️',
@@ -1314,13 +1373,17 @@ background: #22d3ee;
             },
 
             // 删除主题：清空所有关联论文的 theme 字段（论文本身保留），并移除关键词与趋势分析记录。
+            // 对"空主题"（预建、还没有论文）则只是注销登记项并清掉文件夹归属。
             async deleteTheme(themeName) {
                 const theme = this.allThemes.find(t => t.name === themeName);
                 const count = theme ? theme.count : '若干';
+                const isEmptyTheme = theme && !theme.count;
                 const confirmed = await PlatformDialog.confirm({
                     icon: '⚠️',
                     title: '删除主题',
-                    message: `确定要删除主题「${themeName}」吗？\n\n该主题下 ${count} 篇论文不会被删除，仅会移除其主题标签；主题的关键词配置与趋势分析报告也会一并删除，此操作不可撤销。`,
+                    message: isEmptyTheme
+                        ? `确定要删除空主题「${themeName}」吗？\n\n它当前没有任何论文，删除只是注销这个主题登记，此操作不可撤销。`
+                        : `确定要删除主题「${themeName}」吗？\n\n该主题下 ${count} 篇论文不会被删除，仅会移除其主题标签；主题的关键词配置与趋势分析报告也会一并删除，此操作不可撤销。`,
                     confirmText: '确认删除',
                     danger: true,
                 });
@@ -1329,7 +1392,10 @@ background: #22d3ee;
                 try {
                     const data = await api.themes.remove(themeName);
                     if (data.success) {
-                        PlatformDialog.toast(`删除成功，共清空 ${data.data.affected_papers} 篇论文的主题标签`, 'success');
+                        PlatformDialog.toast(
+                            data.message || `删除成功，共清空 ${data.data.affected_papers} 篇论文的主题标签`,
+                            'success'
+                        );
                         // 若刚好是"最近查看的主题"，一并清除记录，避免导航栏跳到已删除的主题
                         if (window.PageState && window.PageState.getRememberedTheme() === themeName) {
                             window.PageState.forgetViewedTheme();
@@ -1624,6 +1690,9 @@ background: #22d3ee;
                     </div>
                     ${!isUngrouped ? `
                         <div class="context-menu-divider"></div>
+                        <div class="context-menu-item" onclick="window.themeUtils.createThemeDialog('${groupId}'); window.themeUtils.hideContextMenu();">
+                            🏷️ 在此新建主题（空主题）
+                        </div>
                         <div class="context-menu-item" onclick="window.themeUtils.createGroupDialog('${groupId}', '${groupName.replace(/'/g, "\\'")}'); window.themeUtils.hideContextMenu();">
                             📁 新建子文件夹
                         </div>

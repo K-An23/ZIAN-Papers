@@ -52,6 +52,117 @@ class ThemeService:
         self.db_manager = db_manager
         self.keywords_file = settings.database.custom_libs_dir / "theme_keywords.json"
         self.groups_file = settings.database.custom_libs_dir / "theme_groups.json"
+        # 「空主题」注册表：主题在本系统中由论文的 theme 字段推导，因此"还没有任何论文的主题"
+        # 默认不存在。为了支持"先把主题/目录建好、之后再往里放论文"，这里额外维护一份
+        # 已登记主题名清单，get_all_themes() 会把它并进主题列表（paper_count=0）。
+        self.registry_file = settings.database.custom_libs_dir / "theme_registry.json"
+
+    # ──────────────────────────────────────────────
+    # 空主题注册表（预建主题）
+    # ──────────────────────────────────────────────
+
+    def _load_registry(self) -> List[Dict[str, str]]:
+        """读取已登记（预建）的主题清单；文件缺失或损坏时返回空列表，不影响主流程。"""
+        if not self.registry_file.exists():
+            return []
+        try:
+            with open(self.registry_file, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception as e:
+            logger.error(f"加载主题注册表失败: {e}")
+            return []
+
+        items = raw.get("themes") if isinstance(raw, dict) else raw
+        if items is None and isinstance(raw, dict) and "names" in raw:
+            items = raw["names"]
+        if not isinstance(items, list):
+            return []
+
+        result: List[Dict[str, str]] = []
+        seen = set()
+        for item in items:
+            if isinstance(item, str):
+                name, created_at = item, ""
+            elif isinstance(item, dict):
+                name = item.get("name") or ""
+                created_at = item.get("created_at") or ""
+            else:
+                continue
+            name = name.strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            result.append({"name": name, "created_at": created_at})
+        return result
+
+    def _save_registry(self, items: List[Dict[str, str]]) -> None:
+        """保存注册表（按名称排序，保证文件内容稳定、便于 diff 与人工核对）。"""
+        try:
+            self.registry_file.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "version": 1,
+                "themes": sorted(
+                    [{"name": i["name"], "created_at": i.get("created_at") or ""} for i in items],
+                    key=lambda i: i["name"],
+                ),
+            }
+            with open(self.registry_file, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            logger.error(f"保存主题注册表失败: {e}")
+            raise
+
+    def list_registered_themes(self) -> List[str]:
+        """已登记（预建）的主题名列表。"""
+        return sorted({i["name"] for i in self._load_registry()})
+
+    def is_theme_registered(self, theme: str) -> bool:
+        return theme in {i["name"] for i in self._load_registry()}
+
+    def register_theme(self, name: str) -> Dict[str, str]:
+        """把一个主题名登记为正式主题（不要求已有论文）。
+
+        用于「先建好空主题，再往里放论文」：登记后它会出现在主题列表、文件夹树与
+        「更改主题」弹窗里（paper_count=0），随时可以把论文放进去。
+        重名（已有论文在用、或已登记过）会抛出 ValueError。
+        """
+        name = validate_theme_name(name)
+        if self.is_theme_registered(name):
+            raise ValueError(f"主题「{name}」已存在")
+        if any(t.name == name for t in self.get_all_themes()):
+            raise ValueError(f"主题「{name}」已存在（已有论文使用该主题名）")
+
+        items = self._load_registry()
+        created_at = datetime.now().isoformat(timespec="seconds")
+        items.append({"name": name, "created_at": created_at})
+        self._save_registry(items)
+        logger.info(f"已新建空主题: {name}")
+        return {"name": name, "created_at": created_at}
+
+    def unregister_theme(self, name: str) -> bool:
+        """从注册表移除主题名（不影响论文上的标签，调用方按需先清理论文标签）。"""
+        items = self._load_registry()
+        remaining = [i for i in items if i["name"] != name]
+        if len(remaining) == len(items):
+            return False
+        self._save_registry(remaining)
+        return True
+
+    def remove_theme_from_groups(self, name: str) -> None:
+        """把主题名从所有分组（文件夹）中摘掉。
+
+        删除/重命名主题时必须调用：分组只存主题名字符串，若名字变了却不同步，
+        文件夹里会残留一个"幽灵主题名"（接口层会过滤掉它，但用同名主题重新创建时
+        它会重新出现在原文件夹里，属于隐蔽的脏数据）。
+        """
+        groups = self._load_groups()
+        changed = False
+        for g in groups:
+            if name in g.theme_names:
+                g.theme_names = [t for t in g.theme_names if t != name]
+                changed = True
+        if changed:
+            self._save_groups(groups)
 
     def _load_keywords(self) -> Dict[str, List[str]]:
         """加载主题关键词"""
@@ -123,6 +234,11 @@ class ThemeService:
 
         # 加载关键词
         keywords_map = self._load_keywords()
+
+        # 预建（登记）但还没有论文的主题也要出现，paper_count=0：
+        # 否则"先建好空主题、再往里放论文"时，刚建好的主题会在列表/文件夹树里消失。
+        for name in self.list_registered_themes():
+            theme_counts.setdefault(name, 0)
 
         # 构建结果
         themes = []
@@ -421,6 +537,10 @@ class ThemeService:
 
         # ── P0 修复：重命名前必须检查目标名称是否已存在，否则会导致
         #    论文主题标签被合并、原主题关键词丢失、数据不可逆损坏 ──
+        # 除了"已有论文在用"，也要挡住"已被预建登记"的名字。
+        if self.is_theme_registered(new_name):
+            raise ValueError(f"主题名「{new_name}」已存在，请选择其他名称")
+
         new_theme_filter = theme_match_sql("theme", "check_name")
         new_theme_param = theme_match_param(new_name)
         for db_name, engine in self.db_manager.engines.items():
@@ -463,8 +583,35 @@ class ThemeService:
                 logger.error(f"重命名主题失败 [{db_name}]: {e}")
                 continue
 
-        if updated_count == 0:
+        # 预建但还没有论文的主题（注册表里的空主题）也允许重命名：
+        # 它没有论文要改，只要改名登记与分组归属即可，不能按"不存在"报错。
+        was_registered = self.is_theme_registered(old_name)
+        if updated_count == 0 and not was_registered:
             raise ValueError(f"主题「{old_name}」不存在或已无关联论文")
+
+        if was_registered:
+            # 目标名是否重名已在上方校验过，这里直接改登记项（不走 register_theme()，
+            # 因为此时论文的 theme 字段已改成新名，register_theme 的重名检查会误判）
+            created_at = next(
+                (i.get("created_at") for i in self._load_registry() if i["name"] == old_name),
+                "",
+            )
+            self.unregister_theme(old_name)
+            self._save_registry(
+                self._load_registry()
+                + [{"name": new_name, "created_at": created_at or datetime.now().isoformat(timespec="seconds")}]
+            )
+
+        # 同步分组归属：分组里存的是主题名字符串，改名后必须同步替换，
+        # 否则该主题会从原文件夹掉到「未分组」（幽灵名还会占位）。
+        groups = self._load_groups()
+        groups_changed = False
+        for g in groups:
+            if old_name in g.theme_names:
+                g.theme_names = [new_name if t == old_name else t for t in g.theme_names]
+                groups_changed = True
+        if groups_changed:
+            self._save_groups(groups)
 
         # 迁移关键词：若目标主题已有关键词，保留目标主题原有配置，不覆盖
         keywords_map = self._load_keywords()
@@ -508,10 +655,35 @@ class ThemeService:
         （论文本身不会被删除，同一篇论文若还归属其他主题，其他主题标签会被保留），
         并移除对应的关键词配置与趋势分析记录。
 
+        对"预建的空主题"（只有登记、没有论文）同样适用：它没有论文要改，
+        这里会同时把登记项与分组归属清理掉，返回 0。
+
         Returns:
             实际被移除该主题标签的论文数量。
         """
         theme = validate_theme_name(theme)
+        was_registered = self.is_theme_registered(theme)
+
+        # 空主题（无论文）时也要能删除：此前若主题不存在，接口会"成功但什么都没做"，
+        # 用户会以为删掉了、但登记项还在列表里。这里显式区分"完全不存在"。
+        if not was_registered:
+            exists_in_papers = False
+            theme_filter_probe = theme_match_sql("theme", "theme")
+            theme_param_probe = theme_match_param(theme)
+            for db_name, engine in self.db_manager.engines.items():
+                try:
+                    with engine.connect() as conn:
+                        if conn.execute(
+                            text(f"SELECT 1 FROM papers WHERE {theme_filter_probe} LIMIT 1"),
+                            {"theme": theme_param_probe},
+                        ).fetchone():
+                            exists_in_papers = True
+                            break
+                except Exception as e:
+                    logger.error(f"检查主题是否存在失败 [{db_name}]: {e}")
+                    continue
+            if not exists_in_papers:
+                raise ValueError(f"主题「{theme}」不存在")
 
         theme_filter = theme_match_sql("theme", "theme")
         theme_param = theme_match_param(theme)
@@ -534,6 +706,11 @@ class ThemeService:
             except Exception as e:
                 logger.error(f"删除主题失败 [{db_name}]: {e}")
                 continue
+
+        # 清理登记项与分组归属：分组里只存主题名，不同步清理的话，
+        # 之后用同名主题重新创建时它会"复活"在原来的文件夹里。
+        self.unregister_theme(theme)
+        self.remove_theme_from_groups(theme)
 
         # 清理关键词配置
         keywords_map = self._load_keywords()
@@ -679,8 +856,23 @@ class ThemeService:
         return True
 
     def assign_theme_to_group(self, theme_name: str, group_id: Optional[str]) -> bool:
-        """将主题移入指定分组（group_id=None 表示移入未分组）"""
+        """将主题移入指定分组（group_id=None 表示移入未分组）
+
+        移入时会校验主题确实存在（有论文在用，或已在注册表里预建）以及目标文件夹存在：
+        分组文件里只存主题名字符串，拼错的名字不会报错也不会显示，只会变成
+        "永远不出现却占位"的幽灵名——等哪天有同名主题创建出来，它会诡异地出现在某个文件夹里。
+        移出（group_id=None）不校验存在性，避免清理历史脏数据时被拦住。
+        """
+        theme_name = validate_theme_name(theme_name)
+        group_id = (group_id or "").strip() or None
+
         groups = self._load_groups()
+        if group_id:
+            if not any(g.id == group_id for g in groups):
+                raise ValueError("目标文件夹不存在")
+            if not any(t.name == theme_name for t in self.get_all_themes()):
+                raise ValueError(f"主题「{theme_name}」不存在")
+
         # 先从所有分组中移除该主题
         for g in groups:
             if theme_name in g.theme_names:

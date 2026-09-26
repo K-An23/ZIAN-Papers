@@ -262,12 +262,14 @@ Compose 会持久化论文库（`db/`）、页面保存的 API 档案和提示�
 
 ### 主题接口
 - `GET /api/v1/themes` - 获取所有主题
+- `POST /api/v1/themes` - 新建（预建）空主题：请求体 `{"name": "...", "keywords": [...]}`
 - `GET /api/v1/themes/{name}/papers` - 获取主题论文
 - `GET /api/v1/themes/{name}/stats` - 获取主题统计
 - 主题分组（文件夹）接口：`GET/POST /api/v1/themes/groups`、`PUT/DELETE /api/v1/themes/groups/{id}`、`PUT /api/v1/themes/{theme}/group`。创建分组请求体支持可选 `parent_id` 用于在文件夹下创建子文件夹（无限层级），`GET /groups` 返回含 `parent_id` 的扁平分组列表，由前端递归渲染。
   - 同一棵分组树也被**主题详情页的「🔄 更改主题」弹窗**复用：该弹窗按文件夹分层展示全部主题（可展开/收起、带主题数与论文数徽标、支持按主题名或文件夹名搜索），默认展开并高亮该论文当前主题所在的文件夹、并给当前主题打「当前」标记；**选择范围仍是全部主题**，可跨文件夹勾选，不限制在某个文件夹内。分组接口不可用时自动退化为扁平列表，保证换主题功能不受影响。
 - `PUT /api/v1/papers/{id}/theme` - 更新论文主题（覆盖式：请求体 `theme` 即该论文的全部主题，多个用 `|` 拼接，空串表示无主题）
-  - **主题由论文承载**：本项目没有独立的主题表，主题列表由论文的 `theme` 字段推导（`theme_service.get_all_themes()`），因此"没有论文挂着的主题"不存在；某主题的最后一篇论文移出后，该主题会自动消失。
+  - **主题默认由论文承载**：主题列表由论文的 `theme` 字段推导（`theme_service.get_all_themes()`），因此"没有任何论文的主题"默认不存在。若需要**先建好空主题、之后再往里放论文**，用 `POST /api/v1/themes` 预建：它会登记进 `backend/db/custom_libraries/theme_registry.json`，登记后立刻出现在主题列表、文件夹树与「更改主题」弹窗里（`paper_count=0`），也可以用 `PUT /api/v1/themes/{name}/group` 先放进文件夹；删除该主题时会同时清理登记项与文件夹归属。
+  - 「主题管理」页左侧目录的 **＋ 主题 / ＋ 文件夹** 两个入口、以及文件夹右键菜单的「🏷️ 在此新建主题（空主题）」对应上述预建能力；空主题卡片会显示"空主题 · 还没有论文"提示。
   - 主题详情页的每张论文卡片上都有内联主题控件：`☑ 本主题` 勾选框（取消勾选 = 把当前主题从该论文的 `theme` 中移除、其他主题保留，论文随即从本页消失并弹出可「撤销」的提示）与 `🔄 主题` 按钮（直接打开上面的文件夹树弹窗做完整多主题编辑，无需先进总结/详情弹窗）。接口失败时勾选自动恢复、卡片保留。
   - 「更改主题」弹窗里的**新增自定义主题**输入框是新建主题的唯一入口：输入名字后按回车（或直接点「确认更改」，未回车的输入同样生效）即写入该论文，保存后新主题立刻出现在主题列表与主题管理页的「未分组」中，可再拖进文件夹；主题名不允许包含分隔符 `|`。
 - 同一批能力已封装为命令行工具（外部 agent 推送论文时建目录用）：见 [主题界面文件夹树的命令行工具](#主题界面文件夹树的命令行工具供外部-agent-建目录)。
@@ -399,6 +401,8 @@ flake8 app/
 scripts\zian.cmd folders create --path "大模型/推理优化"     # 父/子/孙自动补齐中间层
 scripts\zian.cmd folders create --path "大模型" --name "多模态"  # 在已有文件夹下建子文件夹
 scripts\zian.cmd folders list --with-themes                  # 看目录树（含每个文件夹下的主题）
+scripts\zian.cmd themes create "LLM 可解释性"                 # 新建空主题（0 篇论文），之后再放论文
+scripts\zian.cmd themes create "LLM 可解释性" --path "大模型/推理优化" --create  # 建主题同时放进（必要时新建的）文件夹
 scripts\zian.cmd themes assign "LLM Reasoning" --path "大模型/推理优化"
 scripts\zian.cmd folders delete --path "旧目录" --dry-run     # 预演影响范围
 scripts\zian.cmd folders delete --path "旧目录" --yes         # 真正删除
@@ -414,7 +418,12 @@ python scripts/zian.py folders create --path "大模型/推理优化"
 - **只用标准库**：任何 Python 3.8+ 均可运行，不依赖 conda 环境里的三方包（`scripts/zian.cmd` 会依次尝试
   `ZIAN_PYTHON` → conda 环境 `zian-papers` → `python` → `py -3`）。
 - **幂等**：同名文件夹已存在时默认返回成功（`already_exists: true`）而非报错，便于 agent 重复推送；
-  需要「已存在即失败」时加 `--no-ensure`（退出码 4）。
+  需要「已存在即失败」时加 `--no-ensure`（退出码 4）。`themes create` 对已存在的主题默认返回退出码 4，
+  加 `--ensure` 视为成功。
+- **主题与文件夹都支持"先建好再放论文"**：`themes create` 建的是**空主题**（0 篇论文），
+  它同样会被登记为正式主题，可先用 `folders create` + `themes create` 把主题目录搭好，
+  推送论文时再用 `themes assign` 归位；`themes assign` 对不存在的主题名会直接报错并提示改用 `themes create`
+  （避免拼错的名字被写进分组文件变成永不显示的"幽灵主题名"）。
 - **后端地址**：默认自动探测 `http://127.0.0.1:8765`（启动命令端口）与 `.env` 的 `APP_PORT` 中实际可连通者，
   也可用 `--base-url` 或环境变量 `ZIAN_API_BASE` 指定（跨机器调用时指向部署机地址）。
 - **机器可读输出**：任意子命令加 `--json`（放前放后都行）返回 `{ok, command, ...}`，便于 agent 解析。

@@ -14,6 +14,7 @@ from app.models.theme import (
     RenameThemeRequest,
     RenameThemeResult,
     ThemeAnalysisUpdate,
+    ThemeCreate,
     ThemeGroup,
     ThemeGroupAssign,
     ThemeGroupCreate,
@@ -46,6 +47,38 @@ def get_themes(
     """
     themes = service.get_all_themes()
     return APIResponse(data=themes)
+
+
+@router.post("", response_model=APIResponse[ThemeWithKeywords])
+def create_theme(
+    payload: ThemeCreate,
+    service: ThemeService = Depends(get_theme_service),
+):
+    """新建（预建）一个主题——**不要求已经有论文**。
+
+    主题在本系统中由论文的 theme 字段推导，因此"还没有论文的主题"默认不存在；
+    本接口把它登记进 `theme_registry.json`，登记后它会立刻出现在主题列表、文件夹树
+    与「更改主题」弹窗里（paper_count=0），随后即可把论文放进去
+    （卡片勾选 / 「🔄 主题」弹窗 / 主题管理页拖拽）。
+    """
+    try:
+        created = service.register_theme(payload.name)
+    except ValueError as exc:
+        return APIResponse(success=False, message=str(exc), code="CREATE_THEME_FAILED")
+
+    keywords = payload.keywords or []
+    if keywords:
+        keywords_map = service._load_keywords()
+        keywords_map.setdefault(created["name"], keywords)
+        service._save_keywords(keywords_map)
+
+    theme = next(
+        (t for t in service.get_all_themes() if t.name == created["name"]),
+        None,
+    )
+    if theme is None:  # 理论上不会发生，兜底返回最小结构
+        theme = ThemeWithKeywords(id=0, name=created["name"], paper_count=0, keywords=keywords)
+    return APIResponse(data=theme, message=f"主题「{created['name']}」已创建")
 
 
 @router.get("/relationships", response_model=APIResponse[ThemeRelationshipGraph])
@@ -120,7 +153,10 @@ def assign_theme_to_group(
     service: ThemeService = Depends(get_theme_service),
 ):
     """将主题移入指定分组（group_id=null 移入未分组）"""
-    service.assign_theme_to_group(theme_name, payload.group_id)
+    try:
+        service.assign_theme_to_group(theme_name, payload.group_id)
+    except ValueError as exc:
+        return APIResponse(success=False, message=str(exc), code="ASSIGN_THEME_FAILED")
     return APIResponse(
         data={"theme": theme_name, "group_id": payload.group_id},
         message="主题分组已更新",
@@ -284,13 +320,18 @@ def rename_theme(
         affected = service.rename_theme(theme_name, payload.new_name)
     except ValueError as exc:
         return APIResponse(success=False, message=str(exc), code="RENAME_THEME_FAILED")
+    message = (
+        f"主题重命名成功，共更新 {affected} 篇论文"
+        if affected > 0
+        else f"空主题已重命名为「{payload.new_name}」（没有论文需要更新）"
+    )
     return APIResponse(
         data=RenameThemeResult(
             old_name=theme_name,
             new_name=payload.new_name,
             affected_papers=affected,
         ),
-        message=f"主题重命名成功，共更新 {affected} 篇论文",
+        message=message,
     )
 
 
@@ -306,7 +347,12 @@ def delete_theme(
         affected = service.delete_theme(theme_name)
     except ValueError as exc:
         return APIResponse(success=False, message=str(exc), code="DELETE_THEME_FAILED")
+    message = (
+        f"主题删除成功，共清空 {affected} 篇论文的主题标签"
+        if affected > 0
+        else f"空主题「{theme_name}」已删除（没有论文携带该标签）"
+    )
     return APIResponse(
         data=DeleteThemeResult(theme=theme_name, affected_papers=affected),
-        message=f"主题删除成功，共清空 {affected} 篇论文的主题标签",
+        message=message,
     )

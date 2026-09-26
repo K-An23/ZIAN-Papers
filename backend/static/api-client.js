@@ -230,6 +230,18 @@ return apiRequest(`/papers/search?${queryParams.toString()}`);
             return apiRequest('/themes');
         },
 
+        // 新建（预建）空主题：不要求已经有论文，供"先把主题/目录建好、再往里放论文"使用。
+        // 主题由论文的 theme 字段推导，本方法把它登记进后端的 theme_registry.json，
+        // 登记后它会立刻出现在主题列表、文件夹树与「更改主题」弹窗里（paper_count=0）。
+        create: (name, keywords) => {
+            const body = { name };
+            if (Array.isArray(keywords) && keywords.length) body.keywords = keywords;
+            return apiRequest('/themes', {
+                method: 'POST',
+                body: JSON.stringify(body),
+            });
+        },
+
         // 获取主题关联图数据（基于真实共现统计）
         getRelationships: () => {
             return apiRequest('/themes/relationships');

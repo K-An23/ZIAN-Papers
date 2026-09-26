@@ -255,6 +255,14 @@ class Client:
     def list_themes(self) -> List[Dict[str, Any]]:
         return self._request("GET", "/themes") or []
 
+    def create_theme(self, name: str) -> Dict[str, Any]:
+        """新建（预建）空主题：不要求已经有论文。
+
+        主题由论文的 theme 字段推导，本接口把它登记进后端注册表，
+        登记后它立刻出现在主题列表/文件夹树里（paper_count=0），之后即可往里放论文。
+        """
+        return self._request("POST", "/themes", {"name": name})
+
     def assign_theme(self, theme_name: str, group_id: Optional[str]) -> Dict[str, Any]:
         return self._request(
             "PUT",
@@ -776,9 +784,36 @@ def cmd_themes_assign(client: Client, args: argparse.Namespace) -> int:
     if not theme_names:
         raise CliError("请至少提供一个主题名。", EXIT_USAGE)
 
-    group_id = resolve_path(groups, args.path, must_exist=not args.create)
-    path = id_path_index(groups).get(group_id, "/".join(split_path(args.path))) if group_id else ""
-    if group_id is None and args.create:
+    group_id, path = resolve_folder_for_assignment(client, args, groups)
+
+    known = {t.get("name") for t in client.list_themes()}
+    unknown = [name for name in theme_names if name not in known]
+    if unknown:
+        # 后端会拒绝不存在的主题名（避免把拼错的名字写进分组文件变成幽灵名），
+        # 这里提前给出可操作的指引，而不是等接口返回一句"主题不存在"。
+        raise CliError(
+            "以下主题不存在，无法归位：" + "、".join(unknown)
+            + "。可先用 `themes create` 建好空主题，或先推送论文让主题随论文入库自动创建。"
+        )
+    return _apply_assignment(client, args, theme_names, group_id, path)
+
+
+def resolve_folder_for_assignment(
+    client: Client,
+    args: argparse.Namespace,
+    groups: Sequence[Dict[str, Any]],
+) -> tuple:
+    """把 --path 解析成目标文件夹 id；带 --create 时逐层补建中间文件夹。
+
+    返回 (group_id, path)：group_id 为 None 表示未分组。
+    """
+    group_id = resolve_path(groups, args.path, must_exist=not getattr(args, "create", False))
+    path = (
+        id_path_index(groups).get(group_id, "/".join(split_path(args.path)))
+        if group_id
+        else ""
+    )
+    if group_id is None and getattr(args, "create", False):
         parts = [validate_name(p) for p in split_path(args.path)]
         if not parts:
             raise CliError("--path 不能为空。", EXIT_USAGE)
@@ -796,15 +831,72 @@ def cmd_themes_assign(client: Client, args: argparse.Namespace) -> int:
             created_id = child.get("id")
         group_id = created_id
         path = "/".join(parts)
+    return group_id, path
 
-    known = {t.get("name") for t in client.list_themes()}
-    unknown = [name for name in theme_names if name not in known]
-    if unknown:
-        warn(
-            "以下主题当前不存在于主题列表中（接口仍会记录归位，主题通常随论文入库自动创建）："
-            + "、".join(unknown)
+
+def cmd_themes_create(client: Client, args: argparse.Namespace) -> int:
+    """新建（预建）空主题：先把主题建好，之后再往里放论文。
+
+    主题在本系统中由论文的 theme 字段推导，"还没有论文的主题"默认不存在；
+    本命令调用 POST /themes 把它登记为正式主题（paper_count=0），
+    可配合 --path / --create 直接放进（必要时新建）文件夹。
+    """
+    names = [name.strip() for name in args.names if name.strip()]
+    if not names:
+        raise CliError("请至少提供一个主题名。", EXIT_USAGE)
+    bad = [name for name in names if "|" in name]
+    if bad:
+        raise CliError(
+            "主题名不能包含分隔符 '|'（它用于分隔同一篇论文的多个主题）：" + "、".join(bad),
+            EXIT_USAGE,
         )
-    return _apply_assignment(client, args, theme_names, group_id, path)
+
+    existing = {t.get("name") for t in client.list_themes()}
+    created: List[str] = []
+    reused: List[str] = []
+    for name in names:
+        if name in existing:
+            reused.append(name)
+            continue
+        if not args.dry_run:
+            client.create_theme(name)   # 失败（后端拒绝）时 _request 会抛 CliError
+        created.append(name)
+
+    group_id: Optional[str] = None
+    path = ""
+    if getattr(args, "path", None):
+        tree = client.get_groups()
+        groups = tree.get("groups") or []
+        group_id, path = resolve_folder_for_assignment(client, args, groups)
+        if group_id and not args.dry_run:
+            for name in names:
+                client.assign_theme(name, group_id)
+
+    if args.json:
+        emit(
+            args,
+            {
+                "base_url": client.base,
+                "dry_run": bool(args.dry_run),
+                "created": created,
+                "already_exists": reused,
+                "folder": path or None,
+                "group_id": group_id,
+            },
+            [],
+        )
+    else:
+        prefix = "[预演] 将" if args.dry_run else "已"
+        if created:
+            print(f"{prefix}新建空主题（0 篇论文）：{'、'.join(created)}")
+        if reused:
+            print(f"{'这些主题已存在：' if not args.dry_run else '[预演] 已存在：'}{'、'.join(reused)}")
+        if path:
+            print(f"{prefix}放入文件夹：{path}")
+
+    if reused and not created and not args.ensure and not args.dry_run:
+        raise CliError(f"主题已存在：{'、'.join(reused)}", EXIT_ALREADY_EXISTS)
+    return EXIT_OK
 
 
 def cmd_themes_unassign(client: Client, args: argparse.Namespace) -> int:
@@ -855,6 +947,7 @@ def build_parser() -> argparse.ArgumentParser:
             f'  {PROG} folders create --path "大模型/推理优化"\n'
             f'  {PROG} folders create --path "大模型" --name "多模态"\n'
             f"  {PROG} folders list --with-themes\n"
+            f'  {PROG} themes create "LLM 可解释性" --path "大模型/推理优化" --create\n'
             f'  {PROG} themes assign "LLM Reasoning" --path "大模型/推理优化"\n'
             f'  {PROG} folders delete --path "旧目录" --yes\n'
         ),
@@ -933,6 +1026,22 @@ def build_parser() -> argparse.ArgumentParser:
     group_filter.add_argument("--ungrouped", action="store_true", help="只看未分组主题")
     group_filter.add_argument("--grouped", action="store_true", help="只看已归入文件夹的主题")
     p_themes.set_defaults(handler=cmd_themes_list, command="themes.list")
+
+    p_themes_create = themes_sub.add_parser(
+        "create", help="新建（预建）空主题：先把主题建好，之后再往里放论文"
+    )
+    p_themes_create.add_argument("names", nargs="+", help="一个或多个新主题名")
+    p_themes_create.add_argument(
+        "--path", default=None, help='创建后放入该文件夹，如 "大模型/推理优化"'
+    )
+    p_themes_create.add_argument(
+        "--create", action="store_true", help="目标文件夹不存在时自动创建（配合 --path）"
+    )
+    p_themes_create.add_argument(
+        "--ensure", action="store_true", help="主题已存在时视为成功（退出码 0，默认退出码 4）"
+    )
+    p_themes_create.add_argument("--dry-run", action="store_true", help="只预演")
+    p_themes_create.set_defaults(handler=cmd_themes_create, command="themes.create")
 
     p_assign = themes_sub.add_parser("assign", help="把主题移入指定文件夹")
     p_assign.add_argument("names", nargs="+", help="一个或多个主题名")
