@@ -50,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_PATH = os.path.join(HERE, "zian-theme-analysis-state.json")
 
 sys.path.insert(0, BACKEND)
-sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
+sys.path.insert(0, HERE)
 os.chdir(BACKEND)
 
 # 喂给 LLM 的素材上限：论文太多时不能把 100 篇全塞进去（token 与注意力都不划算），
@@ -94,7 +94,6 @@ def log(msg):
 
 
 def connect_ro():
-    sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
     from zian_read import open_zian
     return open_zian()
 

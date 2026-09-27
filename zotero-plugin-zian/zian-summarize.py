@@ -71,7 +71,7 @@ STATE_PATH = os.path.join(HERE, "zian-summarize-state.json")
 PROMPT_PATH = os.path.join(HERE, "prompts", "zian_summary_prompt.txt")
 
 sys.path.insert(0, BACKEND)
-sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
+sys.path.insert(0, HERE)
 os.chdir(BACKEND)
 
 # 八个 section 的键与中文标题（顺序即展示顺序）
@@ -311,7 +311,6 @@ class RateLimiter:
 # ---------------------------------------------------------------- ZIAN 库
 
 def connect():
-    sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
     from zian_read import open_zian
     return open_zian()
 

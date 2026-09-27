@@ -30,7 +30,6 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
 from zian_read import open_zian  # noqa: E402
 
 ZIAN_DB = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
