@@ -44,6 +44,11 @@
     #body code { background: rgba(128,128,128,0.16); padding: 0 3px; border-radius: 3px; }
     #body pre { background: rgba(128,128,128,0.12); padding: 8px; border-radius: 6px; overflow: auto; }
     #body blockquote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid rgba(128,128,128,0.5); opacity: 0.85; }
+    /* 结构化统计块：与下面的调研报告在视觉上分开，避免看成一篇文章 */
+    .statsblock { border: 1px solid rgba(128,128,128,0.45); border-radius: 6px;
+                  padding: 4px 12px 10px; margin: 0 0 18px; background: rgba(128,128,128,0.06); }
+    .stathead { font-size: 12px; opacity: 0.7; margin: 8px 0 4px; }
+    .statsblock .stathead:first-child { font-weight: 600; opacity: 0.85; }
     #status { flex: none; padding: 6px 12px; font-size: 12px; color: #666;
               border-top: 1px solid rgba(128,128,128,0.35); }
   </html:style>
@@ -134,6 +139,7 @@ var ZianTrends = {
 	},
 
 	rows: [],
+	stats: {},
 	current: null,
 
 	init() {
@@ -168,9 +174,38 @@ var ZianTrends = {
 				updated: a.updated_at || "",
 				count: counts[a.theme] === undefined ? null : counts[a.theme],
 			}));
+
+			// 结构化统计（zian-theme-stats.py 写入的 theme_stats）。
+			// 有些主题还没有调研报告、但有结构化统计，也一并列出来 —— 否则
+			// "跑了统计却看不到"会让人以为统计没生效。
+			this.stats = {};
+			try {
+				for (const r of this.query(
+						"SELECT theme, content, generated_at, source_papers FROM theme_stats",
+						["theme", "content", "generated_at", "source_papers"])) {
+					this.stats[r.theme] = r;
+				}
+			}
+			catch (e) {
+				// theme_stats 表还不存在（没跑过 zian-theme-stats.py）→ 静默降级
+				this.stats = {};
+			}
+			const have = new Set(this.rows.map((r) => r.theme));
+			for (const t of Object.keys(this.stats)) {
+				if (!have.has(t)) {
+					this.rows.push({
+						theme: t,
+						content: "",
+						updated: this.stats[t].generated_at || "",
+						count: counts[t] === undefined ? null : counts[t],
+					});
+				}
+			}
+			this.rows.sort((a, b) => String(a.theme).localeCompare(String(b.theme), "zh"));
+
 			side.replaceChildren();
 			if (!this.rows.length) {
-				status.textContent = "ZIAN 的 theme_analysis 表里没有内容。";
+				status.textContent = "ZIAN 的 theme_analysis / theme_stats 表里都没有内容。";
 				return;
 			}
 			for (const r of this.rows) {
@@ -180,14 +215,22 @@ var ZianTrends = {
 				name.textContent = r.theme;
 				const cnt = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
 				cnt.className = "cnt";
-				cnt.textContent = (r.count === null ? "0 篇" : r.count + " 篇")
-					+ " · " + Math.round(r.content.length / 1000) + "k";
+				const bits = [];
+				bits.push(r.count === null ? "0 篇" : r.count + " 篇");
+				if (r.content) {
+					bits.push(Math.round(r.content.length / 1000) + "k");
+				}
+				if (this.stats[r.theme]) {
+					bits.push("统计");
+				}
+				cnt.textContent = bits.join(" · ");
 				d.appendChild(name);
 				d.appendChild(cnt);
 				d.addEventListener("click", () => this.show(r.theme));
 				side.appendChild(d);
 			}
-			status.textContent = "共 " + this.rows.length + " 个主题有调研内容。（左侧点击查看）";
+			status.textContent = "共 " + this.rows.length + " 个主题（" 
+				+ Object.keys(this.stats).length + " 个有结构化统计，点击左侧查看）";
 			if (this.current) {
 				this.show(this.current);
 			}
@@ -202,16 +245,47 @@ var ZianTrends = {
 		const r = this.rows.find((x) => x.theme === theme);
 		const body = document.getElementById("body");
 		const title = document.getElementById("title");
+		body.replaceChildren();
 		if (!r) {
-			body.replaceChildren();
 			title.textContent = theme + "（无调研内容）";
 			return;
 		}
 		title.textContent = theme + (r.count === null ? "" : "（" + r.count + " 篇论文）");
-		body.replaceChildren();
-		const div = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-		div.innerHTML = this.mdToHTML(r.content);
-		body.appendChild(div);
+
+		// 先放结构化统计（模型/方法/指标/数据集的跨论文聚合），再放调研报告。
+		// 顺序理由：聚合统计是"这个主题在研究什么"的速览，调研是长文；
+		// 速览在前更符合"先看结论"的阅读习惯。
+		const st = this.stats ? this.stats[theme] : null;
+		if (st && (st.content || "").trim()) {
+			const box = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			box.className = "statsblock";
+			const h = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			h.className = "stathead";
+			h.textContent = "结构化统计"
+				+ (st.source_papers ? "（覆盖 " + st.source_papers + " 篇做过抽取的论文）" : "")
+				+ (st.generated_at ? "  · 生成于 " + String(st.generated_at).slice(0, 19).replace("T", " ") : "");
+			box.appendChild(h);
+			const inner = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			inner.innerHTML = this.mdToHTML(st.content);
+			box.appendChild(inner);
+			body.appendChild(box);
+		}
+
+		if ((r.content || "").trim()) {
+			const div = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			div.innerHTML = this.mdToHTML(r.content);
+			body.appendChild(div);
+		}
+		else if (!st) {
+			body.appendChild(document.createTextNode("这个主题目前没有调研报告，也没有结构化统计。"));
+		}
+		else {
+			const note = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			note.className = "stathead";
+			note.textContent = "（这个主题还没有调研报告，只有上面的结构化统计）";
+			body.appendChild(note);
+		}
+
 		for (const el of document.querySelectorAll(".theme")) {
 			el.classList.toggle("active", el.firstChild && el.firstChild.textContent === theme);
 		}

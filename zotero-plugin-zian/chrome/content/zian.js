@@ -30,12 +30,26 @@ const ZIAN_PAPER_COLS = [
 	"extraction_status", "summary_provider", "summary_model_name",
 	"general_phenomena", "method_solutions_json",
 	"manual_phenomena", "manual_solutions",
+	// 八点总结的结构化产物（发现式读取：老库没有这列时自动降级，不会报错）
+	"extraction_data",
 ];
 
 const ZIAN_EXTRACT_COLS = [
 	"extraction_status", "extraction_error", "summary_provider", "summary_model_name",
 	"general_phenomena", "method_solutions_json", "manual_phenomena", "manual_solutions",
 	"citation_source", "global_sync_status", "global_synced_at",
+];
+
+/**
+ * 结构化统计的四类元数据（与后端 `paper_extractor.METADATA_TYPES` 一一对应：
+ * experimental_model / baseline_method / evaluation_metric / dataset）。
+ * 这正是路线图里「实验模型、对比方法、评估指标、数据集」要展示的内容。
+ */
+const STAT_KINDS = [
+	{ type: "experimental_model", label: "实验模型" },
+	{ type: "baseline_method", label: "对比方法" },
+	{ type: "evaluation_metric", label: "评估指标" },
+	{ type: "dataset", label: "数据集" },
 ];
 
 // 注：这里原本有一个 BODY_XHTML 常量（注册为 bodyXHTML），已删除——它是过期死代码：
@@ -379,6 +393,9 @@ var ZIAN = {
 		}
 		this.closeDB();
 		this._cache.clear();
+		// 表结构缓存也要清：用户可能刚跑过 zian-summarize.py（它会给 papers 加 extraction_data 列），
+		// 不清的话本次会话还在用旧的列清单，新列永远读不到。
+		this._paperCols = null;
 	},
 
 	injectFTL(win) {
@@ -462,6 +479,7 @@ var ZIAN = {
 					this.setText(target, ".zian-summary", "");
 					this.clear(target, ".zian-themes");
 					this.clear(target, ".zian-extract");
+					this.clear(target, ".zian-stats");
 					this.setText(target, ".zian-note", "");
 				}
 				catch (e) {
@@ -713,6 +731,13 @@ var ZIAN = {
 		s3.appendChild(this.el(doc, "div", "", "", "zian-extract"));
 		root.appendChild(s3);
 
+		// 结构化统计（实验模型 / 对比方法 / 评估指标 / 数据集）。
+		// 数据来自 zian-summarize.py 写入的 extraction_data；没有内容时整块隐藏。
+		const s4 = this.el(doc, "div", "", null, "zian-stats-wrap");
+		s4.appendChild(this.el(doc, "div", "font-weight:500;margin-bottom:4px;", "结构化统计"));
+		s4.appendChild(this.el(doc, "div", "", "", "zian-stats"));
+		root.appendChild(s4);
+
 		// 说明：这里原本有一行「刷新 / 写入／更新笔记 / 同步主题到 ZIAN」按钮，
 		// 已删除——三个都只是重复自动行为，属于纯冗余（删掉不损失任何能力）：
 		//   · 刷新            → 每次打开论文都会 onAsyncRender 重新取数（缓存 TTL 30s），不需要手动刷
@@ -963,15 +988,45 @@ var ZIAN = {
 		return null;
 	},
 
+	/**
+	 * 找出 ZIAN 的 papers 表里**实际存在**的列，用来拼 SELECT。
+	 *
+	 * 为什么不能硬编码：`extraction_data` 是后来加的列。用户的库里可能还没有它
+	 * （没跑过 zian-summarize.py 的库就没有），硬编码 SELECT 会直接报
+	 * "no such column"，把整篇论文的展示全弄挂。所以先问一次表结构再拼 SQL，
+	 * 并且缓存下来（表结构不会在会话中途变）。
+	 */
+	async paperColumns() {
+		if (this._paperCols) {
+			return this._paperCols;
+		}
+		let have = null;
+		try {
+			const rows = await this.query("PRAGMA table_info(papers)", {}, ["name"]);
+			have = new Set(rows.map((r) => String(r.name)));
+		}
+		catch (e) {
+			this.d("paperColumns：取表结构失败，退回全量列名 -> " + ((e && e.message) ? e.message : e));
+		}
+		this._paperCols = have
+			? ZIAN_PAPER_COLS.filter((c) => have.has(c))
+			: ZIAN_PAPER_COLS.slice();
+		this._paperColsAll = ZIAN_PAPER_COLS.slice();
+		return this._paperCols;
+	},
+
 	async findPaper(item) {
-		const COLS = ZIAN_PAPER_COLS.join(", ");
+		const cols = await this.paperColumns();
+		const COLS = cols.join(", ");
+		// 注意：query() 的第三参数决定从 row 里取哪些键，必须用同一份列名
+		const proj = cols;
 
 		const arxivId = this.extractArxivId(item);
 		if (arxivId) {
 			const rows = await this.query(
 				"SELECT " + COLS + " FROM papers WHERE id = :pid LIMIT 1",
 				{ pid: arxivId },
-				ZIAN_PAPER_COLS
+				proj
 			);
 			if (rows.length) {
 				return { paper: this.paperFromRow(rows[0]), via: "arXiv ID " + arxivId };
@@ -990,7 +1045,7 @@ var ZIAN = {
 			const rows = await this.query(
 				"SELECT " + COLS + " FROM papers WHERE title = :t LIMIT 1",
 				{ t: title },
-				ZIAN_PAPER_COLS
+				proj
 			);
 			if (rows.length) {
 				return { paper: this.paperFromRow(rows[0]), via: "标题精确匹配" };
@@ -1000,7 +1055,7 @@ var ZIAN = {
 				const rows2 = await this.query(
 					"SELECT " + COLS + " FROM papers WHERE title LIKE :t LIMIT 1",
 					{ t: "%" + frag + "%" },
-					ZIAN_PAPER_COLS
+					proj
 				);
 				if (rows2.length) {
 					return { paper: this.paperFromRow(rows2[0]), via: "标题模糊匹配" };
@@ -1035,7 +1090,81 @@ var ZIAN = {
 			methodSolutionsJson: r.method_solutions_json || "",
 			manualPhenomena: r.manual_phenomena || "",
 			manualSolutions: r.manual_solutions || "",
+			// 八点总结的结构化产物（extraction_data，JSON 文本；老库没有这列时为 undefined）
+			extractionData: r.extraction_data || "",
+			stats: this.parseExtractionData(r.extraction_data),
 		};
+	},
+
+	/**
+	 * 解析 `extraction_data`（zian-summarize.py 写入的 JSON）。
+	 *
+	 * 结构：{"sections": {八点...}, "extract": {metadata/core_question/general_phenomena/method_solutions},
+	 *        "meta": {model/at/source}}
+	 *
+	 * 与 parseMethodSolutions 同样的原则：**解析失败一律降级为"没有结构化数据"，绝不抛错**。
+	 * 面板渲染不能因为一个字段的格式问题整块挂掉。
+	 */
+	parseExtractionData(raw) {
+		const empty = { sections: {}, byKind: {}, source: "", model: "", at: "" };
+		if (!raw) {
+			return empty;
+		}
+		let d = null;
+		try {
+			d = typeof raw === "string" ? JSON.parse(raw) : raw;
+		}
+		catch (e) {
+			return empty;
+		}
+		if (!d || typeof d !== "object") {
+			return empty;
+		}
+		const ext = (d.extract && typeof d.extract === "object") ? d.extract : {};
+		const byKind = {};
+		for (const k of STAT_KINDS) {
+			byKind[k.type] = [];
+		}
+		const md = Array.isArray(ext.metadata) ? ext.metadata : [];
+		const seen = {};
+		for (const it of md) {
+			if (!it || typeof it !== "object") {
+				continue;
+			}
+			const t = String(it.type || "").trim();
+			const n = String(it.name || "").trim();
+			if (!t || !n || !byKind[t]) {
+				continue;
+			}
+			// 去重（模型有时会把同一个模型列两次）
+			const key = t + "\u0000" + n.toLowerCase();
+			if (seen[key]) {
+				continue;
+			}
+			seen[key] = 1;
+			byKind[t].push(n);
+		}
+		const meta = (d.meta && typeof d.meta === "object") ? d.meta : {};
+		return {
+			sections: (d.sections && typeof d.sections === "object") ? d.sections : {},
+			byKind: byKind,
+			source: String(meta.source || ""),
+			model: String(meta.model || ""),
+			at: String(meta.at || ""),
+		};
+	},
+
+	/** 结构化统计里某一类是否真的有内容 */
+	statsHasAny(stats) {
+		if (!stats || !stats.byKind) {
+			return false;
+		}
+		for (const k of STAT_KINDS) {
+			if ((stats.byKind[k.type] || []).length) {
+				return true;
+			}
+		}
+		return false;
 	},
 
 	/**
@@ -1978,6 +2107,76 @@ var ZIAN = {
 		return { ok: true };
 	},
 
+	/* ------------------------------------------------- 结构化统计（模型/方法/指标/数据集） */
+
+	/**
+	 * 渲染「结构化统计」区：实验模型 / 对比方法 / 评估指标 / 数据集。
+	 *
+	 * 为什么单独一块而不是塞进「AI 抽取」：这一块是**可枚举、可跨论文聚合**的
+	 * 实体名（模型名、数据集名…），路线图里明确要求"在下面展示"，
+	 * 而且后面要按主题做聚合统计（哪些模型在这个主题里被反复用作 baseline）。
+	 * 混在自由文本里就没法聚合了。
+	 *
+	 * 数据来源是 zian-summarize.py 写进 `extraction_data` 的 metadata，
+	 * 与后端 `paper_extractor.METADATA_TYPES` 一一对应。
+	 */
+	renderStats(body, doc, paper) {
+		const wrapEl = body.querySelector(".zian-stats");
+		if (!wrapEl) {
+			return;
+		}
+		const box = this.clear(body, ".zian-stats");
+		if (!box) {
+			return;
+		}
+		const outer = body.querySelector(".zian-stats-wrap");
+		const stats = paper && paper.stats;
+
+		if (!this.statsHasAny(stats)) {
+			if (outer) {
+				outer.style.display = "none";
+			}
+			return;
+		}
+		if (outer) {
+			outer.style.display = "";
+		}
+
+		for (const kind of STAT_KINDS) {
+			const items = (stats.byKind[kind.type] || []);
+			if (!items.length) {
+				continue;
+			}
+			const head = this.el(doc, "div", "margin-top:4px;font-size:11px;opacity:0.65;",
+				kind.label + "（" + items.length + "）：");
+			box.appendChild(head);
+			const ul = this.el(doc, "div", "padding-left:2px;");
+			for (const name of items.slice(0, 16)) {
+				const li = this.el(doc, "div",
+					"font-size:11px;opacity:0.85;margin-bottom:2px;word-break:break-word;", "· " + name);
+				ul.appendChild(li);
+			}
+			if (items.length > 16) {
+				ul.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.6;",
+					"另有 " + (items.length - 16) + " 项未显示。"));
+			}
+			box.appendChild(ul);
+		}
+
+		// 来源与模型：只有带全文总结的才有，用来判断"这条统计可不可信"
+		const bits = [];
+		if (stats.source) {
+			bits.push(stats.source.indexOf("full_text") === 0 ? "基于全文" : "仅标题+摘要");
+		}
+		if (stats.model) {
+			bits.push(stats.model);
+		}
+		if (bits.length) {
+			box.appendChild(this.el(doc, "div", "margin-top:4px;font-size:11px;opacity:0.55;",
+				"来源：" + bits.join(" · ")));
+		}
+	},
+
 	async renderContent({ body, doc, item, setSectionSummary }) {
 		if (!item || !item.isRegularItem || !item.isRegularItem()) {
 			return;
@@ -1988,6 +2187,7 @@ var ZIAN = {
 			this.setText(body, ".zian-summary", "");
 			this.clear(body, ".zian-themes");
 			this.clear(body, ".zian-extract");
+			this.clear(body, ".zian-stats");
 			this.setText(body, ".zian-note", "");
 			return;
 		}
@@ -2016,6 +2216,7 @@ var ZIAN = {
 			this.setText(body, ".zian-summary", "");
 			this.clear(body, ".zian-themes");
 			this.clear(body, ".zian-extract");
+			this.clear(body, ".zian-stats");
 			this.setText(body, ".zian-note", "");
 			this.flushDiag();
 			return;
@@ -2062,6 +2263,9 @@ var ZIAN = {
 
 		// AI 抽取区（ZIAN 里 AI 抽出来的结构化内容；Zotero 装不下这些字段，只能在这里看/改）
 		this.renderExtract(body, doc, paper, item);
+
+		// 结构化统计（实验模型 / 对比方法 / 评估指标 / 数据集）
+		this.renderStats(body, doc, paper);
 
 		// 主题
 		const wrap = this.clear(body, ".zian-themes");
@@ -2597,6 +2801,30 @@ var ZIAN = {
 		//   2. 它会被自动写进每篇论文的笔记，用户每次打开都看到一大段与本人无关的统计
 		//   3. 主题层面的趋势/统计属于"主题视图"的内容，应该在面板上按主题看，而不是塞进每篇论文的笔记
 		// 若将来需要主题分析，做成面板上的独立展示区（见 ARCHITECTURE.md 的 Phase 4）。
+
+		// 3) 结构化统计（实验模型 / 对比方法 / 评估指标 / 数据集）
+		//    路线图里明确要求"在下面展示"这些结构化统计。放在 AI 总结之后，
+		//    因为它是更好检索的实体名清单（模型名/数据集名），适合放在末尾速查。
+		if (paper && this.statsHasAny(paper.stats)) {
+			h += "<h2>结构化统计</h2>";
+			for (const kind of STAT_KINDS) {
+				const items = (paper.stats.byKind[kind.type] || []);
+				if (!items.length) {
+					continue;
+				}
+				h += "<p><strong>" + kind.label + "</strong>：" + this.escapeHTML(items.join("、")) + "</p>";
+			}
+			const src = [];
+			if (paper.stats.source) {
+				src.push(paper.stats.source.indexOf("full_text") === 0 ? "基于全文抽取" : "基于标题+摘要抽取");
+			}
+			if (paper.stats.model) {
+				src.push(paper.stats.model);
+			}
+			if (src.length) {
+				h += "<p><em>来源：" + this.escapeHTML(src.join(" · ")) + "</em></p>";
+			}
+		}
 
 		h += "<hr/><p><em>由 ZIAN-Papers 插件写入。论文的字段与主题以 ZIAN 库为准；"
 			+ "在 Zotero 里拖动论文换文件夹即改变它的主题，插件会自动写回（只增改、不删除论文）。</em></p>";
@@ -3717,6 +3945,235 @@ var ZIAN = {
 		}
 	},
 
+	/* ------------------------------------------- 外部论文库检索（Phase 6） */
+
+	/**
+	 * 打开「检索外部论文库」窗口。
+	 *
+	 * 设计：**插件不自己发网络请求**。arXiv 有硬限流（实测连发几次就 406/429，
+	 * 换 UA 完全没用），节流与退避集中放在执行器一侧才好控制；而且写 ZIAN
+	 * 本来就只有执行器能做。所以窗口 → 写请求文件 → 执行器处理 → 读结果文件。
+	 */
+	openSearch(win) {
+		try {
+			const w = win || Zotero.getMainWindow();
+			w.openDialog("chrome://zian-papers/content/search.xhtml", "zian-search",
+				"chrome,centerscreen,resizable,width=900,height=700",
+				{ ZIAN: this });
+			this.d("已打开外部检索窗口");
+		}
+		catch (e) {
+			this.d("openSearch 失败: " + e);
+			this.alert(win || Zotero.getMainWindow(), "打开检索窗口失败：" + ((e && e.message) ? e.message : e));
+		}
+	},
+
+	externalPath(name) {
+		try {
+			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
+			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
+			return dir + sep + name;
+		}
+		catch (e) {
+			return null;
+		}
+	},
+
+	/**
+	 * 调执行器做一次外部检索。
+	 * 写请求文件 → 轮询结果文件 → 返回结果对象。
+	 */
+	async searchExternal(query, source, max) {
+		const reqPath = this.externalPath("zian-arxiv-request.json");
+		const resPath = this.externalPath("zian-arxiv-result.json");
+		if (!reqPath || !resPath) {
+			return { ok: false, error: "拿不到 profile 目录" };
+		}
+		// 请求带唯一 ts：用它判断"结果是不是我这次请求的"，避免读到上一次的旧结果
+		const ts = Date.now();
+		const payload = { ts: ts, action: "search", query: query, source: source || "auto", max: max || 20 };
+		await Zotero.File.putContentsAsync(reqPath, JSON.stringify(payload, null, 1));
+		this.d("外部检索请求已写入: " + query + " source=" + payload.source);
+
+		const deadline = Date.now() + 120000;
+		while (Date.now() < deadline) {
+			await new Promise((r) => setTimeout(r, 700));
+			let got = null;
+			try {
+				const f = Zotero.File.pathToFile(resPath);
+				if (typeof f.exists === "function" && !f.exists()) {
+					continue;
+				}
+				got = JSON.parse(Zotero.File.getContents(resPath));
+			}
+			catch (e) {
+				continue;
+			}
+			if (got && got.requestTs === ts) {
+				this.d("外部检索结果返回: " + (got.ok ? (got.count + " 条") : ("失败 " + got.error)));
+				return got;
+			}
+		}
+		return { ok: false, error: "等待执行器超时（120 秒）。请确认执行器在跑：start-executor.ps1" };
+	},
+
+	/** 把选中的外部论文写进 ZIAN（由执行器落库）。 */
+	async importExternal(papers, theme) {
+		const reqPath = this.externalPath("zian-arxiv-request.json");
+		const resPath = this.externalPath("zian-arxiv-result.json");
+		if (!reqPath || !resPath) {
+			return { ok: false, error: "拿不到 profile 目录" };
+		}
+		const ts = Date.now();
+		const payload = { ts: ts, action: "import", papers: papers, theme: theme || "" };
+		await Zotero.File.putContentsAsync(reqPath, JSON.stringify(payload, null, 1));
+		const deadline = Date.now() + 180000;
+		while (Date.now() < deadline) {
+			await new Promise((r) => setTimeout(r, 700));
+			let got = null;
+			try {
+				const f = Zotero.File.pathToFile(resPath);
+				if (typeof f.exists === "function" && !f.exists()) {
+					continue;
+				}
+				got = JSON.parse(Zotero.File.getContents(resPath));
+			}
+			catch (e) {
+				continue;
+			}
+			if (got && got.requestTs === ts) {
+				this.d("外部导入完成: 新增 " + got.added + " 更新 " + got.updated + " 跳过 " + got.skipped);
+				return got;
+			}
+		}
+		return { ok: false, error: "等待执行器超时（180 秒）" };
+	},
+
+	/**
+	 * 把刚导入 ZIAN 的论文**同时建到 Zotero**（Phase 6 的最后一公里）。
+	 *
+	 * 为什么要这一步：只写进 ZIAN 库的话，用户在 Zotero 里看不到它们，
+	 * 还得等下一次导入脚本才出现。这里直接把条目建好、挂到该主题对应的
+	 * 文件夹下（主题名 A·B → 文件夹 A/B，与 createMissingThemeFolders 的约定一致）。
+	 *
+	 * 身份标记：extra 里写 `ZIAN:<id>`，与既有条目完全一致，
+	 * 所以插件后续的主题同步、笔记写入都会照常认它。
+	 */
+	async mirrorPapersToZotero(papers, theme) {
+		let created = 0;
+		let failed = 0;
+		let root = null;
+		try {
+			root = await this.resolveScopeAsync();
+		}
+		catch (e) {}
+		if (!root) {
+			return { created: 0, failed: papers.length, reason: "未找到 ZIAN-Papers 作用域根" };
+		}
+
+		// 主题 → 文件夹链：A·B → [A, B]
+		let targetCol = root.id;
+		if (theme) {
+			await this.refreshCollectionIndex();
+			const segs = String(theme).split("·").map((s) => s.trim()).filter(Boolean);
+			let pid = root.id;
+			for (const seg of segs) {
+				let hit = this.findChildByName(pid, seg);
+				if (hit === null) {
+					let parentObj = this.col(pid);
+					if (!parentObj) {
+						parentObj = await Zotero.Collections.getAsync(pid);
+					}
+					if (!parentObj) {
+						break;
+					}
+					const col = await this.createCollection(parentObj, seg);
+					if (!col) {
+						break;
+					}
+					await this.refreshCollectionIndex();
+					hit = col.id;
+				}
+				pid = hit;
+			}
+			targetCol = pid;
+		}
+
+		for (const p of papers) {
+			try {
+				const zid = (p.id || "").trim();
+				if (!zid) {
+					failed++;
+					continue;
+				}
+				// 已经从 ZIAN 读一次，拿到干净字段（前端搜到的可能是 arXiv 原始值）
+				let paper = null;
+				try {
+					const rows = await this.query(
+						"SELECT " + (await this.paperColumns()).join(", ") + " FROM papers WHERE id = :pid LIMIT 1",
+						{ pid: zid }, await this.paperColumns());
+					if (rows.length) {
+						paper = this.paperFromRow(rows[0]);
+					}
+				}
+				catch (e) {}
+
+				const it = new Zotero.Item("preprint");
+				it.libraryID = Zotero.Libraries.userLibraryID;
+				const title = (paper && paper.title) || p.title || zid;
+				it.setField("title", title);
+				const abs = (paper && paper.abstract) || p.abstract || "";
+				if (abs) {
+					it.setField("abstractNote", abs);
+				}
+				const year = (paper && paper.year) || p.year;
+				if (year) {
+					it.setField("date", String(year));
+				}
+				const doi = (paper && paper.doi) || p.doi || "";
+				if (doi) {
+					it.setField("DOI", doi);
+				}
+				else if (/^\d{4}\.\d{4,5}$/.test(zid)) {
+					it.setField("DOI", "10.48550/arXiv." + zid);
+				}
+				it.setField("url", "https://arxiv.org/abs/" + zid);
+				try {
+					it.setField("repository", "arXiv");
+					it.setField("archiveID", "arXiv:" + zid);
+					it.setField("libraryCatalog", "arXiv.org");
+					it.setField("language", "en");
+				}
+				catch (e) {
+					// 某些 Zotero 版本的 preprint 类型字段名不同，缺字段不该让整条失败
+				}
+				// 身份标记：与既有条目完全一致，插件后续照常认它
+				it.setField("extra", this.MARK_ITEM + zid
+					+ (theme ? "\nZIAN-THEME:" + theme : ""));
+				await it.saveTx();
+				if (targetCol) {
+					const colObj = this.col(targetCol) || await Zotero.Collections.getAsync(targetCol);
+					if (colObj) {
+						colObj.addItem(it.id);
+						await colObj.saveTx();
+					}
+				}
+				created++;
+			}
+			catch (e) {
+				failed++;
+				this.d("镜像到 Zotero 失败 " + (p && p.id) + ": " + ((e && e.message) ? e.message : e));
+			}
+		}
+		this.d("镜像到 Zotero 完成：新建 " + created + "，失败 " + failed + "，主题=" + (theme || "(无)"));
+		this.flushDiag();
+		try {
+			await this.refreshCollectionIndex();
+		}
+		catch (e) {}
+		return { created: created, failed: failed };
+	},
+
 	openPrefs(win) {
 		try {
 			const w = win || Zotero.getMainWindow();
@@ -3782,6 +4239,7 @@ var ZIAN = {
 			});
 
 			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
+			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
 
 			mk("zian-tools-synctheme", "ZIAN：同步主题到 ZIAN（先预览）", async () => {
 				await this.submitThemeSync(win);

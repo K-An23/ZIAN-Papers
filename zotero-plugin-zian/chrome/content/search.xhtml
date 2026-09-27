@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<!--
+  外部论文库检索（Phase 6）。
+
+  · 检索：写 requests/zian-arxiv-request.json，由 zian-apply.py（执行器）处理，
+    结果读 requests/zian-arxiv-result.json。**不让插件自己发起网络请求**，
+    因为 arXiv 有严格限流（实测连发几次就 406/429），把节流与退避
+    集中放在执行器一侧才好控制。
+  · 导入：选主题 → 写入 ZIAN → 插件把条目建到 Zotero 对应的主题文件夹下。
+    这样"检索到的东西"能直接进 Zotero 的 ZIAN-Papers 区，不需要再手工搬运。
+-->
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+	<meta charset="utf-8" />
+	<title>ZIAN：检索外部论文库</title>
+	<style>
+		:root { color-scheme: light dark; }
+		body { font: 13px/1.5 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; padding: 10px 12px; }
+		.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+		input[type=text], select { font: inherit; padding: 4px 6px; }
+		#q { flex: 1 1 260px; min-width: 200px; }
+		button { font: inherit; padding: 4px 12px; cursor: pointer; }
+		#status { opacity: .75; font-size: 12px; min-height: 1.4em; margin: 6px 0; }
+		#list { margin-top: 4px; }
+		.item { padding: 6px 4px; border-bottom: 1px solid rgba(128,128,128,.25); display: flex; gap: 8px; }
+		.item input { margin-top: 3px; }
+		.t { font-weight: 600; }
+		.m { opacity: .7; font-size: 12px; }
+		.ab { opacity: .8; font-size: 12px; margin-top: 2px; }
+		.src { font-size: 11px; padding: 0 5px; border: 1px solid rgba(128,128,128,.5); border-radius: 8px; opacity: .8; }
+		.hint { opacity: .65; font-size: 12px; }
+		#foot { margin-top: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+		        border-top: 1px solid rgba(128,128,128,.3); padding-top: 8px; }
+	</style>
+</head>
+<body>
+	<div class="row">
+		<input type="text" id="q" placeholder="关键词（先查本地 ZIAN 的 16.8 万篇，不够再打 arXiv）" />
+		<select id="src">
+			<option value="auto">自动（本地优先）</option>
+			<option value="zian">只查本地 ZIAN</option>
+			<option value="arxiv">只查 arXiv（慢，有限流）</option>
+		</select>
+		<button id="go">检索</button>
+	</div>
+	<div id="status"></div>
+	<div id="list"></div>
+	<div id="foot">
+		<span>导入到主题：</span>
+		<select id="theme"></select>
+		<label><input type="checkbox" id="mirror" checked /> 同时建到 Zotero 对应文件夹</label>
+		<button id="import">导入选中项</button>
+		<span class="hint" id="sel">已选 0 项</span>
+	</div>
+
+	<script type="application/javascript">
+		/* 这个窗口由 bootstrap 注入 ZIAN 对象；独立打开时给个明确提示而不是白屏 */
+		const Z = window.arguments && window.arguments[0] && window.arguments[0].ZIAN
+			? window.arguments[0].ZIAN : null;
+
+		const el = (id) => document.getElementById(id);
+		const state = { papers: [], selected: new Set(), busy: false };
+
+		function setStatus(t) { el("status").textContent = t || ""; }
+
+		function renderList() {
+			const box = el("list");
+			box.replaceChildren();
+			state.papers.forEach((p, i) => {
+				const row = document.createElement("div");
+				row.className = "item";
+				const cb = document.createElement("input");
+				cb.type = "checkbox";
+				cb.checked = state.selected.has(i);
+				cb.addEventListener("change", () => {
+					if (cb.checked) { state.selected.add(i); } else { state.selected.delete(i); }
+					el("sel").textContent = "已选 " + state.selected.size + " 项";
+				});
+				row.appendChild(cb);
+
+				const body = document.createElement("div");
+				const t = document.createElement("div");
+				t.className = "t";
+				t.textContent = p.title || "(无标题)";
+				body.appendChild(t);
+
+				const m = document.createElement("div");
+				m.className = "m";
+				const bits = [];
+				if (p.id) { bits.push(p.id); }
+				if (p.year) { bits.push(String(p.year)); }
+				if (p.in_zian) { bits.push("已在 ZIAN"); }
+				if (p.theme) { bits.push("主题：" + p.theme); }
+				m.textContent = bits.join(" · ");
+				const sp = document.createElement("span");
+				sp.className = "src";
+				sp.textContent = p.source === "arxiv" ? "arXiv" : "本地";
+				m.appendChild(document.createTextNode(" "));
+				m.appendChild(sp);
+				body.appendChild(m);
+
+				if (p.abstract) {
+					const ab = document.createElement("div");
+					ab.className = "ab";
+					ab.textContent = p.abstract.length > 260 ? (p.abstract.slice(0, 260) + "…") : p.abstract;
+					body.appendChild(ab);
+				}
+				row.appendChild(body);
+				box.appendChild(row);
+			});
+		}
+
+		async function doSearch() {
+			if (state.busy) { return; }
+			const q = el("q").value.trim();
+			if (!q) { setStatus("请输入关键词"); return; }
+			if (!Z) { setStatus("插件对象不可用（请从 Zotero 的工具菜单打开本窗口）"); return; }
+			state.busy = true;
+			setStatus("检索中…（本地检索很快；打 arXiv 会受 3 秒/次限流，请耐心）");
+			try {
+				const res = await Z.searchExternal(q, el("src").value, 30);
+				state.papers = res.papers || [];
+				state.selected.clear();
+				el("sel").textContent = "已选 0 项";
+				renderList();
+				if (!res.ok) {
+					setStatus("检索失败：" + (res.error || "未知原因"));
+				}
+				else if (res.partial) {
+					setStatus("共 " + state.papers.length + " 条（本地结果；arXiv 部分失败：" + (res.remoteError || "") + "）");
+				}
+				else {
+					setStatus("共 " + state.papers.length + " 条");
+				}
+			}
+			catch (e) {
+				setStatus("检索出错：" + (e && e.message ? e.message : e));
+			}
+			state.busy = false;
+		}
+
+		async function doImport() {
+			if (state.busy) { return; }
+			if (!state.selected.size) { setStatus("请先勾选要导入的论文"); return; }
+			if (!Z) { setStatus("插件对象不可用"); return; }
+			const theme = el("theme").value;
+			const papers = Array.from(state.selected).map((i) => state.papers[i]);
+			state.busy = true;
+			setStatus("导入中…（写入 ZIAN 后由执行器落库）");
+			try {
+				const res = await Z.importExternal(papers, theme);
+				if (res && res.ok) {
+					let extra = "";
+					if (el("mirror").checked && papers.length) {
+						const m = await Z.mirrorPapersToZotero(papers, theme);
+						extra = "；已建到 Zotero：" + m.created + " 条" + (m.failed ? ("（失败 " + m.failed + "）") : "");
+					}
+					setStatus("已提交（新增 " + res.added + "，更新 " + res.updated + "，跳过 " + res.skipped + "）" + extra);
+				}
+				else {
+					setStatus("导入失败：" + ((res && res.error) || "未知原因"));
+				}
+			}
+			catch (e) {
+				setStatus("导入出错：" + (e && e.message ? e.message : e));
+			}
+			state.busy = false;
+		}
+
+		async function init() {
+			el("go").addEventListener("click", doSearch);
+			el("import").addEventListener("click", doImport);
+			el("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { doSearch(); } });
+			if (!Z) {
+				setStatus("插件对象不可用：请从 Zotero 的「工具 → ZIAN：检索外部论文库…」打开本窗口。");
+				return;
+			}
+			try {
+				const themes = await Z.allZianThemes();
+				const sel = el("theme");
+				sel.replaceChildren();
+				const none = document.createElement("option");
+				none.value = "";
+				none.textContent = "（不设主题）";
+				sel.appendChild(none);
+				for (const t of themes) {
+					const o = document.createElement("option");
+					o.value = t;
+					o.textContent = t;
+					sel.appendChild(o);
+				}
+				setStatus("主题列表已载入（" + themes.length + " 个）。输入关键词开始检索。");
+			}
+			catch (e) {
+				setStatus("载入主题失败：" + (e && e.message ? e.message : e));
+			}
+		}
+
+		document.addEventListener("DOMContentLoaded", init);
+	</script>
+</body>
+</html>

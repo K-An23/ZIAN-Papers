@@ -370,6 +370,88 @@ const FIELDS = ctx.__EDIT_FIELDS;
 	check("textarea 里是人工值，不是 JSON 原文",
 		editor3.children.find((c) => c.tagName === "TEXTAREA").value === "人工方案");
 
+	console.log("8) extraction_data 解析：结构化统计的四类（模型/方法/指标/数据集）");
+	check("空值 → 空结果且不抛错", (function () {
+		const s = Z.parseExtractionData("");
+		return s && s.byKind && Z.statsHasAny(s) === false;
+	})());
+	check("坏 JSON → 降级为空结果，绝不抛错", (function () {
+		try {
+			const s = Z.parseExtractionData("{不是合法 json");
+			return Z.statsHasAny(s) === false;
+		}
+		catch (e) {
+			return false;
+		}
+	})());
+	const good = JSON.stringify({
+		sections: { method: "做法", metrics_findings: "结论" },
+		extract: {
+			metadata: [
+				{ type: "experimental_model", name: "ViT-B/16 CLIP" },
+				{ type: "experimental_model", name: "vit-b/16 clip" },
+				{ type: "baseline_method", name: "zero-shot CLIP" },
+				{ type: "evaluation_metric", name: "Acc@1" },
+				{ type: "dataset", name: "ImageNet" },
+				{ type: "unknown_type", name: "应被忽略" },
+				{ type: "dataset", name: "" },
+				null,
+			],
+		},
+		meta: { source: "full_text", model: "deepseek-v4-flash", at: "2026-09-27T18:07:18" },
+	});
+	const st = Z.parseExtractionData(good);
+	check("识别出四类都有内容", Z.statsHasAny(st) === true);
+	check("实验模型 2 个（大小写不同的重复项被去重）",
+		st.byKind.experimental_model.length === 1 && st.byKind.experimental_model[0] === "ViT-B/16 CLIP",
+		JSON.stringify(st.byKind.experimental_model));
+	check("对比方法 / 评估指标 / 数据集各 1 个",
+		st.byKind.baseline_method.length === 1 && st.byKind.evaluation_metric.length === 1
+		&& st.byKind.dataset.length === 1, JSON.stringify(st.byKind));
+	check("未知 type 与空 name 被忽略", st.byKind.unknown_type === undefined);
+	check("source / model / at 被取出（用于标注可信度）",
+		st.source === "full_text" && st.model === "deepseek-v4-flash" && st.at.indexOf("2026-09-27") === 0,
+		JSON.stringify([st.source, st.model, st.at]));
+
+	console.log("9) 笔记里也带上结构化统计（路线图要求在下面展示）");
+	const paperWithStats = {
+		id: "2503.06639",
+		title: "GRPO 的损失函数",
+		summary: "摘要文本",
+		abstract: "",
+		theme: "GRPO·理论基础",
+		coreQuestion: "",
+		manualPhenomena: "",
+		manualSolutions: "",
+		stats: Z.parseExtractionData(JSON.stringify({
+			extract: {
+				metadata: [
+					{ type: "experimental_model", name: "Qwen2.5-32B" },
+					{ type: "baseline_method", name: "Naive GRPO" },
+					{ type: "evaluation_metric", name: "AIME 2024" },
+					{ type: "dataset", name: "MATH" },
+				],
+			},
+			meta: { source: "full_text", model: "deepseek-v4-flash" },
+		})),
+	};
+	const html = Z.buildNoteHTML(null, {
+		found: { paper: paperWithStats, via: "测试" },
+		folders: [],
+	}, []);
+	check("笔记里出现「结构化统计」标题", !!html && /结构化统计/.test(html));
+	check("四类标签都在笔记里",
+		["实验模型", "对比方法", "评估指标", "数据集"].every((k) => html.indexOf(k) >= 0),
+		(html || "").slice(0, 200));
+	check("实体名写进了笔记",
+		html.indexOf("Qwen2.5-32B") >= 0 && html.indexOf("Naive GRPO") >= 0
+		&& html.indexOf("AIME 2024") >= 0 && html.indexOf("MATH") >= 0);
+	check("标注了抽取来源（全文/摘要）", /基于全文抽取/.test(html));
+	// 没有统计的论文不该出现这一段（否则每篇笔记都多一块空标题）
+	const paperNoStats = Object.assign({}, paperWithStats, { stats: Z.parseExtractionData("") });
+	const html2 = Z.buildNoteHTML(null, { found: { paper: paperNoStats, via: "测试" }, folders: [] }, []);
+	check("没有统计的论文不出现该段", !!html2 && html2.indexOf("结构化统计") < 0);
+
 	console.log("");
 	if (fails.length) {
 		console.log("失败 " + fails.length + " 项：" + fails.join("；"));

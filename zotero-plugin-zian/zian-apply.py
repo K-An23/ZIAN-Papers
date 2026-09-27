@@ -108,11 +108,41 @@ def backup(db_path, min_interval_sec=600):
     return dest, made
 
 
+def _handle_arxiv(req_path):
+    """处理外部检索/导入请求（Phase 6）。
+
+    用子进程调用 zian-arxiv.py，而不是 import 进来：
+      · 两边职责清晰（apply=写库、arxiv=检索），互不牵连对方的依赖
+      · arXiv 检索会长时间等待网络（有限流退避），子进程挂掉不影响执行器主循环
+    """
+    import subprocess
+
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zian-arxiv.py")
+    if not os.path.exists(script):
+        print("[apply] 找不到 zian-arxiv.py，跳过外部检索请求")
+        return
+    py = sys.executable
+    try:
+        r = subprocess.run([py, script, "handle", "--path", req_path],
+                           capture_output=True, text=True, timeout=300)
+        out = (r.stdout or "").strip()
+        err = (r.stderr or "").strip()
+        print("[apply] 外部检索请求已处理: %s" % (out[:300] or "(无输出)"))
+        if r.returncode != 0 and err:
+            print("[apply] 外部检索 stderr: %s" % err[-400:])
+    except subprocess.TimeoutExpired:
+        print("[apply] 外部检索超时（300 秒）")
+    except Exception as e:
+        print("[apply] 外部检索出错: %s" % e)
+
+
 def main():
     ap = argparse.ArgumentParser(description="ZIAN 写库执行器")
     ap.add_argument("--profile", default=DEFAULT_PROFILE, help="Zotero profile 目录")
     ap.add_argument("--dry-run", action="store_true", help="只校验不执行")
     ap.add_argument("--watch", action="store_true", help="每 5 秒扫描一次 outbox")
+    ap.add_argument("--interval", type=float, default=1.0,
+                    help="watch 模式的轮询间隔（秒）。默认 1 秒：拖完文件夹到落库的延迟主要来自这里")
     ap.add_argument("--no-backup", action="store_true", help="跳过备份（不推荐）")
     args = ap.parse_args()
 
@@ -222,17 +252,25 @@ def main():
         return True
 
     if args.watch:
-        print("[apply] 监听模式：每 5 秒检查 %s" % outbox)
+        print("[apply] 监听模式：每 5 秒检查 %s（同时监听外部检索请求）" % outbox)
         last = None
+        last_arxiv = None
+        arxiv_req = os.path.join(args.profile, "zian-arxiv-request.json")
         while True:
             try:
                 m = os.path.getmtime(outbox) if os.path.exists(outbox) else None
                 if m and m != last:
                     last = m
                     run_once()
+                # 外部检索/导入请求（Phase 6）。放在同一个守护进程里处理，
+                # 这样"写 ZIAN 的只有执行器"这一不变式不被打破。
+                am = os.path.getmtime(arxiv_req) if os.path.exists(arxiv_req) else None
+                if am and am != last_arxiv:
+                    last_arxiv = am
+                    _handle_arxiv(arxiv_req)
             except Exception as e:
                 print("[apply] watch 出错: %s" % e)
-            time.sleep(5)
+            time.sleep(args.interval)
     else:
         did = run_once()
         if not did and not args.dry_run:

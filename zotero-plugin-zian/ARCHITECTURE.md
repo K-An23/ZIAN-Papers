@@ -133,12 +133,39 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | **Phase 1** | **主题同步**：拖拽换文件夹 / 新建文件夹 / 条目进回收站 → 写回 ZIAN `theme`；三道安全闸门 | **✅ 代码完成（v0.7.0，离线测试 30 项全过，待真机验证）** |
-| **Phase 2（一部分）** | **面板展示 ZIAN 扩展字段**（AI 总结 / 主题 / 抽取状态 / 普遍现象 / 方法方案）+ **三个字段可编辑并写回** | **✅ 已完成（v0.10.2，edit_test.js 33 项断言全过）** |
-| Phase 2（剩余） | 其余 ZIAN 字段（`general_phenomena` 等 AI 原值）的编辑入口、Info 栏原生字段（见 §7.6） | 部分待做 |
-| Phase 3 | 批量 AI 总结：agent skill → 写库 → 插件拉取成笔记（含 KaTeX 渲染） | 待做（注：**读取与渲染已通**，缺的是"生产总结"那一端） |
-| Phase 4 | 主题趋势分析：agent skill + 面板展示区 | 部分（趋势窗口已能渲染 `theme_analysis`，缺生产端） |
-| Phase 5 | 结构化抽取展示（模型/方法/指标/数据集）+ 统计视图 | 待做（数据已就位：`general_phenomena` / `method_solutions_json` 各 139 篇有值） |
-| Phase 6 | 外部论文库检索入库（复用 ZIAN 的 arxiv 检索能力或 Zotero 的 translator） | 待做 |
+| **Phase 2（一部分）** | **面板展示 ZIAN 扩展字段**（AI 总结 / 主题 / 抽取状态 / 普遍现象 / 方法方案）+ **三个字段可编辑并写回** | **✅ 已完成（v0.10.2，edit_test.js 全过）** |
+| Phase 2（剩余） | 其余 ZIAN 字段的编辑入口、Info 栏原生字段（见 §7.6） | 部分待做（`general_phenomena` 等 AI 原值是只读展示 + 通过 manual_* 覆盖） |
+| **Phase 3** | **AI 总结的生产端**：八点结构总结 + 结构化抽取 → 写库 → 插件渲染成笔记 | **✅ 已完成（`zian-summarize.py`，单篇/按主题/全量，逐篇写回 + 断点续跑）** |
+| **Phase 4** | **主题趋势分析**：调研报告（`theme_analysis`）+ 主题级结构化统计（`theme_stats`）在趋势窗口展示 | **✅ 展示端完成；生产端见下"两点说明"** |
+| **Phase 5** | **结构化统计**（模型/方法/指标/数据集）：面板 + 笔记 + 主题聚合 | **✅ 已完成（`zian-theme-stats.py` 写 `theme_stats`）** |
+| **Phase 6** | **外部论文库检索入库**：本地优先检索 + arXiv 兜底 + 导入 ZIAN + 镜像到 Zotero | **✅ 已完成（`zian-arxiv.py` + `search.xhtml`，端到端验证过）** |
+
+### 内容生产端（Phase 3/4/5 的"上游"）
+
+展示层只读 ZIAN 库，所以内容得有人产。三个脚本分工（都不依赖后端进程，静态模式下可用）：
+
+| 脚本 | 作用 | 数据落点 |
+|---|---|---|
+| `zian-summarize.py` | 八点结构总结 + 结构化抽取 | `papers.summary` + `papers.extraction_data`（JSON，含 `sections` 八点 + `extract.metadata` 四类） |
+| `zian-theme-stats.py` | 按主题聚合模型/方法/指标/数据集 | `theme_stats`（表：theme / content / generated_at / source_papers） |
+| `zian-arxiv.py` | 检索（本地优先）+ 导入外部论文 | `papers`（INSERT 新论文 / 补空字段） |
+
+**两点说明（诚实记录现状）**：
+
+1. **`extraction_data` 是脚本新增的列，不是 ZIAN 原字段**。用户的约束是"表结构暂不调整"，
+   所以没有把"数据集/实验模型/对比方法/评估指标"塞进 `general_phenomena` /
+   `method_solutions_json`（那会污染既有语义）。新增一列 + `theme_stats` 一张表，
+   是破坏性最小的做法；脚本用 `ALTER TABLE ... ADD COLUMN`（幂等），从不删列。
+2. **Phase 4 的"调研报告"生产端仍缺**。`theme_analysis` 里现有 14 篇是 ZIAN 后端产出的，
+   插件只负责展示。要按主题批量生成调研报告，可以复用 `zian-summarize.py` 的骨架
+   （LLM 配置 + 限流 + 逐篇写回），但目前**没做**——`theme_stats` 已经能回答
+   "这个主题在研究什么"（模型/方法/指标/数据集的收敛情况），调研长文属于增量价值。
+
+### 面板上"结构化统计"的四类从哪来
+
+`paper_extractor.METADATA_TYPES = (experimental_model, baseline_method, evaluation_metric, dataset)`
+—— 与插件里的 `STAT_KINDS` 一一对应。这是**跨脚本的隐式契约**：改动一方必须同时改另一方，
+`edit_test.js` 里有用例锁定四类标签与解析行为。
 
 ### Phase 2 已实现：可编辑字段的取舍
 

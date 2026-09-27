@@ -26,11 +26,11 @@ SKIP_SUFFIXES = (
 )
 
 # 期望的包内条目数（超出即告警，防止再次误打包）
-# 当前 10 条：manifest.json / bootstrap.js / prefs.js
-#   chrome/content/{zian.js, prefs.xhtml, trends.xhtml}
+# 当前 11 条：manifest.json / bootstrap.js / prefs.js
+#   chrome/content/{zian.js, prefs.xhtml, trends.xhtml, search.xhtml}
 #   chrome/content/icons/{zian-16.svg, zian-20.svg}
 #   locale/{en-US, zh-CN}/zian.ftl
-EXPECTED_ENTRIES = 10
+EXPECTED_ENTRIES = 11
 
 
 def collect():
