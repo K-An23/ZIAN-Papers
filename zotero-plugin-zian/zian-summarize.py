@@ -447,15 +447,23 @@ async def process_one(paper, cfg, args, limiter, prompt):
         out["sections"] = sections
 
     # 3) 结构化抽取（喂给它八点总结而不是原始全文，省 token 也更聚焦）
+    # ⚠️ max_tokens 同样不能小：推理模型的思考过程会吃掉预算，4096 实测让相当一部分
+    # 论文的 metadata 变成空数组（抽取其实退化了，但 paper_extractor 只在日志里 ERROR、
+    # 返回值看起来仍然正常）。结构化 JSON 本身很短，给 8192 是买"思考过程放得下"。
     await limiter.wait()
     ext = await extract_paper_content(
         title=title,
         summary=(sections_to_markdown(sections) if sections else (paper["summary"] or ""))[:20000],
-        abstract=abstract, temperature=0.2, max_tokens=4096, llm_config=cfg,
+        abstract=abstract, temperature=0.2, max_tokens=8192, llm_config=cfg,
         usage_scenario="ZIAN 结构化抽取",
     )
     if ext.get("success"):
         out["extract"] = ext.get("data") or {}
+        # 空 metadata 是**静默退化**：paper_extractor 返回 success=True，只在日志里 ERROR。
+        # 实测 109/924 篇中招（max_tokens 太小），抽样重跑 6 篇有 5 篇立刻产出实体。
+        # 这里记下来，便于事后用 zian-extract-backfill.py 补齐；不当失败（有些论文确实没有）。
+        if not (out["extract"].get("metadata") or []):
+            out["extract_empty"] = True
     else:
         out["extract"] = {}
         out["extract_error"] = (str(ext.get("error")) + " " + str(ext.get("message", ""))[:120])
