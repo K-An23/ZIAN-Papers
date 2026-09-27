@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE window>
+<!--
+  ZIAN-Papers 主题趋势窗口
+
+  用途：查看 ZIAN 的 theme_analysis（主题调研/趋势分析）。
+  这些内容是**长篇 Markdown 调研报告**（实测 1.7K ~ 28.5K 字符，共 14 个主题），
+  塞进侧栏面板不现实，所以做成独立窗口：左侧选主题、右侧渲染内容，顶部工具条可复制/导出。
+
+  设计取向（对齐用户要求"上面有个按钮，点击后可以在下面展示对应的内容"）：
+    入口是工具菜单里的一个菜单项，点开即本窗口。
+
+  数据来源：只读 ZIAN 的 arxiv.db（theme_analysis 表 + papers 计数）。
+-->
+<window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml"
+        id="zian-trends-window"
+        title="ZIAN-Papers 主题趋势"
+        width="940" height="700"
+        onload="ZianTrends.init();">
+  <html:style>
+    body { font: 13px/1.6 system-ui, sans-serif; margin: 0; padding: 0; }
+    #wrap { display: flex; height: 100vh; }
+    #side { width: 260px; flex: none; border-right: 1px solid rgba(128,128,128,0.35);
+            overflow: auto; padding: 8px 0; }
+    .theme { padding: 6px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+    .theme:hover { background: rgba(128,128,128,0.12); }
+    .theme.active { background: rgba(60,120,200,0.18); font-weight: 600; }
+    .theme .cnt { opacity: 0.55; font-size: 11px; flex: none; }
+    #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    #bar { flex: none; display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+           border-bottom: 1px solid rgba(128,128,128,0.35); }
+    #bar button { padding: 4px 12px; }
+    #title { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #body { flex: 1; overflow: auto; padding: 12px 18px; }
+    #body h1 { font-size: 19px; margin: 6px 0 12px; }
+    #body h2 { font-size: 16px; margin: 16px 0 8px; }
+    #body h3 { font-size: 14px; margin: 12px 0 6px; }
+    #body p { margin: 6px 0; }
+    #body ul { margin: 6px 0 6px 18px; padding: 0; }
+    #body li { margin: 2px 0; }
+    #body table { border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+    #body th, #body td { border: 1px solid rgba(128,128,128,0.4); padding: 3px 8px; text-align: left; }
+    #body code { background: rgba(128,128,128,0.16); padding: 0 3px; border-radius: 3px; }
+    #body pre { background: rgba(128,128,128,0.12); padding: 8px; border-radius: 6px; overflow: auto; }
+    #body blockquote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid rgba(128,128,128,0.5); opacity: 0.85; }
+    #status { flex: none; padding: 6px 12px; font-size: 12px; color: #666;
+              border-top: 1px solid rgba(128,128,128,0.35); }
+  </html:style>
+
+  <html:div id="wrap">
+    <html:div id="side"></html:div>
+    <html:div id="main">
+      <html:div id="bar">
+        <html:div id="title">（未选择主题）</html:div>
+        <html:button id="btnCopy" onclick="ZianTrends.copy();">复制原文</html:button>
+        <html:button id="btnExport" onclick="ZianTrends.exportMd();">导出 Markdown</html:button>
+        <html:button id="btnRefresh" onclick="ZianTrends.load(true);">刷新</html:button>
+      </html:div>
+      <html:div id="body"></html:div>
+      <html:div id="status"></html:div>
+    </html:div>
+  </html:div>
+
+  <html:script type="application/javascript"><![CDATA[
+"use strict";
+
+var ZianTrends = {
+	// ZIAN 数据库路径：优先读插件偏好，拿不到就用默认值
+	dbPath() {
+		try {
+			const w = window.opener || Zotero.getMainWindow();
+			const v = w && w.Zotero && w.Zotero.Prefs
+				? w.Zotero.Prefs.get("extensions.zian.dbPath") : null;
+			if (v) {
+				return v;
+			}
+		}
+		catch (e) {}
+		return "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db";
+	},
+
+	_Z: null,
+	getZ() {
+		if (this._Z) {
+			return this._Z;
+		}
+		try {
+			this._Z = (window.opener && window.opener.Zotero) || Zotero;
+		}
+		catch (e) {
+			this._Z = Zotero;
+		}
+		return this._Z;
+	},
+
+	/** 用 mozIStorage 同步语句 API 读（插件里同一套写法；没有 execute()） */
+	query(sql, cols) {
+		const Z = this.getZ();
+		const file = Z.File.pathToFile(this.dbPath());
+		const conn = Services.storage.openDatabase(file);
+		try {
+			const st = conn.createStatement(sql);
+			try {
+				const out = [];
+				while (st.executeStep()) {
+					const row = st.row;
+					const o = {};
+					for (const c of cols) {
+						try {
+							o[c] = row[c];
+						}
+						catch (e) {
+							o[c] = null;
+						}
+					}
+					out.push(o);
+				}
+				return out;
+			}
+			finally {
+				try {
+					st.finalize();
+				}
+				catch (e) {}
+			}
+		}
+		finally {
+			try {
+				conn.close();
+			}
+			catch (e) {}
+		}
+	},
+
+	rows: [],
+	current: null,
+
+	init() {
+		this.load(false);
+	},
+
+	load(force) {
+		const status = document.getElementById("status");
+		const side = document.getElementById("side");
+		try {
+			status.textContent = "读取 ZIAN …";
+			// 主题分析 + 各主题论文数
+			const analysis = this.query(
+				"SELECT theme, analysis_content, updated_at FROM theme_analysis ORDER BY theme",
+				["theme", "analysis_content", "updated_at"]);
+			const counts = {};
+			for (const r of this.query(
+					"SELECT theme, COUNT(*) AS n FROM papers "
+					+ "WHERE theme IS NOT NULL AND theme <> '' GROUP BY theme",
+					["theme", "n"])) {
+				// 论文的 theme 可能是 A|B，拆开累加
+				for (const part of String(r.theme || "").split("|")) {
+					const t = part.trim();
+					if (t) {
+						counts[t] = (counts[t] || 0) + r.n;
+					}
+				}
+			}
+			this.rows = analysis.map((a) => ({
+				theme: a.theme,
+				content: a.analysis_content || "",
+				updated: a.updated_at || "",
+				count: counts[a.theme] === undefined ? null : counts[a.theme],
+			}));
+			side.replaceChildren();
+			if (!this.rows.length) {
+				status.textContent = "ZIAN 的 theme_analysis 表里没有内容。";
+				return;
+			}
+			for (const r of this.rows) {
+				const d = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+				d.className = "theme";
+				const name = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+				name.textContent = r.theme;
+				const cnt = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+				cnt.className = "cnt";
+				cnt.textContent = (r.count === null ? "0 篇" : r.count + " 篇")
+					+ " · " + Math.round(r.content.length / 1000) + "k";
+				d.appendChild(name);
+				d.appendChild(cnt);
+				d.addEventListener("click", () => this.show(r.theme));
+				side.appendChild(d);
+			}
+			status.textContent = "共 " + this.rows.length + " 个主题有调研内容。（左侧点击查看）";
+			if (this.current) {
+				this.show(this.current);
+			}
+		}
+		catch (e) {
+			status.textContent = "读取失败：" + ((e && e.message) ? e.message : e);
+		}
+	},
+
+	show(theme) {
+		this.current = theme;
+		const r = this.rows.find((x) => x.theme === theme);
+		const body = document.getElementById("body");
+		const title = document.getElementById("title");
+		if (!r) {
+			body.replaceChildren();
+			title.textContent = theme + "（无调研内容）";
+			return;
+		}
+		title.textContent = theme + (r.count === null ? "" : "（" + r.count + " 篇论文）");
+		body.replaceChildren();
+		const div = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+		div.innerHTML = this.mdToHTML(r.content);
+		body.appendChild(div);
+		for (const el of document.querySelectorAll(".theme")) {
+			el.classList.toggle("active", el.firstChild && el.firstChild.textContent === theme);
+		}
+	},
+
+	/**
+	 * 极简 Markdown → HTML。只覆盖调研报告里实际出现的语法：
+	 * 标题 / 表格 / 列表 / 引用 / 代码块 / 行内代码 / 加粗 / 链接 / 水平线。
+	 * 先转义再补标签，避免注入。
+	 */
+	mdToHTML(md) {
+		const esc = (s) => String(s == null ? "" : s)
+			.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+		const inline = (s) => esc(s)
+			.replace(/`([^`]+)`/g, "<code>$1</code>")
+			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+			.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "<a href=\"$2\">$1</a>");
+		const lines = String(md || "").split(/\r?\n/);
+		const out = [];
+		let inCode = false;
+		let inTable = false;
+		let inList = false;
+		const closeList = () => {
+			if (inList) {
+				out.push("</ul>");
+				inList = false;
+			}
+		};
+		const closeTable = () => {
+			if (inTable) {
+				out.push("</tbody></table>");
+				inTable = false;
+			}
+		};
+		for (const raw of lines) {
+			const line = raw.replace(/\s+$/, "");
+			if (/^```/.test(line)) {
+				closeList();
+				closeTable();
+				out.push(inCode ? "</pre>" : "<pre>");
+				inCode = !inCode;
+				continue;
+			}
+			if (inCode) {
+				out.push(esc(line));
+				continue;
+			}
+			if (/^\s*\|.*\|\s*$/.test(line)) {
+				const cells = line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+				if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
+					continue; // 分隔行
+				}
+				if (!inTable) {
+					closeList();
+					out.push("<table><tbody>");
+					inTable = true;
+					out.push("<tr>" + cells.map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr>");
+				}
+				else {
+					out.push("<tr>" + cells.map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>");
+				}
+				continue;
+			}
+			closeTable();
+			let m = /^(#{1,6})\s+(.*)$/.exec(line);
+			if (m) {
+				closeList();
+				const lv = Math.min(m[1].length, 6);
+				out.push("<h" + lv + ">" + inline(m[2]) + "</h" + lv + ">");
+				continue;
+			}
+			if (/^\s*[-*+]\s+/.test(line)) {
+				if (!inList) {
+					out.push("<ul>");
+					inList = true;
+				}
+				out.push("<li>" + inline(line.replace(/^\s*[-*+]\s+/, "")) + "</li>");
+				continue;
+			}
+			closeList();
+			m = /^>\s?(.*)$/.exec(line);
+			if (m) {
+				out.push("<blockquote>" + inline(m[1]) + "</blockquote>");
+				continue;
+			}
+			if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+				out.push("<hr/>");
+				continue;
+			}
+			if (!line.trim()) {
+				continue;
+			}
+			out.push("<p>" + inline(line) + "</p>");
+		}
+		closeList();
+		closeTable();
+		if (inCode) {
+			out.push("</pre>");
+		}
+		return out.join("\n");
+	},
+
+	copy() {
+		const r = this.rows.find((x) => x.theme === this.current);
+		if (!r) {
+			return;
+		}
+		try {
+			const clip = Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+				.getService(Components.interfaces.nsIClipboardHelper);
+			clip.copyString(r.content);
+			document.getElementById("status").textContent = "已复制 " + r.content.length + " 个字符到剪贴板。";
+		}
+		catch (e) {
+			document.getElementById("status").textContent = "复制失败：" + e;
+		}
+	},
+
+	exportMd() {
+		const r = this.rows.find((x) => x.theme === this.current);
+		if (!r) {
+			return;
+		}
+		try {
+			const Z = this.getZ();
+			const dir = Services.dirsvc.get("ProfD", Components.interfaces.nsIFile).path;
+			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
+			const safe = String(r.theme).replace(/[\\/:*?"<>|]/g, "_");
+			const path = dir + sep + "zian-theme-" + safe + ".md";
+			Z.File.putContents(Z.File.pathToFile(path), r.content);
+			document.getElementById("status").textContent = "已导出：" + path;
+		}
+		catch (e) {
+			document.getElementById("status").textContent = "导出失败：" + e;
+		}
+	},
+};
+  ]]></html:script>
+</window>

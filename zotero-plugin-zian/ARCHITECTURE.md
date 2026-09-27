@@ -1,0 +1,232 @@
+# Zotero 作为论文工作台 —— 架构方案
+
+> 本文是目标架构的设计记录。日期：2026-09-27。基于对两个数据库、ZIAN 后端 92 个端点、
+> Zotero 10.0.3 数据模型的实测（所有结论都有实测凭据，见文末「实测凭据」）。
+
+## 0. 目标（用户原话归纳）
+
+把 ZIAN 的功能尽量搬到 Zotero 上，借助 Zotero 本身的能力做论文整理与阅读开发：
+
+1. **Zotero 打通外部论文数据库**，能在其中直接检索论文入库（本地库或外部库皆可）
+2. **在 Zotero 里用文件夹表达主题**：`ZIAN-Papers` 为根，子文件夹路径 = 主题（`A/B/C` → `A.B.C`），
+   一篇论文可在多个文件夹 → 多个主题；论文可直接拖动换主题
+3. **论文扩展字段在 Zotero 右侧展示并支持编辑**，编辑结果**实时同步回 ZIAN 库**
+4. **AI 总结与主题趋势分析由桌面 agent（WorkBuddy）产出**，写成 skill；总结落到论文子笔记，
+   公式要渲染，编排贴近 ZIAN 界面
+5. **结构化抽取结果**（模型、实验现象、对比方法、评估指标、数据集）写入对应字段并在下方展示
+
+## 1. 三个决定性事实（实测，不是推测）
+
+| # | 事实 | 凭据 | 对方案的影响 |
+|---|---|---|---|
+| F1 | **Zotero 没有自定义字段能力** | `customFields` / `customItemTypes` / `customBaseFieldMappings` / `customItemTypeFields` 四张表**行数全为 0**；`preprint` 仅 21 个固定字段；全库 123 个字段名固定 | 扩展字段（`general_phenomena`、`method_solutions_json`…）**在 Zotero 里没有合法位置**，必须留在 ZIAN |
+| F2 | **ZIAN 后端已有完整读写接口** | `/openapi.json`：92 个端点，66 个写；`PaperUpdate` schema 接受 **23 个字段**，含 title/authors/abstract/theme/summary/keywords/core_question/general_phenomena/method_solutions_json/manual_* /extraction_* /global_sync_* | 不需要直连数据库；一个 `PUT /api/v1/papers/{id}` 就能覆盖所有同步需求 |
+| F3 | **ZIAN 已经为「同步 + 人工修正」设计过** | `global_sync_status` / `global_sync_error` / `global_synced_at` / `manual_phenomena` / `manual_solutions` 字段存在但**全空**（从未使用） | 语义留白已被预留，不必新增表 |
+
+补充实测：ZIAN 的「多主题」用 **`|`** 分隔（`多模态遗忘|LLM遗忘·梯度与偏好优化`，实证 1 篇）。
+结构化抽取表已存在且**已有数据**：`general_phenomena` 448 行、`problem_solutions` 351 行、
+`theme_analysis` 14 行。→ **用户要的结构化字段不需要改 ZIAN 表结构。**
+
+## 2. 用户的两个关键决策（本轮确认）
+
+- **ZIAN 退化为「数据源 + 仅前端可视化」**，不再做后端数据处理 → 编辑入口唯一化到 Zotero
+- **ZIAN 表结构暂不调整** → 扩展字段沿用现有列
+- **「存储库样式」指 Zotero 侧**，不是 ZIAN 侧（用户澄清）
+- **ZIAN 库只增改、绝不删**：主题被移除时从 `theme` 字段里移除那个主题，
+  **论文行永远不动**。没有任何代码路径可以删除 ZIAN 的论文。
+- **写入方式：直连数据库（方案 B）**，因为后端不再写这个库 → 没有并发写者 → 直连安全，
+  且少一个故障点（不依赖后端进程存活）。**代价**：插件需自己懂 ZIAN 表结构。
+
+## 2.1 方案 B 的安全设计（对应已实测的风险）
+
+| 风险 | 实测凭据 | 对策 |
+|---|---|---|
+| **WAL 双写**：后端与插件同时写会损坏库 | `journal_mode = wal`，`-wal` 里有 5037 KB 未落盘改动 | 每次写入前探测后端端口，活着就**拒绝并记录**，绝不"尽力而为" |
+| **误删源数据** | ZIAN 是 789.9 MB 权威源 | SQL 白名单：只允许 `INSERT`/`UPDATE`，`DELETE`/`DROP`/`ALTER`/`TRUNCATE`/`REPLACE` 全部拒绝；含多语句绕过也拦 |
+| **写坏了没法回退** | 库是单文件 | 本会话首次写入前自动备份主库 + `-wal` + `-shm`，备份后校验大小 |
+| **误改** | 一次批量写可能改几百条 | 必须先 `previewThemeSync()` 预览（只算不写），列出新旧值，确认后才 apply |
+| **只读锁被绕过** | `PRAGMA query_only` 是**软锁**（只拦 SQL 层）；`mode=ro` 才是硬锁 | 日常读连接保持 `query_only=1`；写入用独立的 `_writeConn`，**用完即关**，读路径永远没有写能力 |
+
+**默认关闭**：`extensions.zian.writeEnabled = false`。写权威源数据必须用户显式打开。
+
+## 3. 简化后的架构
+
+### 3.1 角色分工
+
+| 层 | 承担者 | 职责 |
+|---|---|---|
+| 工作台（唯一编辑入口） | **Zotero** | 整理、阅读、引用、拖拽换主题、编辑字段与笔记 |
+| 数据仓库（唯一权威存储） | **ZIAN 库** | 35 列论文数据、结构化抽取、主题分析 |
+| 写入通道 | **ZIAN 后端 HTTP API** | 所有写入都经它，插件与 agent 共用 |
+| AI 生产 | **WorkBuddy agent** | 单篇总结、主题趋势分析（写成 skill） |
+| 胶水 | **Zotero 插件** | 事件捕获、API 调用、右侧面板展示与编辑 |
+
+### 3.2 数据流
+
+```
+                    ┌──────────────── ZIAN 库（权威存储，只由后端写）────────────────┐
+                    │  papers(35列) · general_phenomena · problem_solutions · theme_analysis │
+                    └───────────────▲───────────────────────────┬──────────────────┘
+                                    │ 写（HTTP）                 │ 读（HTTP）
+                    ┌───────────────┴───────────┐               │
+                    │  ZIAN 后端 :8765 （92端点） │◄──────────────┤
+                    └───────────────▲───────────┘               │
+                        ┌───────────┴──────────┐                │
+                        │ WorkBuddy agent      │                │
+                        │ 总结/主题分析 → 写入  │                │
+                        └──────────────────────┘                │
+                                                                ▼
+                                          ┌──────────────────────────────┐
+                                          │ Zotero 插件                   │
+                                          │ · 展示（右侧面板）             │
+                                          │ · 编辑（字段/笔记）            │
+                                          │ · 捕获事件（拖拽/改名/删除）    │
+                                          └──────────────┬───────────────┘
+                                                         │ 写（HTTP）
+                                                         ▼
+                                                    ZIAN 后端
+```
+
+### 3.3 为什么这样更简单（回答用户的问题）
+
+用户的判断是对的。简化来自三点：
+
+1. **单写者**：所有写入都经后端（插件和 agent 都走 HTTP）→ 不再有"Zotero 直连 SQLite 与后端并发写"
+   的损坏风险，也不用关心建表、索引、事务。
+2. **单向为主**：Zotero 是唯一编辑入口 → 不需要双向冲突解决。只有一个例外：**agent 通过后端写
+   总结/分析**，Zotero 侧需要"拉取更新"（轮询，非推送）。
+3. **一个端点通吃**：`PUT /api/v1/papers/{paper_id}` 接受 23 个字段 → 插件不需要为每种字段写一条
+   同步路径，统一走一个更新调用。
+
+**代价（必须承认）**：实时同步的上限是"Zotero → ZIAN 可即时，ZIAN → Zotero 需轮询"。
+因为 Zotero 插件无法被外部进程推送通知。
+
+### 3.4 主题同步的语义（用户已澄清，需固化为规则）
+
+> 用户原话：「zotero 删论文时，zian 数据库不会变，因为在 zotero 删论文表示删了该论文的对应主题，
+> 但论文仍然存在于数据库中。zotero 中展示的都是已经分配了主题的论文。」
+
+由此确定**规则 R1–R4**：
+
+- **R1（文件夹是主题的权威）**：Zotero 的文件夹归属是主题的**唯一真相**；ZIAN 的 `theme` 字段
+  是**派生值**，由"这篇论文在哪些文件夹里"计算得出。
+- **R2（多主题）**：论文在多个文件夹 → 多主题，按 ZIAN 现有格式用 `|` 连接写回。
+  公式：`theme = folders.map(路径转主题).sort().join("|")`，路径转主题即 `A/B/C` → `A·B·C`（分隔符可配）。
+- **R3（删除 = 移除主题，不删论文）**：在 Zotero 里删除条目 → 只从 ZIAN 的 `theme` 里**移除**该主题；
+  **绝不删除 ZIAN 的论文行**。理由：论文是爬取来的源数据，用户删一个工作台条目不该让源库丢数据。
+  若要真删，另设显式操作。
+- **R4（新建文件夹 = 新主题）**：在 `ZIAN-Papers` 下新建文件夹 → 同步调用
+  `POST /api/v1/themes` 建主题（请求体 `ThemeCreate{name, description?, keywords?}`）。
+
+### 3.5 技术难点与对策
+
+| 难点 | 对策 |
+|---|---|
+| **删除条目时拿不到它的 arXiv ID**（Notifier 删除事件触发时条目已消失） | 插件维护"最近选中条目"缓存；删除事件到达时用缓存反查。同时以 `extra` 里的 `ZIAN:<id>` 标记兜底 |
+| **同步回声**（插件写 ZIAN → 轮询读回 → 再写 Zotero → 又触发事件） | 每次写入记录 `(paperID, field, value, ts)` 指纹；轮询回读到相同值即跳过 |
+| **笔记是 HTML，ZIAN 的 summary 是纯文本/Markdown** | 约定 ZIAN 的 `summary` 为权威；Zotero 笔记里带机器可读锚点（id 与内容哈希），只有哈希变化才回写，回写时做 HTML→Markdown 转换 |
+| **结构化字段（模型/现象/方法/数据集）在 Zotero 里没地方放** | 展示层用自定义面板只读呈现（从 ZIAN 拉）；写入层走 `PUT /api/v1/papers/{id}` 的 `general_phenomena` / `method_solutions_json` |
+| **ZIAN 后端可能没启动** | 面板显示后端连通状态；写操作失败进本地队列，后端恢复后重放。**不做直连数据库兜底**（避开并发写风险） |
+
+## 4. 分期计划
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| **Phase 1** | **主题同步**：拖拽换文件夹 / 新建文件夹 / 条目进回收站 → 写回 ZIAN `theme`；三道安全闸门 | **✅ 代码完成（v0.7.0，离线测试 30 项全过，待真机验证）** |
+| Phase 2 | 右侧面板展示 ZIAN 全部扩展字段，支持编辑并同步 | 待做 |
+| Phase 3 | 批量 AI 总结：agent skill → 写库 → 插件拉取成笔记（含 KaTeX 渲染） | 待做 |
+| Phase 4 | 主题趋势分析：agent skill + 面板展示区 | 待做 |
+| Phase 5 | 结构化抽取展示（模型/方法/指标/数据集）+ 统计视图 | 待做 |
+| Phase 6 | 外部论文库检索入库（复用 ZIAN 的 arxiv 检索能力或 Zotero 的 translator） | 待做 |
+
+### Phase 1 已实现的行为
+
+| 触发 | 行为 |
+|---|---|
+| 把论文拖进/拖出 `ZIAN-Papers` 下的文件夹 | 收到 `collection-item` 的 `add`/`remove` 事件（条目**还活着**，能读到 ZIAN id）→ 标记为待同步 |
+| 在 `ZIAN-Papers` 下新建/改名/删除文件夹 | 收到 `collection` 事件 → 标记主题定义变化 |
+| 条目进回收站 | 收到 `item` 的 `trash` 事件（条目仍存在）→ 记下 ZIAN id，主题将从 ZIAN 移除、论文保留 |
+| 点「同步主题到 ZIAN」（面板或工具菜单） | 扫描 → 预览新旧值 → 确认 → 只执行 `UPDATE papers SET theme = ...` |
+
+**关键源码依据**（决定为什么用 `collection-item` 而不是 `item` 的 delete）：
+`dataObject.js` `_finalizeErase` 在**事务提交、对象卸载之后**才 `Notifier.queue('delete',...)`，
+事件到手时条目已消失、读不到 `extra`；而 `item.js` L2084 / L2340 的
+`Notifier.queue('add'|'remove', 'collection-item', collectionID + '-' + itemID, ...)`
+是在条目还活着的时候发出的。
+
+## 5. 实测凭据索引
+
+| 结论 | 怎么测出来的 |
+|---|---|
+| Zotero 无自定义字段 | `customFields`/`customItemTypes`/`customBaseFieldMappings`/`customItemTypeFields` 四表 `COUNT(*)` 均为 0；`itemTypes` 40 种、`fields` 123 个 |
+| preprint 字段 | `itemTypeFields` 查 `itemTypeID=31` → 21 个字段 |
+| 后端接口 | `GET http://127.0.0.1:8765/openapi.json` → 92 端点，`PaperUpdate` 23 属性 |
+| 多主题格式 | `SELECT DISTINCT theme FROM papers` → 26 个取值，其中 1 个含 `\|` |
+| 结构化表已有数据 | `general_phenomena` 448 / `problem_solutions` 351 / `theme_analysis` 14 行 |
+| Zotero 库现状 | 7847 items，其中插件导入 1033（`ZIAN-IMPORT:1790482564575`） |
+
+## 6. 明确不做的事（防止范围蔓延）
+
+- 不改 ZIAN 的表结构（用户明确要求）
+- 不直连 ZIAN 的 SQLite 做写入（并发风险）
+- 不让 Zotero 成为数据的权威存储（它装不下扩展字段）
+- 不做真正的双向实时推送（Zotero 侧无推送通道）
+
+## 7. 生态调研结论（2026-09，可复用/必须自写）
+
+调研覆盖 Zotero 生态 325 个插件 + Zotero 官方源码与文档。以下为与本项目直接相关的结论。
+
+### 7.1 可以直接复用（不要重造）
+
+| 能力 | 现成方案 | 备注 |
+|---|---|---|
+| **笔记里的数学公式** | **Zotero 原生 KaTeX** | 官方自 2022 起支持；`zotero/note-editor` 依赖 `@benrbray/prosemirror-math` + `katex`。输出 `span.math` / `pre.math` 即可 |
+| **条目信息栏可编辑字段** | `Zotero.ItemPaneManager.registerInfoRow({ editable: true, onGetData, onSetData })` | **官方 API，正是 Phase 2 需要的**。在 Info 区块里看起来就是原生字段 |
+| **条目列表自定义列** | `Zotero.ItemTreeManager.registerColumn` | 可用于展示 ZIAN 字段 |
+| **事件监听** | `Zotero.Notifier.registerObserver` | 类型表含 `collection-item`、`relation`；事件含 `add/modify/remove/move/delete/trash` |
+| **按标识符批量入库** | Zotero 内置 Add Item by Identifier | 支持 ISBN/DOI/PMID/arXiv ID/Bibcode，可空格/逗号分隔批量 |
+| **自定义字段（受限）** | `extra` 字段的 key-value 行 | 官方唯一支持路径；用 `zotero-plugin-toolkit` 的 `ExtraFieldTool` 解析 |
+| **引用/关系图可视化** | `leike0813/zotero-agents`（含主题图，AGPL）、`yimmy23/zotero-refs`（OpenAlex 边） | 可借鉴，但"聚合到主题节点"无先例 |
+
+### 7.2 必须自写（无先例或架构限制）
+
+| 需求 | 为什么必须自写 |
+|---|---|
+| **主题层级持久化为集合树** | 现有插件最多做到"平级兄弟集合"（XT Classifier）或"手工层级标签"（zotero-style nested tags）。**没有任何插件把 LLM 主题归属与持久化层级打通** |
+| **主题趋势分析（随时间演化）** | 零插件。现有的时间序列插件统计的是阅读行为，不是主题趋势 |
+| **外部库关键词/布尔检索** | **架构限制**：Zotero 的 search translator 只能被内置的"按标识符添加"调用，无法在插件里复用于关键词检索。只能直连 arXiv / PubMed / Crossref / OpenAlex API |
+| **Crossref / Semantic Scholar / OpenAlex 检索** | 没有对应 translator，也没有插件 |
+
+### 7.3 踩过的坑（写笔记时必须遵守）
+
+| 坑 | 后果 | 我们的处理 |
+|---|---|---|
+| **条目 key 用了非法字符**（`0` / `1` / `O` / `I`） | 条目**读得到、主题也同步得动**，但一写子笔记就报 `key is not valid`。堆栈落在 Zotero 的 `checkKey` → `DataObject._setParentKey` → `Item._setParentID` | ✅ 已修：key 必须只用 `23456789ABCDEFGHIJKLMNPQRSTUVWXYZ`（32 字符）。**绝不能用 `uuid4().hex[:8]`**——十六进制含 `0`/`1`，实测 66% 命中非法 |
+| 笔记缺 `div[data-schema-version]` | 未来版本 Zotero 会把笔记**当只读打开** | ✅ 已修：所有笔记包在 `<div data-schema-version="9">` 里 |
+| **公式内容被 HTML 实体转义**（`>` → `&gt;`） | KaTeX **静默失败**（不报错、不渲染） | ✅ 已修：`renderMath` 在生成 math 节点前 `unescapeHTML`（`&amp;` 最后还原，避免二次还原） |
+| 数学渲染末尾又转义一次 | 我们自己生成的 `<sup>` 变成 `&lt;sup&gt;` | ✅ 已修：新增 `escapeMathHTML()`，只转义文字、保留生成的标签（白名单覆盖 `mdToHTML` 的全部输出标签） |
+| Markdown 解析破坏公式（`_`/`*` 变 `<em>`） | 公式被撕裂 | 已有：`renderMath` 先把公式替换成占位符、处理完文本再还原 |
+| 块级公式 `pre.math` 渲染有争议 | 有开发者实测报告称应降级为 `\displaystyle` 的 `span.math` | ⚠️ **未定论，需真机实测**（见下） |
+
+> **外部改库后必须自检 key 合法性。** 任何绕过 Zotero API 直接 INSERT 条目的脚本
+> （如 `zian-fill-missing.py`）都要用 `zian-fix-keys.py` 复核一遍：
+> 非法 key 不会当场报错，只会在**之后写笔记时**才暴露，且症状很容易被误判成
+> 「同步坏了」。排查时先看 `zian-diag.json` 里有没有 `key is not valid`。
+
+
+### 7.4 需要真机实测才能定论的一点
+
+官方 schema 定义块级公式是 `pre.math`（`toDOM: ['pre', {class:'math'}, '$$'+text+'$$']`），
+但有插件作者实测报告称 `pre.math` 在编辑器里渲染异常、应采用 `\displaystyle` 的 `span.math` 放在 `<p>` 里。
+**两种说法我都无法靠读源码定论，必须在你机器上写一条含块级公式的笔记实测。**
+当前实现按官方 schema 输出 `pre.math`（并在 `renderMath` 里把 `pre.math` 从 `<p>` 中拆出来）。
+
+### 7.5 兼容性注意
+
+- `Zotero.ItemPaneManager.registerInfoRow` 在 7.0.x 曾有 `is not a function` 的报错记录，
+  8.0.0 起参数才完整（`position` / `multiline` / `nowrap` / `onSetData`）。
+  → 代码里做**特性探测**，manifest 的 `strict_min_version` 建议定在 8.0。
+- Zotero 10 破坏性变更：选择器改复数（`getSelectedCollections()`，旧的会抛错）、
+  `ItemTree#collectionTreeRow` 移除、`Search#addCondition()` 对旧参数抛错。
+  → 本项目当前未使用这些 API，但升级时要注意。
+- **一律以解包 XPI 里的 manifest 为准**，不要信仓库里的源码 manifest（多个插件存在不一致）。

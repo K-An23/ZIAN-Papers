@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE window>
+<window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml"
+        id="zian-prefs-window"
+        title="ZIAN-Papers 设置"
+        width="620" height="560"
+        onload="ZianPrefs.init();">
+  <html:style>
+    body { font: 13px/1.6 system-ui, sans-serif; margin: 0; padding: 14px 16px; }
+    fieldset { border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+    legend { font-weight: 500; padding: 0 6px; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .row label { width: 132px; flex: none; }
+    .row input[type=text], .row select { flex: 1; min-width: 0; padding: 3px 6px; }
+    .hint { color: #666; font-size: 12px; margin: 2px 0 0 140px; }
+    .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
+    button { padding: 5px 14px; }
+    #status { font-size: 12px; color: #0a7d28; min-height: 18px; }
+  </html:style>
+
+  <html:div>
+    <html:form id="zian-prefs-form">
+      <html:fieldset>
+        <html:legend>作用域（只在这些文件夹里生效）</html:legend>
+        <html:div class="row">
+          <html:label for="scopeEnabled">限定作用域</html:label>
+          <html:input type="checkbox" id="scopeEnabled"/>
+          <html:span class="hint" style="margin:0">关闭后对所有条目生效</html:span>
+        </html:div>
+        <html:div class="row">
+          <html:label for="scopeSelect">根文件夹</html:label>
+          <html:select id="scopeSelect"></html:select>
+        </html:div>
+        <html:div class="hint">默认取名为「ZIAN-Papers」的文件夹；选定后只处理它及其子文件夹里的论文。<html:span id="scopeCount"></html:span></html:div>
+        <html:div class="row">
+          <html:label for="themePathMode">主题路径</html:label>
+          <html:select id="themePathMode">
+            <html:option value="relative">不含根名（A.B.C）</html:option>
+            <html:option value="full">含根名（ZIAN-Papers.A.B.C）</html:option>
+          </html:select>
+        </html:div>
+        <html:div class="hint">一篇论文位于 A/B/C 下，主题即记为 A.B.C；可同时在多个文件夹，则记为多个主题。</html:div>
+      </html:fieldset>
+
+      <html:fieldset>
+        <html:legend>数据</html:legend>
+        <html:div class="row">
+          <html:label for="dbPath">ZIAN 数据库</html:label>
+          <html:input type="text" id="dbPath"/>
+        </html:div>
+        <html:div class="row">
+          <html:label for="mathMode">公式</html:label>
+          <html:select id="mathMode">
+            <html:option value="native">Zotero 原生 KaTeX 渲染</html:option>
+            <html:option value="text">转成上下标与符号（不渲染）</html:option>
+          </html:select>
+        </html:div>
+      </html:fieldset>
+
+      <html:fieldset>
+        <html:legend>笔记</html:legend>
+        <html:div class="row">
+          <html:label for="autoNote">自动写入子笔记</html:label>
+          <html:input type="checkbox" id="autoNote"/>
+        </html:div>
+        <html:div class="row">
+          <html:label for="autoSyncTheme">拖动时自动同步主题</html:label>
+          <html:input type="checkbox" id="autoSyncTheme"/>
+        </html:div>
+        <html:div class="hint">拖动论文换文件夹后，自动把主题写回 ZIAN（只增改、不删论文）。</html:div>
+        <html:div class="row">
+          <html:label for="noteMaxChars">笔记长度上限</html:label>
+          <html:input type="text" id="noteMaxChars"/>
+        </html:div>
+      </html:fieldset>
+
+      <html:div class="actions">
+        <html:span id="status"></html:span>
+        <html:button type="button" id="btnCancel">取消</html:button>
+        <html:button type="button" id="btnSave">保存</html:button>
+      </html:div>
+    </html:form>
+  </html:div>
+
+  <html:script type="application/javascript"><![CDATA[
+  var ZianPrefs = {
+    Z: null,
+
+    zotero: function () {
+      if (this.Z) return this.Z;
+      try {
+        if (window.opener && window.opener.Zotero) { this.Z = window.opener.Zotero; return this.Z; }
+      } catch (e) {}
+      try {
+        var wm = Components.classes["@mozilla.org/appshell/window-mediator;1"]
+          .getService(Components.interfaces.nsIWindowMediator);
+        var win = wm.getMostRecentWindow("navigator:browser");
+        if (win && win.Zotero) { this.Z = win.Zotero; return this.Z; }
+      } catch (e) {}
+      return null;
+    },
+
+    get: function (k, d) {
+      var Z = this.zotero();
+      if (!Z) return d;
+      try {
+        var v = Z.Prefs.get("extensions.zian." + k);
+        return (v === undefined || v === null) ? d : v;
+      } catch (e) { return d; }
+    },
+
+    set: function (k, v) {
+      var Z = this.zotero();
+      if (!Z) return;
+      try { Z.Prefs.set("extensions.zian." + k, v); } catch (e) {}
+    },
+
+    val: function (id) { return document.getElementById(id).value; },
+
+    /**
+     * ⚠️ 实测坑：`Zotero.Collections.getByLibrary()` 只遍历 `_objectCache`，
+     * 只返回已加载的集合（本机 79 个只给出 22 个）。
+     * 所以这里优先直查 Zotero 自己的 collections 表，失败才退到对象缓存。
+     */
+    collectionPaths: async function () {
+      var Z = this.zotero();
+      var out = [];
+      if (!Z) return out;
+      var byId = {}, children = {}, childSet = {}, roots = [];
+      var rows = null;
+      try {
+        rows = await Z.DB.queryAsync(
+          "SELECT collectionID AS id, collectionName AS name, parentCollectionID AS parent "
+          + "FROM collections WHERE libraryID = ?",
+          [Z.Libraries.userLibraryID]
+        );
+      } catch (e) { rows = null; }
+      var i, id;
+      if (rows && rows.length) {
+        for (i = 0; i < rows.length; i++) {
+          byId[rows[i].id] = { id: rows[i].id, name: rows[i].name };
+          children[rows[i].id] = [];
+        }
+        for (i = 0; i < rows.length; i++) {
+          var p = rows[i].parent;
+          if (p && children[p]) { children[p].push(rows[i].id); childSet[rows[i].id] = true; }
+        }
+        for (i = 0; i < rows.length; i++) {
+          if (!childSet[rows[i].id]) roots.push(rows[i].id);
+        }
+      } else {
+        var all = [];
+        try { all = Z.Collections.getByLibrary(Z.Libraries.userLibraryID) || []; } catch (e) {}
+        for (i = 0; i < all.length; i++) {
+          if (all[i] && !all[i].deleted) byId[all[i].id] = all[i];
+        }
+        for (id in byId) {
+          var kids = [];
+          try { kids = byId[id].getChildCollections() || []; } catch (e) {}
+          children[id] = [];
+          for (i = 0; i < kids.length; i++) {
+            if (kids[i] && !kids[i].deleted) { children[id].push(kids[i].id); childSet[kids[i].id] = true; }
+          }
+        }
+        for (id in byId) { if (!childSet[id]) roots.push(id); }
+      }
+      var walk = function (cur, acc) {
+        var col = byId[cur];
+        if (!col) return;
+        var next = acc.concat([col.name]);
+        out.push({ id: col.id, path: next.join("/") });
+        var ks = children[cur] || [];
+        for (var j = 0; j < ks.length; j++) walk(ks[j], next);
+      };
+      for (i = 0; i < roots.length; i++) walk(roots[i], []);
+      out.sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); });
+      return out;
+    },
+
+    init: async function () {
+      var sel = document.getElementById("scopeSelect");
+      var list = [];
+      try { list = await this.collectionPaths(); } catch (e) { list = []; }
+      var cur = String(this.get("scopeCollectionID", "") || "");
+      var curName = String(this.get("scopeCollectionName", "ZIAN-Papers") || "");
+      var opt = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
+      opt.setAttribute("value", "");
+      opt.textContent = "（未选定：按名称 " + curName + " 自动查找）";
+      sel.appendChild(opt);
+      var found = false;
+      for (var i = 0; i < list.length; i++) {
+        var o = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
+        o.setAttribute("value", String(list[i].id));
+        o.textContent = list[i].path;
+        sel.appendChild(o);
+        if (cur && String(list[i].id) === cur) found = true;
+      }
+      sel.value = found ? cur : "";
+      document.getElementById("scopeCount").textContent = "（读到 " + list.length + " 个文件夹）";
+
+      document.getElementById("scopeEnabled").checked = !!this.get("scopeEnabled", true);
+      document.getElementById("autoNote").checked = !!this.get("autoNote", true);
+      document.getElementById("autoSyncTheme").checked = this.get("autoSyncTheme", true) !== false;
+      document.getElementById("themePathMode").value = this.get("themePathMode", "relative");
+      document.getElementById("mathMode").value = this.get("mathMode", "native");
+      document.getElementById("dbPath").value = this.get("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
+      document.getElementById("noteMaxChars").value = String(this.get("noteMaxChars", 20000));
+
+      var self = this;
+      document.getElementById("btnSave").addEventListener("click", function () { self.save(); });
+      document.getElementById("btnCancel").addEventListener("click", function () { window.close(); });
+    },
+
+    save: function () {
+      var scopeID = this.val("scopeSelect");
+      this.set("scopeCollectionID", scopeID ? parseInt(scopeID, 10) : "");
+      this.set("scopeEnabled", document.getElementById("scopeEnabled").checked);
+      this.set("themePathMode", this.val("themePathMode"));
+      this.set("mathMode", this.val("mathMode"));
+      this.set("dbPath", this.val("dbPath"));
+      this.set("autoNote", document.getElementById("autoNote").checked);
+      this.set("autoSyncTheme", document.getElementById("autoSyncTheme").checked);
+      this.set("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
+
+      var Z = this.zotero();
+      if (Z && Z.ZIAN) {
+        try { Z.ZIAN._colIdx = null; } catch (e) {}
+      }
+      document.getElementById("status").textContent = "已保存，切换条目后生效。";
+      var self = this;
+      setTimeout(function () { window.close(); }, 700);
+    }
+  };
+  ]]></html:script>
+</window>
