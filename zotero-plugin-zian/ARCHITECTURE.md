@@ -133,11 +133,49 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | **Phase 1** | **主题同步**：拖拽换文件夹 / 新建文件夹 / 条目进回收站 → 写回 ZIAN `theme`；三道安全闸门 | **✅ 代码完成（v0.7.0，离线测试 30 项全过，待真机验证）** |
-| Phase 2 | 右侧面板展示 ZIAN 全部扩展字段，支持编辑并同步 | 待做 |
-| Phase 3 | 批量 AI 总结：agent skill → 写库 → 插件拉取成笔记（含 KaTeX 渲染） | 待做 |
-| Phase 4 | 主题趋势分析：agent skill + 面板展示区 | 待做 |
-| Phase 5 | 结构化抽取展示（模型/方法/指标/数据集）+ 统计视图 | 待做 |
+| **Phase 2（一部分）** | **面板展示 ZIAN 扩展字段**（AI 总结 / 主题 / 抽取状态 / 普遍现象 / 方法方案）+ **三个字段可编辑并写回** | **✅ 已完成（v0.10.2，edit_test.js 33 项断言全过）** |
+| Phase 2（剩余） | 其余 ZIAN 字段（`general_phenomena` 等 AI 原值）的编辑入口、Info 栏原生字段（见 §7.6） | 部分待做 |
+| Phase 3 | 批量 AI 总结：agent skill → 写库 → 插件拉取成笔记（含 KaTeX 渲染） | 待做（注：**读取与渲染已通**，缺的是"生产总结"那一端） |
+| Phase 4 | 主题趋势分析：agent skill + 面板展示区 | 部分（趋势窗口已能渲染 `theme_analysis`，缺生产端） |
+| Phase 5 | 结构化抽取展示（模型/方法/指标/数据集）+ 统计视图 | 待做（数据已就位：`general_phenomena` / `method_solutions_json` 各 139 篇有值） |
 | Phase 6 | 外部论文库检索入库（复用 ZIAN 的 arxiv 检索能力或 Zotero 的 translator） | 待做 |
+
+### Phase 2 已实现：可编辑字段的取舍
+
+面板上可编辑的字段写在 `EDIT_FIELDS`（key = Zotero 侧字段名，col = ZIAN 真实列名）：
+
+| 面板标签 | ZIAN 列 | 说明 |
+|---|---|---|
+| 核心问题 | `core_question` | AI 抽取，人工可改 |
+| 普遍现象 | `manual_phenomena` | **人工修订列**，展示时优先于 `general_phenomena` |
+| 方法 / 方案 | `manual_solutions` | **人工修订列**，展示时优先于 `method_solutions_json` |
+
+三条关键取舍：
+
+1. **为什么只做这三个**：`manual_*` 是"人工覆盖 AI"的语义层，本来就是给人改的；
+   `core_question` 是短文本，改起来没有歧义。而 `method_solutions_json` 是 JSON 原文，
+   **不提供直接编辑**（太容易写坏），只在编辑时把 AI 值用 `parseMethodSolutions`
+   解析成可读列表放在输入框下方当参考，要改就用人工列写纯文本覆盖。
+2. **必须提供"清空"入口**：人工列一旦写进去，原先没有任何入口能改回空值
+   （面板读值用的是 `manual || ai`，空的人工值会继续显示 AI 值，看起来像"没生效"）。
+   所以人工列有值时提供「还原为 AI 值」，语义就是 `manual_* = ''`。
+3. **写回与主题同步走同一条路**：outbox → Python 执行器。原因见 §2 与 §7.x——
+   Gecko 的 `mozIStorage` 无法在 `papers` 表上 prepare 写语句（连
+   `UPDATE papers SET theme = theme` 都失败），这是实测结论，不是设计偏好。
+   因此同样受三道闸门保护，且只允许 `UPDATE`，**绝不 DELETE**。
+
+面板上的按钮已全部移除（「刷新 / 写入·更新笔记 / 同步主题到 ZIAN」三个都是重复自动行为，
+删掉不损失能力）。自动行为与保留的状态提示：
+
+| 原来的按钮 | 现在的自动机制 |
+|---|---|
+| 刷新 | 每次打开论文都走 `onAsyncRender` 重新取数（缓存 TTL 30s） |
+| 写入／更新笔记 | `autoNote=true`（默认）时 `paint()` 每次都自动写；内容相同返回 `unchanged` 不做无谓 `saveTx` |
+| 同步主题到 ZIAN | `autoSyncTheme=true`（默认）时拖动后 900ms 自动写 |
+
+需要全量核对的入口保留在**工具菜单**：「同步主题到 ZIAN（先预览）」。
+闸门挡住自动同步时，面板底部会显示「待同步：N 篇论文」——**这条提示必须保留**，
+否则用户完全不知道自己的拖动没有落库。
 
 ### Phase 1 已实现的行为
 
@@ -146,7 +184,7 @@
 | 把论文拖进/拖出 `ZIAN-Papers` 下的文件夹 | 收到 `collection-item` 的 `add`/`remove` 事件（条目**还活着**，能读到 ZIAN id）→ 标记为待同步 |
 | 在 `ZIAN-Papers` 下新建/改名/删除文件夹 | 收到 `collection` 事件 → 标记主题定义变化 |
 | 条目进回收站 | 收到 `item` 的 `trash` 事件（条目仍存在）→ 记下 ZIAN id，主题将从 ZIAN 移除、论文保留 |
-| 点「同步主题到 ZIAN」（面板或工具菜单） | 扫描 → 预览新旧值 → 确认 → 只执行 `UPDATE papers SET theme = ...` |
+| 点「同步主题到 ZIAN」（工具菜单，先预览） | 扫描 → 预览新旧值 → 确认 → 只执行 `UPDATE papers SET theme = ...` |
 
 **关键源码依据**（决定为什么用 `collection-item` 而不是 `item` 的 delete）：
 `dataObject.js` `_finalizeErase` 在**事务提交、对象卸载之后**才 `Notifier.queue('delete',...)`，
