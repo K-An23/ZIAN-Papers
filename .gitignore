@@ -56,6 +56,17 @@ node_modules/
 .testenv2/
 .testenv-pytest/
 
+# 从 F:\Zotero\app\omni.ja 解出来的 Zotero 官方源码副本（只读排查用，含 AGPL 代码，不得入库）
+.probe-omni/
+zotero-plugin-zian/.probe-omni/
+
+# 插件构建产物与运行期状态（可随时由 build_xpi.py / 插件重新生成）
+zotero-plugin-zian/zian-papers.xpi
+zotero-plugin-zian/zian-keyfix-status.json
+zotero-plugin-zian/zian-keyfix-log.txt
+zotero-plugin-zian/zian-outbox.json
+zotero-plugin-zian/zian-outbox-result.json
+
 # Data / user-generated content（不得入库）
 db/
 backend/db/
