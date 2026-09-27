@@ -205,17 +205,42 @@ def build_context(theme, papers, top=12):
 
 
 def validate_report(text):
-    """校验报告质量。**不能信 LLM 说成功**——同样踩过思考过程被当正文写进库的坑。"""
+    """校验报告是否可用。**不能信 LLM 说成功**。
+
+    这里只守真正重要的三件事，不做过度约束 —— 实测的教训：
+
+    1. **长度下限**：太短必然没内容。
+    2. **不能是思考过程泄漏**：踩过最惨的一次是把 22735 字符的"我们需要回答用户…"
+       当 summary 写进了库。特征词只查开头，因为正文里提到"我们需要"是正常的。
+    3. **不能是被截断的半截报告**：这是本脚本实测踩到的真坑 ——
+       `deepseek-v4-flash` 是推理模型，`max_tokens=8192` 时预算被思考过程吃掉，
+       正文写到第 3/4 节就断掉（末尾是"…材料覆盖的场景包括隐私与"这种半句）。
+       所以判断"是否写完"比"五个小节标题是否齐全"更靠谱。
+
+    为什么**不**强制五个小节标题齐全：模型偶尔会把 `## 一、主题概览` 写成
+    `## 一. 主题概览` 或不加冒号，过严的标题匹配会把合格报告判死（实测误杀过 3 次）。
+    内容是否覆盖那些方面，用户一眼就能看出来，不需要代码替他们判断。
+    """
     t = (text or "").strip()
     if len(t) < 600:
         return False, "太短（%d 字符）" % len(t)
-    need = ["## 一、", "## 二、", "## 三、", "## 四、", "## 五、"]
-    miss = [h for h in need if h not in t]
-    if len(miss) > 1:
-        return False, "缺少小节：%s" % "、".join(miss)
-    leak = ("我们需要", "用户要求", "让我来", "we need to", "首先我需要", "我需要写")
-    if any(x in t[:500] for x in leak):
+
+    leak = ("我们需要", "用户要求", "让我来", "we need to", "首先我需要", "我需要写",
+            "用户给了一篇", "我们需要回答")
+    head = t[:400]
+    if any(x in head for x in leak):
         return False, "开头像是模型的思考过程"
+
+    # 完整性：结尾应该是个句末，而不是停在半句上
+    tail = t[-80:].rstrip()
+    if not tail.endswith(("。", "！", "？", "）", ")", "”", "】", ".", "`", "|", "-")):
+        return False, "结尾不像完整句子（疑似被 max_tokens 截断）：%r" % tail[-40:]
+
+    # 至少要有 2 个 markdown 小节，否则不成报告
+    n_head = len([1 for ln in t.split("\n") if ln.lstrip().startswith("##")])
+    if n_head < 2:
+        return False, "只有 %d 个 markdown 小节，不成报告" % n_head
+
     return True, ""
 
 
@@ -226,22 +251,56 @@ async def generate(theme, papers, cfg, temperature=0.3, max_tokens=8192):
     messages = [{"role": "system", "content": PROMPT},
                 {"role": "user", "content": ctx}]
     loop = asyncio.get_running_loop()
-    raw = await loop.run_in_executor(
-        None, lambda: client.chat(messages=messages, temperature=temperature,
-                                  max_tokens=max_tokens, usage_scenario="主题调研报告"))
-    ok, why = validate_report(raw)
-    return raw, ok, why, ctx
+
+    # 重试：实测同一个主题有时会返回只有 271 字符的短回答（疑似模型偶发的空转/拒答），
+    # 而换个时间重试就正常。所以这里自己重试，并把**失败时的原文片段**带出去，
+    # 否则只报"太短（271 字符）"完全没法判断是拒答、截断还是格式跑偏。
+    last = None
+    for attempt in range(1, 4):
+        raw = await loop.run_in_executor(
+            None, lambda: client.chat(messages=messages, temperature=temperature,
+                                      max_tokens=max_tokens, usage_scenario="主题调研报告"))
+        ok, why = validate_report(raw)
+        if ok:
+            return raw, True, "", ctx
+        last = (raw, why)
+        log("  第 %d 次生成不合格（%s），原文前 200 字符：%r"
+            % (attempt, why, (raw or "")[:200]))
+        await asyncio.sleep(3 * attempt)
+    raw, why = last
+    return raw, False, why, ctx
+
+
+def ensure_paper_count_column():
+    """给 theme_analysis 补一列 paper_count。
+
+    为什么需要：趋势窗口想显示"这份报告基于 N 篇论文"，用户才能判断可信度。
+    实测这张表只有 id/theme/analysis_content/created_at/updated_at —— 没有计数列，
+    所以 报告里虽然写了"素材 8 篇"，窗口上却看不到。只做 ADD COLUMN（幂等），不删列。
+    """
+    con = connect_rw()
+    try:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(theme_analysis)")}
+        if "paper_count" not in cols:
+            con.execute("ALTER TABLE theme_analysis ADD COLUMN paper_count INTEGER DEFAULT 0")
+            con.commit()
+            return True
+    finally:
+        con.close()
+    return False
 
 
 def write_back(theme, content, n_papers):
     """写 theme_analysis。表结构未知时按最小列集写（theme + analysis_content）。"""
+    ensure_paper_count_column()
     con = connect_rw()
     try:
         cols = {r[1] for r in con.execute("PRAGMA table_info(theme_analysis)")}
         if not cols:
             con.execute("CREATE TABLE IF NOT EXISTS theme_analysis ("
-                        "theme TEXT PRIMARY KEY, analysis_content TEXT, updated_at TEXT)")
-            cols = {"theme", "analysis_content", "updated_at"}
+                        "theme TEXT PRIMARY KEY, analysis_content TEXT, updated_at TEXT, "
+                        "paper_count INTEGER DEFAULT 0)")
+            cols = {"theme", "analysis_content", "updated_at", "paper_count"}
         now = datetime.now().isoformat(timespec="seconds")
         row = con.execute("SELECT 1 FROM theme_analysis WHERE theme=?", (theme,)).fetchone()
         if row:
@@ -250,9 +309,9 @@ def write_back(theme, content, n_papers):
             if "updated_at" in cols:
                 sets.append("updated_at=?")
                 params.append(now)
-            for extra, val in (("paper_count", n_papers), ("source_papers", n_papers)):
-                if extra in cols:
-                    sets.append("%s=?" % extra)
+            if "paper_count" in cols:
+                sets.append("paper_count=?")
+                params.append(n_papers)
             params.append(theme)
             con.execute("UPDATE theme_analysis SET %s WHERE theme=?" % ",".join(sets), params)
         else:
@@ -261,10 +320,9 @@ def write_back(theme, content, n_papers):
             if "updated_at" in cols:
                 keys.append("updated_at")
                 vals.append(now)
-            for extra in ("paper_count", "source_papers"):
-                if extra in cols:
-                    keys.append(extra)
-                    vals.append(n_papers)
+            if "paper_count" in cols:
+                keys.append("paper_count")
+                vals.append(n_papers)
             con.execute("INSERT INTO theme_analysis (%s) VALUES (%s)"
                         % (",".join(keys), ",".join("?" * len(keys))), vals)
         con.commit()
@@ -281,7 +339,10 @@ def main():
                     help="素材不足这么多篇就跳过（避免让小样本生成「看起来很确定」的报告）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true", help="已有报告也重新生成")
-    ap.add_argument("--max-tokens", type=int, default=8192)
+    # ⚠️ 默认 16384 而不是 8192：deepseek-v4-flash 是推理模型，max_tokens 预算先被
+    # 思考过程占用。实测 8192 时正文写到第 3/4 节就断（输出 15227 字符却是思考过程），
+    # 16384 起才稳定产出完整报告。
+    ap.add_argument("--max-tokens", type=int, default=16384)
     args = ap.parse_args()
 
     by_theme = gather_themes()
@@ -350,7 +411,8 @@ def main():
         try:
             raw, ok, why, ctx = asyncio.run(generate(theme, papers, cfg, max_tokens=args.max_tokens))
             if not ok:
-                raise RuntimeError("报告校验不通过：%s" % why)
+                raise RuntimeError("报告重试 3 次仍不合格：%s。原文前 300 字符：%r"
+                                   % (why, (raw or "")[:300]))
             write_back(theme, raw, len(papers))
             st.setdefault("done", {})[theme] = {
                 "at": datetime.now().isoformat(timespec="seconds"),

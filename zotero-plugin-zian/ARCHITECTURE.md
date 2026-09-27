@@ -134,32 +134,64 @@
 |---|---|---|
 | **Phase 1** | **主题同步**：拖拽换文件夹 / 新建文件夹 / 条目进回收站 → 写回 ZIAN `theme`；三道安全闸门 | **✅ 代码完成（v0.7.0，离线测试 30 项全过，待真机验证）** |
 | **Phase 2（一部分）** | **面板展示 ZIAN 扩展字段**（AI 总结 / 主题 / 抽取状态 / 普遍现象 / 方法方案）+ **三个字段可编辑并写回** | **✅ 已完成（v0.10.2，edit_test.js 全过）** |
-| Phase 2（剩余） | 其余 ZIAN 字段的编辑入口、Info 栏原生字段（见 §7.6） | 部分待做（`general_phenomena` 等 AI 原值是只读展示 + 通过 manual_* 覆盖） |
+| Phase 2（剩余） | 其余 ZIAN 字段（`general_phenomena` / `method_solutions_json` 等 AI 原值）的独立编辑入口 | 不做，且有理由：这两列是"AI 原值"，人工修订走 `manual_*` 覆盖层（面板与 Info 栏都已提供）。直接编辑 AI 原值会让"这条是 AI 产出的还是人改的"无法区分 |
 | **Phase 3** | **AI 总结的生产端**：八点结构总结 + 结构化抽取 → 写库 → 插件渲染成笔记 | **✅ 已完成（`zian-summarize.py`，单篇/按主题/全量，逐篇写回 + 断点续跑）** |
-| **Phase 4** | **主题趋势分析**：调研报告（`theme_analysis`）+ 主题级结构化统计（`theme_stats`）在趋势窗口展示 | **✅ 展示端完成；生产端见下"两点说明"** |
+| **Phase 4** | **主题趋势分析**：调研报告（`theme_analysis`，由 `zian-theme-analysis.py` 生产）+ 主题级结构化统计（`theme_stats`）在趋势窗口展示 | **✅ 生产端 + 展示端都完成（已生成 15 份调研报告、16 个主题的聚合统计）** |
 | **Phase 5** | **结构化统计**（模型/方法/指标/数据集）：面板 + 笔记 + 主题聚合 | **✅ 已完成（`zian-theme-stats.py` 写 `theme_stats`）** |
 | **Phase 6** | **外部论文库检索入库**：本地优先检索 + arXiv 兜底 + 导入 ZIAN + 镜像到 Zotero | **✅ 已完成（`zian-arxiv.py` + `search.xhtml`，端到端验证过）** |
 
 ### 内容生产端（Phase 3/4/5 的"上游"）
 
-展示层只读 ZIAN 库，所以内容得有人产。三个脚本分工（都不依赖后端进程，静态模式下可用）：
+展示层只读 ZIAN 库，所以内容得有人产。四个脚本分工（都不依赖后端进程，静态模式下可用）：
 
 | 脚本 | 作用 | 数据落点 |
 |---|---|---|
 | `zian-summarize.py` | 八点结构总结 + 结构化抽取 | `papers.summary` + `papers.extraction_data`（JSON，含 `sections` 八点 + `extract.metadata` 四类） |
 | `zian-theme-stats.py` | 按主题聚合模型/方法/指标/数据集 | `theme_stats`（表：theme / content / generated_at / source_papers） |
+| `zian-theme-analysis.py` | 主题调研报告（跨论文综述） | `theme_analysis`（新增 `paper_count` 列 = 报告基于多少篇精读论文） |
 | `zian-arxiv.py` | 检索（本地优先）+ 导入外部论文 | `papers`（INSERT 新论文 / 补空字段） |
+
+依赖顺序：`zian-summarize.py` → `zian-theme-stats.py` / `zian-theme-analysis.py`（后两者的输入
+是前者的产物）。`zian-theme-analysis.py` 对素材不足 `--min-papers`（默认 4 篇）的主题**直接跳过**
+并提示先跑 summarize，而不是让 LLM 凭空编一份"调研报告"。
+
+### 推理模型的 max_tokens 是个真陷阱（实测教训）
+
+`deepseek-v4-flash` 是**推理模型**：`max_tokens` 预算先被思考过程占用，留给正文的才够写多长。
+
+实测数据（同一个主题、同一份素材，只改 max_tokens）：
+
+| max_tokens | 输出 | 结果 |
+|---|---|---|
+| 8192 | 15227 字符 | ✗ 那 15227 字符**全是思考过程**（预算耗尽在思考阶段） |
+| 16384 | 5129 字符 | ✓ 完整报告 |
+| 32768 | 5499 字符 | ✓ 完整报告 |
+
+后果（都是事后才发现的，库里真的留下了坏数据）：
+- `zian-summarize.py` 用 8192 时，**5 篇 summary 被截断**：有的后三节全空
+  （各节长度 `[296,840,800,2174,549,0,0,0]`），有的断在公式中间
+  （`{\mathrm{GRPO}}(\theta)=\frac{1}{\sum_{i=1}^N|\tau_i|}\sum_{`）。
+  更糟的是这些**能通过"八点至少 4 节非空"的旧校验**（前几节是完整的）。
+- `zian-theme-analysis.py` 同样中招：正文写到第 3/4 节就断。
+
+所以两处都把默认 `max_tokens` 提到 **16384**，并且校验加了两条**专门针对截断**的判断：
+末两节不能为空、末尾必须像完整句子（断在公式/半句上要拦住）。
+
+**校验的度**：只守"长度下限 / 不是思考过程泄漏 / 确实写完了"三件事。
+不要强制五个小节标题齐全——模型偶尔把 `## 一、主题概览` 写成 `## 一. 主题概览`，
+过严的标题匹配会把合格报告误杀（实测误杀过 3 次），而内容是否覆盖那些方面用户一眼能看出来。
 
 **两点说明（诚实记录现状）**：
 
-1. **`extraction_data` 是脚本新增的列，不是 ZIAN 原字段**。用户的约束是"表结构暂不调整"，
-   所以没有把"数据集/实验模型/对比方法/评估指标"塞进 `general_phenomena` /
-   `method_solutions_json`（那会污染既有语义）。新增一列 + `theme_stats` 一张表，
-   是破坏性最小的做法；脚本用 `ALTER TABLE ... ADD COLUMN`（幂等），从不删列。
-2. **Phase 4 的"调研报告"生产端仍缺**。`theme_analysis` 里现有 14 篇是 ZIAN 后端产出的，
-   插件只负责展示。要按主题批量生成调研报告，可以复用 `zian-summarize.py` 的骨架
-   （LLM 配置 + 限流 + 逐篇写回），但目前**没做**——`theme_stats` 已经能回答
-   "这个主题在研究什么"（模型/方法/指标/数据集的收敛情况），调研长文属于增量价值。
+1. **`extraction_data` / `theme_stats` / `theme_analysis.paper_count` 都是脚本新增的**，
+   不是 ZIAN 原字段。用户的约束是"表结构暂不调整"，所以没有把"数据集/实验模型/对比方法/
+   评估指标"塞进 `general_phenomena` / `method_solutions_json`（那会污染既有语义）。
+   新增列 + 一张表是破坏性最小的做法；脚本用 `ALTER TABLE ... ADD COLUMN`（幂等），
+   `CREATE TABLE IF NOT EXISTS`，**从不删列/删表**。
+2. **内容生产是渐进的**：跑完一个主题的 `zian-summarize.py` 才有该主题的八点总结，
+   之后 `zian-theme-stats.py` / `zian-theme-analysis.py` 才有素材。
+   1054 篇有主题论文里，八点总结与结构化抽取的覆盖率随时间增长
+   （脚本用状态文件断点续跑，中断不丢已花的 LLM 调用）。
 
 ### 面板上"结构化统计"的四类从哪来
 

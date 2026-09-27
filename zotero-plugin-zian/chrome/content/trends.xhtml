@@ -151,10 +151,20 @@ var ZianTrends = {
 		const side = document.getElementById("side");
 		try {
 			status.textContent = "读取 ZIAN …";
-			// 主题分析 + 各主题论文数
+			// 主题分析 + 各主题论文数。
+			// `paper_count` 是 zian-theme-analysis.py 后加的列，老库可能没有，
+			// 所以用 PRAGMA 探一下再决定要不要 SELECT 它（硬编码列名会让整块读取失败）。
+			let aCols = ["theme", "analysis_content", "updated_at"];
+			try {
+				const have = new Set(this.query("PRAGMA table_info(theme_analysis)", ["name"])
+					.map((r) => String(r.name)));
+				if (have.has("paper_count")) {
+					aCols.push("paper_count");
+				}
+			}
+			catch (e) {}
 			const analysis = this.query(
-				"SELECT theme, analysis_content, updated_at FROM theme_analysis ORDER BY theme",
-				["theme", "analysis_content", "updated_at"]);
+				"SELECT " + aCols.join(", ") + " FROM theme_analysis ORDER BY theme", aCols);
 			const counts = {};
 			for (const r of this.query(
 					"SELECT theme, COUNT(*) AS n FROM papers "
@@ -173,6 +183,8 @@ var ZianTrends = {
 				content: a.analysis_content || "",
 				updated: a.updated_at || "",
 				count: counts[a.theme] === undefined ? null : counts[a.theme],
+				// 报告基于多少篇做过八点总结的论文（没有该列时为 null）
+				based: (a.paper_count === undefined || a.paper_count === null) ? null : a.paper_count,
 			}));
 
 			// 结构化统计（zian-theme-stats.py 写入的 theme_stats）。
@@ -250,7 +262,8 @@ var ZianTrends = {
 			title.textContent = theme + "（无调研内容）";
 			return;
 		}
-		title.textContent = theme + (r.count === null ? "" : "（" + r.count + " 篇论文）");
+		title.textContent = theme + (r.count === null ? "" : "（" + r.count + " 篇论文）")
+			+ (r.based ? " · 报告基于 " + r.based + " 篇做过精读的论文" : "");
 
 		// 先放结构化统计（模型/方法/指标/数据集的跨论文聚合），再放调研报告。
 		// 顺序理由：聚合统计是"这个主题在研究什么"的速览，调研是长文；

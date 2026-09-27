@@ -210,7 +210,7 @@ def fetch_pdf_text_now(pdf_url):
 
 # ---------------------------------------------------------------- 校验（写库前的守门人）
 
-def validate_sections(sections):
+def validate_sections(sections, raw=None):
     """校验八点结构是否真的被解析出来。
 
     为什么必须有这一步：**不能信"LLM 说成功"**。实测踩过——后端返回
@@ -218,6 +218,13 @@ def validate_sections(sections):
     22735 字符的"思考过程"。原因是 paper_summarizer._parse_sections 在找不到
     markdown 标题时会兜底"整体作为 method 字段"，而它只在日志里 WARNING，
     返回值看起来完全正常。若直接写库，库里就多了一篇垃圾 summary。
+
+    **第二个坑（更隐蔽，事后才发现在库里留下 5 篇半截 summary）**：
+    `max_tokens=8192` 对推理模型不够（预算先被思考过程占用），正文写到一半就断：
+      · 有的后三节全空：各节长度 = [296,840,800,2174,549,0,0,0]
+      · 有的断在公式中间：`{\\mathrm{GRPO}}(\\theta)=\\frac{1}{\\sum_{i=1}^N|\\tau_i|}\\sum_{`
+    这些都能通过"八点至少 4 节非空"的旧校验（前几节是完整的），所以旧校验没拦住。
+    现在额外检查：**后面两节不能为空** + **末尾必须像完整句子**。
 
     返回 (ok, reason)。ok=False 的论文**不写库**，留待重试。
     """
@@ -227,16 +234,31 @@ def validate_sections(sections):
         return False, "八点全为空"
     if len(nonempty) < 4:
         return False, "只有 %d 节有内容（%s），疑似未按模板输出" % (len(nonempty), ",".join(nonempty))
+
+    # 末两节不能为空：这是"预算耗尽"最直接的症状
+    tail_keys = SECTION_KEYS[-2:]
+    missing_tail = [k for k in tail_keys if not filled[k]]
+    if missing_tail:
+        return False, "末两节为空（%s），疑似被 max_tokens 截断" % ",".join(missing_tail)
+
     # 单节异常膨胀 = 整坨回答被塞进一节（思考过程泄漏的典型特征）
     total = sum(len(v) for v in filled.values())
     biggest = max(len(v) for v in filled.values())
     if total > 0 and biggest / total > 0.9 and total > 3000:
         return False, "单节占全文 %.0f%%（%d 字符），疑似整坨回答塞进一节" % (100.0 * biggest / total, biggest)
+
     # 泄漏思考过程的特征词
     leak = ("我们需要回答", "用户要求", "我们需要从", "让我", "首先我需要", "we need to answer")
     for k, v in filled.items():
         if any(t in v[:400] for t in leak):
             return False, "第 %s 节开头像是模型思考过程" % k
+
+    # 最后一节必须收尾完整（断在公式/半句上的要拦住）
+    last_text = filled[SECTION_KEYS[-1]]
+    tail = last_text.rstrip()[-60:]
+    if not tail.endswith(("。", "！", "？", "）", ")", "”", "】", ".", "`", "|", "$")):
+        return False, "第八节结尾不像完整句子（疑似截断）：%r" % tail[-40:]
+
     return True, ""
 
 
@@ -264,6 +286,9 @@ def parse_args():
                          "而库里 1054 篇中只有约 137 篇有缓存，其余走标题+摘要级总结）")
     ap.add_argument("--pdf-timeout", type=float, default=90.0, help="单篇 PDF 下载超时（秒）")
     ap.add_argument("--retries", type=int, default=3, help="单篇失败重试次数")
+    # ⚠️ 默认 16384 而不是 8192：推理模型的 max_tokens 预算先被思考过程占用，
+    # 8192 时正文会写到一半断掉（实测在库里留下过 5 篇半截 summary）。
+    ap.add_argument("--max-tokens", type=int, default=16384, help="八点总结的最大生成 token")
     ap.add_argument("--prompt-file", help="自定义八点 prompt（默认用 prompts/zian_summary_prompt.txt）")
     return ap.parse_args()
 
@@ -399,19 +424,21 @@ async def process_one(paper, cfg, args, limiter, prompt):
     out = {"id": pid, "source": source}
 
     # 2) 八点总结（用自带 prompt：必须带 `## N. 标题`，否则解析不出来）
+    # ⚠️ max_tokens 必须给足：deepseek-v4-flash 是推理模型，预算先被思考过程占用。
+    # 实测 8192 会让正文写到一半断掉（库里曾留下 5 篇半截 summary），16384 起才稳定。
     sections = {}
     if not args.fields_only:
         await limiter.wait()
         res = await summarize_paper(
             title=title, abstract=abstract, content=content,
-            temperature=0.2, max_tokens=8192, llm_config=cfg,
+            temperature=0.2, max_tokens=args.max_tokens, llm_config=cfg,
             system_prompt=prompt, usage_scenario="ZIAN 八点总结",
         )
         if not res.get("success"):
             raise RuntimeError("总结失败: %s %s" % (res.get("error"), res.get("message", "")))
         sections = dict(res.get("data") or {})
-        sections.pop("raw_response", None)
-        ok, why = validate_sections(sections)
+        raw_check = sections.pop("raw_response", None)
+        ok, why = validate_sections(sections, raw_check)
         if not ok:
             # 抛错 → worker 会按指数退避重试；重试仍失败就不写库
             raise RuntimeError("八点校验不通过：%s（%s）" % (why, describe_sections(sections)))
