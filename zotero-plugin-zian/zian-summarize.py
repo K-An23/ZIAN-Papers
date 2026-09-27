@@ -259,6 +259,9 @@ def parse_args():
     ap.add_argument("--fields-only", action="store_true", help="只跑结构化抽取（更便宜，不改 summary）")
     ap.add_argument("--only-missing", action="store_true", help="跳过已有八点结构总结的论文")
     ap.add_argument("--force-fulltext", action="store_true", help="即使没缓存也去下载 PDF")
+    ap.add_argument("--no-pdf", action="store_true",
+                    help="只用本地全文缓存，不下载 PDF（大批量跑时推荐：arXiv 有硬限流，"
+                         "而库里 1054 篇中只有约 137 篇有缓存，其余走标题+摘要级总结）")
     ap.add_argument("--pdf-timeout", type=float, default=90.0, help="单篇 PDF 下载超时（秒）")
     ap.add_argument("--retries", type=int, default=3, help="单篇失败重试次数")
     ap.add_argument("--prompt-file", help="自定义八点 prompt（默认用 prompts/zian_summary_prompt.txt）")
@@ -373,6 +376,9 @@ async def process_one(paper, cfg, args, limiter, prompt):
     content = read_pdf_cache(paper["pdf_url"])
     if content:
         source = "full_text(cache)"
+    elif args.no_pdf:
+        # 明确要求不下载：直接用标题+摘要级总结。
+        source = "abstract_only(no-pdf)"
     else:
         pdf_url = (paper["pdf_url"] or "").strip()
         if pdf_url:

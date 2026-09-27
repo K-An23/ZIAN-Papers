@@ -69,9 +69,9 @@ const STAT_KINDS = [
  * human 标记"这是人工修订列"（面板展示时人工值优先于 AI 值）。
  */
 const EDIT_FIELDS = [
-	{ key: "coreQuestion", col: "core_question", label: "核心问题", aiKey: null, human: false, rows: 3 },
-	{ key: "manualPhenomena", col: "manual_phenomena", label: "普遍现象", aiKey: "generalPhenomena", human: true, rows: 5 },
-	{ key: "manualSolutions", col: "manual_solutions", label: "方法 / 方案", aiKey: "methodSolutionsJson", human: true, rows: 5 },
+	{ key: "coreQuestion", col: "core_question", label: "核心问题", l10n: "zian-info-coreQuestion", aiKey: null, human: false, rows: 3 },
+	{ key: "manualPhenomena", col: "manual_phenomena", label: "普遍现象", l10n: "zian-info-manualPhenomena", aiKey: "generalPhenomena", human: true, rows: 5 },
+	{ key: "manualSolutions", col: "manual_solutions", label: "方法 / 方案", l10n: "zian-info-manualSolutions", aiKey: "methodSolutionsJson", human: true, rows: 5 },
 ];
 
 var ZIAN = {
@@ -154,6 +154,8 @@ var ZIAN = {
 
 		this.registerSection();
 		this.d("paneID=" + this.paneID);
+		// Info 栏原生可编辑行：与侧栏面板互补（面板偏"看"，Info 栏是"改"最快的地方）
+		this.registerInfoRows();
 		this.flushDiag();
 
 		// 兜底：若首次注册失败（例如 API 尚未就绪），稍后重试
@@ -391,6 +393,7 @@ var ZIAN = {
 			}
 			this.paneID = null;
 		}
+		this.unregisterInfoRows();
 		this.closeDB();
 		this._cache.clear();
 		// 表结构缓存也要清：用户可能刚跑过 zian-summarize.py（它会给 papers 加 extraction_data 列），
@@ -551,6 +554,109 @@ var ZIAN = {
 		if (!this.paneID) {
 			this.d("registerSection 返回 false（校验未通过）");
 		}
+	},
+
+	/**
+	 * 把 ZIAN 字段注册成 **Zotero 原生 Info 栏里的可编辑行**。
+	 *
+	 * 为什么除了侧栏面板还要做这个（用户原话是「论文携带 ZIAN 自己的字段……在右侧显示和编辑」）：
+	 *   · Info 栏是 Zotero 里改字段最自然的位置（不用先找到插件的区块）
+	 *   · 原生行有 Zotero 自己的编辑交互（双击进入、Enter 提交、Esc 取消），
+	 *     比自己画一个 textarea 更稳、也更快（不需要展开面板才看到）
+	 * 侧栏面板仍保留：那里能同时看到 AI 抽取值、来源标注和"还原为 AI 值"。
+	 *
+	 * 官方 API：`Zotero.ItemPaneManager.registerInfoRow({ rowID, pluginID, label,
+	 *   position, multiline, editable, onGetData, onSetData, onItemChange })`
+	 * （见 Zotero 源码 itemPaneManager.js 的示例；position 用 afterCreators 最稳）。
+	 */
+	registerInfoRows() {
+		if (!Zotero.ItemPaneManager || typeof Zotero.ItemPaneManager.registerInfoRow !== "function") {
+			this.d("registerInfoRows：当前 Zotero 无 registerInfoRow，跳过（面板仍可用）");
+			return;
+		}
+		this._infoRowIDs = [];
+		for (const f of EDIT_FIELDS) {
+			const rowID = "zian-" + f.key;
+			try {
+				const ok = Zotero.ItemPaneManager.registerInfoRow({
+					rowID: rowID,
+					pluginID: this.id,
+					// ⚠️ label 只接受 l10nID（Zotero 的 API 定义里 children 只有 l10nID，
+					// 直接给 `value` 会被校验拒掉）→ 三个标签必须写在 locale/*/zian.ftl 里
+					label: { l10nID: f.l10n },
+					position: "afterCreators",
+					multiline: f.rows > 3,
+					nowrap: false,
+					editable: true,
+					onGetData: ({ item }) => {
+						// 返回当前值（含 AI 原值兜底），让用户看到"现在是什么"
+						try {
+							const cached = this._lastPaperFor && this._lastPaperFor.itemID === item.id
+								? this._lastPaperFor.paper : null;
+							if (cached) {
+								const cur = String(cached[f.key] || "");
+								if (cur) {
+									return cur;
+								}
+								const ai = f.aiKey ? String(cached[f.aiKey] || "") : "";
+								return ai ? ("（沿用 AI 值）" + ai) : "";
+							}
+						}
+						catch (e) {}
+						return "";
+					},
+					onSetData: async ({ item, value }) => {
+						// 写回 ZIAN。**必须走 checkWriteAllowed + submitOps**，
+						// 与面板编辑、主题同步同一套闸门，绝不绕过。
+						try {
+							const found = await this.findPaper(item);
+							const paper = found && found.paper;
+							if (!paper) {
+								this.alert(Zotero.getMainWindow(),
+									"这篇没有在 ZIAN 里找到对应记录，无法写回。");
+								return;
+							}
+							const v = String(value == null ? "" : value);
+							await this.applyFieldEdit(item, paper, f, v, null);
+						}
+						catch (e) {
+							this.d("Info 行写回失败 " + f.key + ": " + ((e && e.message) ? e.message : e));
+						}
+					},
+					onItemChange: ({ item, setEnabled, setEditable }) => {
+						// 只有 ZIAN-Papers 作用域内、且真在 ZIAN 里收录的条目才可编辑；
+						// 其余整行禁用，避免用户改了却写不回去（比"改了没反应"诚实）
+						let inScope = false;
+						try {
+							inScope = this.inScope(item);
+						}
+						catch (e) {}
+						const hasMark = !!this.zianIdOfItem(item);
+						setEnabled(inScope && hasMark);
+						setEditable(inScope && hasMark);
+					},
+				});
+				if (ok !== false) {
+					this._infoRowIDs.push(rowID);
+				}
+			}
+			catch (e) {
+				this.d("registerInfoRow 失败 " + rowID + ": " + ((e && e.message) ? e.message : e));
+			}
+		}
+		this.d("registerInfoRows：注册 " + (this._infoRowIDs || []).length + " 行");
+	},
+
+	unregisterInfoRows() {
+		try {
+			if (Zotero.ItemPaneManager && typeof Zotero.ItemPaneManager.unregisterInfoRow === "function") {
+				for (const id of (this._infoRowIDs || [])) {
+					Zotero.ItemPaneManager.unregisterInfoRow(id);
+				}
+			}
+		}
+		catch (e) {}
+		this._infoRowIDs = [];
 	},
 
 	/* ------------------------------------------------------------------ 小工具 */
@@ -2223,6 +2329,12 @@ var ZIAN = {
 		}
 
 		this._cache.set(cacheKey, { ts: Date.now(), data });
+		// 记下"当前这篇论文的快照"：Info 栏的 onGetData 是同步回调、不能去查库，
+		// 所以让它读这份快照来显示当前值（面板每渲染一次就刷新它）。
+		try {
+			this._lastPaperFor = { itemID: item.id, paper: (data && data.found && data.found.paper) || null };
+		}
+		catch (e) {}
 		this.paint({ body, doc, item, setSectionSummary }, data);
 	},
 

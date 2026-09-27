@@ -213,6 +213,33 @@ const FIELDS = ctx.__EDIT_FIELDS;
 		JSON.stringify(FIELDS.map((f) => f.key + "=" + f.col)));
 	check("人工修订列都标了 human=true（决定展示优先级与「还原」入口）",
 		FIELDS.filter((f) => f.human).length === 2);
+	// Info 栏的原生行只接受 l10nID（Zotero 拒绝直接给 label 文本），
+	// 所以每个字段都必须有一个 l10n 键、且该键必须真的写在两个 .ftl 里 ——
+	// 这是一条跨文件契约，漏了只会表现为"行注册失败"且很难查，所以在这里锁住。
+	check("每个字段都有 l10n 键", FIELDS.every((f) => typeof f.l10n === "string" && f.l10n.length > 0),
+		JSON.stringify(FIELDS.map((f) => f.l10n)));
+	{
+		const fsx = require("fs");
+		const pathx = require("path");
+		const missing = [];
+		for (const loc of ["zh-CN", "en-US"]) {
+			const p = pathx.join(__dirname, "locale", loc, "zian.ftl");
+			let txt = "";
+			try {
+				txt = fsx.readFileSync(p, "utf8");
+			}
+			catch (e) {
+				missing.push(loc + "(文件缺失)");
+				continue;
+			}
+			for (const f of FIELDS) {
+				if (txt.indexOf(f.l10n + " =") < 0) {
+					missing.push(loc + "/" + f.l10n);
+				}
+			}
+		}
+		check("l10n 键在 zh-CN 与 en-US 的 .ftl 里都存在", missing.length === 0, missing.join("、"));
+	}
 
 	console.log("1) 写回：生成针对真实列名的 UPDATE，且过白名单");
 	prefOverrides = { writeEnabled: true };

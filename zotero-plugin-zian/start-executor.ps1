@@ -33,8 +33,12 @@ $ErrorActionPreference = "Continue"
 $root = $PSScriptRoot
 $py = "E:\syn_anaconda\envs\zian-papers\python.exe"
 $apply = Join-Path $root "zian-apply.py"
+$arxiv = Join-Path $root "zian-arxiv.py"
 $prof = "C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
 $outbox = Join-Path $prof "zian-outbox.json"
+# External-library search/import requests (Phase 6). The plugin only WRITES this file;
+# this watcher runs the handler, so "only the executor writes ZIAN" still holds.
+$arxivReq = Join-Path $prof "zian-arxiv-request.json"
 
 if (-not (Test-Path -LiteralPath $py)) {
     Write-Host "[exec] ERROR: python not found: $py"
@@ -52,8 +56,12 @@ Write-Host "[exec] smartIdle: $SmartIdle"
 
 if ($SmartIdle) {
     # Poll the outbox mtime; invoke the executor only when it actually changes.
-    Write-Host "[exec] smart-idle mode: polling every $PollMs ms, waking only on outbox change."
+    # NOTE: this mode never starts `zian-apply.py --watch`, so anything that lives in the
+    # Python watch loop would silently never run. The arXiv request file MUST therefore be
+    # polled here as well -- otherwise the "search external library" window just times out.
+    Write-Host "[exec] smart-idle mode: polling every $PollMs ms, waking only on outbox/arxiv-request change."
     $last = $null
+    $lastArxiv = $null
     while ($true) {
         try {
             if (Test-Path -LiteralPath $outbox) {
@@ -62,6 +70,14 @@ if ($SmartIdle) {
                     $last = $m
                     Write-Host "[exec] outbox changed, running executor..."
                     & $py $apply --profile $prof
+                }
+            }
+            if ((Test-Path -LiteralPath $arxiv) -and (Test-Path -LiteralPath $arxivReq)) {
+                $am = (Get-Item -LiteralPath $arxivReq).LastWriteTimeUtc.Ticks
+                if ($am -ne $lastArxiv) {
+                    $lastArxiv = $am
+                    Write-Host "[exec] external search request detected, handling..."
+                    & $py $arxiv handle --path $arxivReq
                 }
             }
         }
