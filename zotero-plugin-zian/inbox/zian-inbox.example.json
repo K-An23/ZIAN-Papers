@@ -1,0 +1,14 @@
+{
+  "generated_at": "2026-09-26T22:00:00+08:00",
+  "source_dir": "D:\\papers\\OPD",
+  "note": "DEPRECATED / 已废弃：这是早期「从 ZIAN 导入论文」功能的示例文件。该功能已移除——导入由一次性脚本完成，不是插件功能，插件也不再读取 zian-inbox.json。本目录仅为历史留存，可安全删除。",
+  "items": [
+    {
+      "arxiv_id": "2604.13016",
+      "title": "Rethinking On-Policy Distillation of Large Language Models: Phenomenology, Mechanism, and Recipe",
+      "source_file": "2604.13016.pdf",
+      "text": "## 一句话结论\n把 OPD 的失效模式拆成三类，并给出可复现的配方。\n\n## 方法\n- 采样分布与教师分布的错位是主因\n- 提出按 token 重要性重加权\n\n## 与我相关\n可作为 LoRA 跨架构遗忘迁移中「教师信号选取」的对照。",
+      "html": ""
+    }
+  ]
+}

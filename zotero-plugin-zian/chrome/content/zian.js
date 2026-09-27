@@ -359,10 +359,6 @@ var ZIAN = {
 			this._watchdog = null;
 		}
 		this.stopSyncWatch();
-		if (this._inboxTimer) {
-			clearInterval(this._inboxTimer);
-			this._inboxTimer = null;
-		}
 		if (this._colIdxTimer) {
 			clearInterval(this._colIdxTimer);
 			this._colIdxTimer = null;
