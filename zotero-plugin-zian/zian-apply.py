@@ -103,7 +103,11 @@ def backup(db_path, min_interval_sec=600):
     for suffix in ("", "-wal", "-shm"):
         src = db_path + suffix
         if os.path.exists(src):
-            shutil.copy2(src, dest + suffix)
+            # ⚠️ 用 copy 而不是 **copy2**：copy2 保留源文件 mtime，于是备份的 mtime 变成
+            # "主库最后一次被写的时刻"而不是"备份创建时刻"。上面那段去重正是用 mtime
+            # 算 age 的 —— 结果每次都被判为"备份已过期"，每次都重建一份 979MB 备份。
+            # 实测后果：一次批量总结 + 若干次拖动，备份累积到 75 份 / 22.69 GB。
+            shutil.copy(src, dest + suffix)
             made.append((suffix or "(main)", os.path.getsize(dest + suffix)))
     return dest, made
 

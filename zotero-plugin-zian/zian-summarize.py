@@ -351,14 +351,16 @@ def ensure_column(con, table, column, ddl):
 
 
 def backup_db():
-    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    dest = "%s.zianbackup-%s" % (ZIAN_DB, stamp)
-    n = 0
-    for s in ("", "-wal", "-shm"):
-        if os.path.exists(ZIAN_DB + s):
-            shutil.copy2(ZIAN_DB + s, dest + s)
-            n += 1
-    log("已备份 %d 个文件 -> %s" % (n, dest))
+    """写库前备份。**用 zian_read.backup_db**：它带去重（10 分钟内复用）与保留份数上限。
+
+    为什么不用自己那份"每次都复制一份"的版本：实测后果是备份累积到
+    75 份 / 22.69 GB，把 E: 盘压到只剩 11.4 GB。zian-apply.py 本来有 600 秒去重，
+    我自己重写一份等于绕过了那层保护。
+    """
+    from zian_read import backup_db as _bk
+    dest, made = _bk(ZIAN_DB, verbose=False)
+    if made:
+        log("已备份 -> %s" % (os.path.basename(dest) if dest else "(失败)"))
 
 
 def pick_papers(args, con):

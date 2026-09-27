@@ -26,6 +26,7 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from datetime import datetime
 
 ZIAN = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
 
@@ -192,6 +193,91 @@ def open_zian(path=ZIAN, verbose=False):
     con.row_factory = sqlite3.Row
     con._zian_tmpdir = tmp      # close() 时自动清理
     return con
+
+
+def backup_db(db_path=ZIAN, min_interval_sec=600, keep=3, verbose=True):
+    """写库前备份主库（含 -wal/-shm）。返回 (路径, 是否新备份)。
+
+    ⚠️ 必须去重，否则备份会失控 —— 实测踩到的事故：
+    ZIAN 库约 1GB，脚本每次调用都备份一份且从不清理，半天累积到
+    **75 份 / 22.69 GB**，把 E: 盘压到只剩 11.4 GB。
+    （`zian-apply.py` 本来有 600 秒去重，但我新写的 summarize / theme-analysis
+     自己实现了一份**没有去重**的备份，等于绕过了那层保护。）
+
+    策略：
+      1. **10 分钟内有备份就复用**，不重复备份（与 zian-apply.py 语义一致）
+      2. 备份后**只保留最近 keep 份**，更老的自动删（只删备份文件，绝不碰主库）
+    """
+    dbdir = os.path.dirname(db_path) or "."
+    base = os.path.basename(db_path) + ".zianbackup-"
+
+    def _groups():
+        """把 主库/-wal/-shm 三个文件按"同一份备份"归组，返回 [(mtime, 组名前缀)] 降序。"""
+        out, seen = [], set()
+        try:
+            names = os.listdir(dbdir)
+        except OSError:
+            return out
+        for n in names:
+            if not (n.startswith(base) and ".zianbackup-" in n):
+                continue
+            g = os.path.join(dbdir, n)
+            for suf in ("-wal", "-shm"):
+                if g.endswith(suf):
+                    g = g[: -len(suf)]
+            if g in seen:
+                continue
+            seen.add(g)
+            try:
+                out.append((os.path.getmtime(g), g))
+            except OSError:
+                pass
+        out.sort(reverse=True)
+        return out
+
+    # 1) 复用近期备份
+    existing = _groups()
+    if existing:
+        age = time.time() - existing[0][0]
+        if age < min_interval_sec:
+            if verbose:
+                print("[backup] 复用 %d 秒前的备份（%d 秒内不重复备份）"
+                      % (int(age), min_interval_sec))
+            return existing[0][1], False
+
+    # 2) 真备份
+    # ⚠️ 必须用 shutil.copy 而不是 **copy2**：copy2 会保留源文件的 mtime，
+    # 于是备份的 mtime 变成"主库最后一次被写的时刻"而不是"备份创建时刻"，
+    # 去重逻辑据此判断 age 会得出完全错误的结论（实测：刚建的备份看起来像 20 分钟前的，
+    # 于是每次都判为过期、每次都重建一份 1GB 备份）。
+    # 备份时间已经有文件名里的时间戳了，不需要依赖文件 mtime。
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    dest = "%s.zianbackup-%s" % (db_path, stamp)
+    made = 0
+    for s in ("", "-wal", "-shm"):
+        src = db_path + s
+        if os.path.exists(src):
+            try:
+                shutil.copy(src, dest + s)
+                made += 1
+            except OSError as e:
+                if verbose:
+                    print("[backup] 复制 %s 失败: %s" % (os.path.basename(src), e))
+    if not made:
+        return None, False
+    if verbose:
+        print("[backup] 已备份 -> %s" % os.path.basename(dest))
+
+    # 3) 只保留最近 keep 份
+    for mt, g in _groups()[keep:]:
+        for suf in ("", "-wal", "-shm"):
+            try:
+                os.remove(g + suf)
+            except OSError:
+                pass
+        if verbose:
+            print("[backup] 清理旧备份 %s" % os.path.basename(g))
+    return dest, True
 
 
 if __name__ == "__main__":
