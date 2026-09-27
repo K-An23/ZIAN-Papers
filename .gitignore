@@ -69,6 +69,9 @@ zotero-plugin-zian/zian-outbox.json
 zotero-plugin-zian/zian-outbox-result.json
 # 批量总结的断点续跑状态（记录哪些论文已成功，属于本机运行状态）
 zotero-plugin-zian/zian-summarize-state.json
+zotero-plugin-zian/zian-theme-analysis-state.json
+# 主题统计的 markdown 导出（重新生成即可，不需要入库）
+zian-theme-stats.md
 
 # Data / user-generated content（不得入库）
 db/
