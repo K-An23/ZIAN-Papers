@@ -86,10 +86,21 @@
 
 ### 相关资产（已落地，用它们而不是重造）
 
-| 技能 | 位置 | 作用 |
+| 技能 | **实际生效位置（改这里）** | 作用 |
 |---|---|---|
-| `zian-paper-summary` | `D:\Personal_Skills\skills_dir\zian-paper-summary\` | 八点总结 + 结构化抽取（**agent 自己做**） |
-| `zian-theme-trends` | `D:\Personal_Skills\skills_dir\zian-theme-trends\` | 主题调研报告 + 趋势（**agent 自己做**） |
+| `zian-paper-summary` | `C:\Users\hp\.workbuddy\skills\zian-paper-summary\` | 八点总结 + 结构化抽取（**agent 自己做**） |
+| `zian-theme-trends` | `C:\Users\hp\.workbuddy\skills\zian-theme-trends\` | 主题调研报告 + 趋势（**agent 自己做**） |
+
+⚠️ **技能已不使用 junction**（用户 2026-09-27 明确：junction 不再使用，直接放到 agent 的
+skills 文件夹）。所以这两个技能现在是**两份独立副本**，改一份不会同步另一份：
+
+| 位置 | 角色 |
+|---|---|
+| `C:\Users\hp\.workbuddy\skills\<name>\` | **实际生效位置**（WorkBuddy 读这里）。**要改内容就改这里。** |
+| `D:\Personal_Skills\skills_dir\<name>\` | 中央仓库副本，作为归档与其它 agent 的分发源 |
+
+两边内容必须一致；改完用 sha256 比对确认（历史做法：
+`hashlib.sha256(open(p,'rb').read())` 逐文件比，别只看文件大小）。
 
 这两个 skill 里都写了"绝对不要调 LLM API"。相应地，
 `zian-summarize.py` / `zian-theme-analysis.py` 只保留为**写入通道与兜底**，
