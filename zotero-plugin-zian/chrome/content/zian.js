@@ -38,22 +38,27 @@ const ZIAN_EXTRACT_COLS = [
 	"citation_source", "global_sync_status", "global_synced_at",
 ];
 
-const BODY_XHTML = `
-<html:div class="zian-root" style="display:flex;flex-direction:column;gap:10px;font-size:12px;line-height:1.6;padding:2px 6px 8px 0;">
-  <html:div class="zian-match" style="opacity:0.7;font-size:11px;"></html:div>
-  <html:div>
-    <html:div style="font-weight:500;margin-bottom:4px;">AI 总结</html:div>
-    <html:div class="zian-summary" style="white-space:pre-wrap;word-break:break-word;"></html:div>
-  </html:div>
-  <html:div>
-    <html:div style="font-weight:500;margin-bottom:4px;">主题详情</html:div>
-    <html:div class="zian-themes"></html:div>
-  </html:div>
-  <html:div style="display:flex;gap:12px;align-items:center;opacity:0.65;font-size:11px;">
-    <html:div class="zian-refresh" style="cursor:pointer;text-decoration:underline;">刷新</html:div>
-    <html:div class="zian-note"></html:div>
-  </html:div>
-</html:div>`;
+// 注：这里原本有一个 BODY_XHTML 常量（注册为 bodyXHTML），已删除——它是过期死代码：
+//   1. 内容是旧的骨架（写「主题详情」、含已删的「刷新」按钮），与 buildSkeleton 已不一致；
+//   2. 真正渲染面板的是 buildSkeleton(doc, target)（ensureContainer 里调用），
+//      从未读取 props.body，所以那个常量不管写成什么都不会生效——
+//      留着只会让下一个人误以为改它就能改面板。
+
+/**
+ * 面板上可编辑的 ZIAN 字段。
+ *
+ * 为什么需要这张表：**Zotero 不支持自定义字段**（customFields / customItemTypes 全是 0 行，
+ * 已核对库），所以 ZIAN 那些超出 Zotero 的字段无法用 Zotero 自己的编辑界面改。
+ * 面板就是这些字段唯一的展示 + 编辑入口，改完写回 ZIAN 库。
+ *
+ * key 是 Zotero 侧的字段名（见 rowToPaper），col 是 ZIAN 库的真实列名，
+ * human 标记"这是人工修订列"（面板展示时人工值优先于 AI 值）。
+ */
+const EDIT_FIELDS = [
+	{ key: "coreQuestion", col: "core_question", label: "核心问题", aiKey: null, human: false, rows: 3 },
+	{ key: "manualPhenomena", col: "manual_phenomena", label: "普遍现象", aiKey: "generalPhenomena", human: true, rows: 5 },
+	{ key: "manualSolutions", col: "manual_solutions", label: "方法 / 方案", aiKey: "methodSolutionsJson", human: true, rows: 5 },
+];
 
 var ZIAN = {
 	id: null,
@@ -398,14 +403,14 @@ var ZIAN = {
 				l10nID: "zian-pane-sidenav",
 				icon: icons + "zian-20.svg",
 			},
-			bodyXHTML: BODY_XHTML,
+			// 不注册 bodyXHTML：面板 DOM 完全由 buildSkeleton 构造
+			// （注册一个不会被读取的骨架只会造成"改了它就该生效"的误解）
 
 			onInit: (props) => {
 				this._refreshFn = props.refresh;
 				this._diagInits = (this._diagInits || 0) + 1;
 				this.container = this.ensureContainer(props);
 				this.d("hook onInit #" + this._diagInits + " container=" + (this.container ? (this.container.tagName + "." + (this.container.className || "-")) : "null"));
-				this.bindTools(this.container);
 			},
 
 			onDestroy: () => {
@@ -467,7 +472,9 @@ var ZIAN = {
 
 			onAsyncRender: async ({ body, doc, item, setSectionSummary }) => {
 				try {
-					if (!this.container || !this.container.isConnected) {
+					// 容器未就绪（还没找到宿主区块，或旧的容器被宿主摘掉了）就重新解析。
+					// 注意这里是「每次渲染都重试」而不是缓存兜底 —— 见 ensureContainer 里的说明。
+					if (!this._containerReady || !this.container || !this.container.isConnected) {
 						this.container = this.ensureContainer({ doc: doc, body: body });
 					}
 				}
@@ -593,6 +600,7 @@ var ZIAN = {
 	ensureContainer(props) {
 		const doc = (props && props.doc) || Zotero.getMainWindow().document;
 		let target = null;
+		let ownContainer = false;
 		try {
 			const host = doc.querySelector('item-pane-custom-section[data-pane="' + CSS.escape(this.paneID) + '"]');
 			if (host) {
@@ -601,13 +609,22 @@ var ZIAN = {
 					target = doc.createElementNS(HTML_NS, "div");
 					target.setAttribute("class", "zian-body");
 					host.appendChild(target);
-					this.d("ensureContainer：在 host 上自建容器");
+					this.d("ensureContainer：宿主区块在，但缺 .zian-body，已自建");
 				}
+				ownContainer = true;
 			}
 			if (!target) {
+				// 宿主区块还没被 Zotero 渲染出来（常见于刚启动的那几秒）。
+				// 这里只**借用** Zotero 自己的 body 容器临时承载，不能当成我们的容器缓存起来：
+				// 否则以后每次渲染都直接命中这个兜底，永远不再尝试找宿主，
+				// 「面板被塞进 Zotero 自己的区块」这个问题就会被永久掩盖。
 				const cs = host && host.querySelector("collapsible-section");
 				target = (props && props.body) || (cs && cs.querySelector('[data-type="body"]')) || null;
-				this.d("ensureContainer：回落到 Zotero 的 body 容器");
+				if (!this._containerFallbackLogged) {
+					this._containerFallbackLogged = true;
+					this.d("ensureContainer：宿主区块尚未出现，暂借 Zotero body 承载"
+						+ "（找到宿主后会自动切回；本条只记一次）");
+				}
 			}
 			if (target && !target.querySelector(".zian-root")) {
 				this.buildSkeleton(doc, target);
@@ -615,6 +632,11 @@ var ZIAN = {
 		}
 		catch (e) {
 			this.d("ensureContainer 失败: " + e);
+		}
+		// 只有真正的自建容器才算「已就绪」；借用来的容器让调用方下一轮继续重试
+		this._containerReady = ownContainer;
+		if (ownContainer) {
+			this._containerFallbackLogged = false;
 		}
 		return target;
 	},
@@ -691,70 +713,15 @@ var ZIAN = {
 		s3.appendChild(this.el(doc, "div", "", "", "zian-extract"));
 		root.appendChild(s3);
 
-		const tools = this.el(doc, "div", "display:flex;gap:12px;align-items:center;opacity:0.65;font-size:11px;");
-		tools.appendChild(this.el(doc, "div", "cursor:pointer;text-decoration:underline;", "刷新", "zian-refresh"));
-		tools.appendChild(this.el(doc, "div", "cursor:pointer;text-decoration:underline;", "写入／更新笔记", "zian-syncnote"));
-		tools.appendChild(this.el(doc, "div", "cursor:pointer;text-decoration:underline;", "同步主题到 ZIAN", "zian-synctheme"));
-		tools.appendChild(this.el(doc, "div", "", "", "zian-note"));
-		root.appendChild(tools);
-		root.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.7;", "", "zian-notestatus"));
+		// 说明：这里原本有一行「刷新 / 写入／更新笔记 / 同步主题到 ZIAN」按钮，
+		// 已删除——三个都只是重复自动行为，属于纯冗余（删掉不损失任何能力）：
+		//   · 刷新            → 每次打开论文都会 onAsyncRender 重新取数（缓存 TTL 30s），不需要手动刷
+		//   · 写入／更新笔记  → autoNote=true 时 paint() 每次都自动写（见 paint 末尾）
+		//   · 同步主题到 ZIAN → autoSyncTheme=true 时拖动后 900ms 自动写；闸门被挡时下方会显示待同步计数
+		// 需要全量核对主题时用工具菜单里的「同步主题到 ZIAN（先预览）」。
 		root.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.85;color:#c60;", "", "zian-syncstatus"));
 
 		body.appendChild(root);
-	},
-
-	/** 面板上的同步按钮与状态（Phase 1 的入口，放在面板里更好找） */
-	bindTools(body) {
-		if (!body) {
-			return;
-		}
-		const refresh = body.querySelector(".zian-refresh");
-		if (refresh && !refresh.dataset.bound) {
-			refresh.dataset.bound = "1";
-			refresh.addEventListener("click", () => {
-				this._cache.clear();
-				this.closeDB();
-				if (typeof this._refreshFn === "function") {
-					this._refreshFn();
-				}
-			});
-		}
-		const synct = body.querySelector(".zian-synctheme");
-		if (synct && !synct.dataset.bound) {
-			synct.dataset.bound = "1";
-			synct.addEventListener("click", async () => {
-				const status = body.querySelector(".zian-notestatus");
-				if (status) {
-					status.textContent = "主题同步：正在扫描…";
-				}
-				const r = await this.submitThemeSync(Zotero.getMainWindow());
-				this._dirtyItems = new Set();
-				this._dirtyCollections = new Set();
-				this._touchSyncStatus();
-				if (status) {
-					status.textContent = r && r.changed ? ("主题同步：已写回 " + r.changed + " 篇") : "主题同步：无改动";
-				}
-			});
-		}
-		const sync = body.querySelector(".zian-syncnote");
-		if (sync && !sync.dataset.bound) {
-			sync.dataset.bound = "1";
-			sync.addEventListener("click", async () => {
-				const last = this._last;
-				const status = body.querySelector(".zian-notestatus");
-				if (!last || !last.item) {
-					if (status) {
-						status.textContent = "笔记：当前没有可写入的条目";
-					}
-					return;
-				}
-				if (status) {
-					status.textContent = "笔记：正在写入…";
-				}
-				await this.syncNote(last.item, last.data, last.cards, { manual: true, statusEl: status });
-				this.flushDiag();
-			});
-		}
 	},
 
 	/* ------------------------------------------------------------------ 数据访问 */
@@ -1747,14 +1714,16 @@ var ZIAN = {
 	/**
 	 * 渲染「AI 抽取」区。
 	 *
-	 * 展示 ZIAN 里 AI 抽取出来的结构化内容：核心问题、抽取状态、生成模型，
-	 * 以及 `general_phenomena`（普遍现象）与 `method_solutions_json`（方法/方案）。
-	 * 人工修订版（`manual_*`）优先于 AI 版 —— 语义上"人工改过的更可信"。
+	 * 展示 ZIAN 里 AI 抽取出来的结构化内容：抽取状态、生成模型、引用数，
+	 * 以及三个**可编辑**的字段（核心问题 / 普遍现象 / 方法·方案，见 EDIT_FIELDS）。
 	 *
-	 * 这些字段**在 Zotero 里没有位置**（Zotero 不支持自定义字段），所以只能在面板上呈现。
+	 * 可编辑字段的展示规则：人工修订值优先于 AI 抽取值 —— 语义上"人工改过的更可信"，
+	 * 这也是 ZIAN 后端原本的语义（manual_* 是 general_phenomena / method_solutions_json 的覆盖层）。
+	 *
+	 * 这些字段**在 Zotero 里没有位置**（Zotero 不支持自定义字段），所以面板是它们唯一的入口。
 	 * 没有内容的整块隐藏，避免面板上出现一堆"（空）"。
 	 */
-	renderExtract(body, doc, paper) {
+	renderExtract(body, doc, paper, item) {
 		const wrapEl = body.querySelector(".zian-extract");
 		if (!wrapEl) {
 			return;
@@ -1781,7 +1750,6 @@ var ZIAN = {
 			}
 		};
 
-		line("核心问题", paper.coreQuestion);
 		// 抽取状态：实测 ZIAN 里的取值是 pending / completed / failed
 		// （不要想当然写成 published —— 曾经写错过）
 		if (paper.extractionStatus) {
@@ -1800,18 +1768,8 @@ var ZIAN = {
 			line("高影响力引用", paper.influentialCount);
 		}
 
-		// 现象：人工修订优先
-		const phenomena = String(paper.manualPhenomena || paper.generalPhenomena || "").trim();
-		// 方法/方案：人工修订优先
-		const solRaw = String(paper.manualSolutions || paper.methodSolutionsJson || "").trim();
-		const sol = this.parseMethodSolutions(solRaw);
-
-		if (!rows.length && !phenomena && !sol.items.length && !sol.text) {
-			if (outer) {
-				outer.style.display = "none";
-			}
-			return;
-		}
+		// paper 存在就整块显示：可编辑字段即使全空也要渲染，
+		// 否则「＋ 添加」入口就没了，用户没法给空字段补值。
 		if (outer) {
 			outer.style.display = "";
 		}
@@ -1824,43 +1782,200 @@ var ZIAN = {
 			box.appendChild(d);
 		}
 
-		if (phenomena) {
-			const t = this.el(doc, "div", "margin-top:4px;font-size:11px;opacity:0.65;",
-				"普遍现象" + (paper.manualPhenomena ? "（人工修订）" : "") + "：");
-			box.appendChild(t);
-			box.appendChild(this.el(doc, "div",
-				"font-size:11px;opacity:0.85;white-space:pre-wrap;word-break:break-word;padding-left:2px;",
-				phenomena.length > 600 ? (phenomena.slice(0, 600) + "…") : phenomena));
+		// 可编辑的 ZIAN 字段：这三个是**人工可以覆盖 AI 抽取结果**的地方，
+		// 也是 Zotero 自己没法改的字段（Zotero 不支持自定义字段）。
+		// 放在只读信息之后、末尾，避免打乱"先看总结"的浏览节奏。
+		for (const f of EDIT_FIELDS) {
+			this.renderEditableField(box, doc, paper, item, f);
+		}
+	},
+
+	/* ------------------------------------------------- 可编辑的 ZIAN 字段（写回 ZIAN 库） */
+
+	/**
+	 * 渲染一块「可编辑字段」。
+	 *
+	 * 为什么要做成"点按钮才变输入框"而不是常驻输入框：
+	 *   面板是只读浏览为主（打开论文先看总结），常驻输入框会让整块看起来很吵，
+	 *   而且每次渲染都要重建 DOM。点击编辑只在需要时插入 3 个元素。
+	 *
+	 * 写回路径与主题同步完全一致（outbox → Python 执行器），所以同样受
+	 * writeEnabled / 后端让位 / 首次写前自动备份三道闸门保护，且只允许 UPDATE。
+	 */
+	renderEditableField(box, doc, paper, item, field) {
+		const cur = String(paper[field.key] || "");
+		const ai = field.aiKey ? String(paper[field.aiKey] || "") : "";
+		const hasVal = !!cur.trim();
+
+		const row = this.el(doc, "div", "margin-top:4px;");
+		const head = this.el(doc, "div", "font-size:11px;opacity:0.65;");
+		head.appendChild(this.el(doc, "span", "", field.label + (hasVal && field.human ? "（人工修订）" : "") + "："));
+		// 编辑入口：有值时是「改」，没值时是「＋ 添加」，语义更清楚
+		const btn = this.el(doc, "span",
+			"cursor:pointer;text-decoration:underline;margin-left:6px;opacity:0.9;",
+			hasVal ? "改" : "＋ 添加");
+		head.appendChild(btn);
+		// 人工修订过就把 AI 原值也留个入口，方便对照/回退（回退=清空人工列）
+		if (field.human && hasVal && ai.trim()) {
+			const rev = this.el(doc, "span",
+				"cursor:pointer;text-decoration:underline;margin-left:10px;opacity:0.7;", "还原为 AI 值");
+			rev.addEventListener("click", () => {
+				this.applyFieldEdit(item, paper, field, "");
+			});
+			head.appendChild(rev);
+		}
+		row.appendChild(head);
+
+		const valWrap = this.el(doc, "div",
+			"font-size:11px;opacity:0.85;white-space:pre-wrap;word-break:break-word;padding-left:2px;",
+			hasVal ? (cur.length > 600 ? (cur.slice(0, 600) + "…") : cur)
+				: (ai.trim() ? "（沿用 AI 抽取值）" : "（空）"));
+		if (hasVal || ai.trim()) {
+			row.appendChild(valWrap);
 		}
 
-		if (sol.items.length) {
-			box.appendChild(this.el(doc, "div", "margin-top:4px;font-size:11px;opacity:0.65;",
-				"方法 / 方案" + (paper.manualSolutions ? "（人工修订）" : "") + "："));
-			const ul = this.el(doc, "div", "padding-left:2px;");
-			for (const it of sol.items.slice(0, 12)) {
-				const li = this.el(doc, "div", "font-size:11px;opacity:0.85;margin-bottom:2px;");
-				if (it.method) {
-					li.appendChild(this.el(doc, "span", "opacity:0.7;", "· " + it.method + "："));
+		// 编辑器初始隐藏；点「改」时才显示，避免不必要的 DOM
+		const editor = this.el(doc, "div", "display:none;margin-top:3px;", null, "zian-edit");
+		const ta = this.el(doc, "textarea", "width:100%;box-sizing:border-box;font-size:11px;"
+			+ "font-family:inherit;resize:vertical;padding:3px;");
+		ta.rows = field.rows;
+		ta.value = cur;
+		editor.appendChild(ta);
+
+		// AI 抽取值如果和人工值不同，就在输入框下方以**可读形式**列出来当参考。
+		// 为什么不直接把 ai 塞进 textarea：method_solutions_json 是 JSON 原文，
+		// 让人直接编辑一个 JSON 数组很容易写坏；要改就用人工列写纯文本覆盖它。
+		if (field.human && ai.trim() && ai.trim() !== cur.trim()) {
+			editor.appendChild(this.el(doc, "div",
+				"margin-top:4px;font-size:11px;opacity:0.6;", "AI 抽取值（只读，供参考）："));
+			const sol = field.key === "manualSolutions" ? this.parseMethodSolutions(ai) : null;
+			if (sol && sol.items.length) {
+				const ul = this.el(doc, "div", "padding-left:2px;");
+				for (const it of sol.items.slice(0, 10)) {
+					const li = this.el(doc, "div", "font-size:11px;opacity:0.7;margin-bottom:2px;");
+					if (it.method) {
+						li.appendChild(this.el(doc, "span", "opacity:0.7;", "· " + it.method + "："));
+					}
+					else {
+						li.appendChild(this.el(doc, "span", "opacity:0.7;", "· "));
+					}
+					li.appendChild(this.el(doc, "span", "word-break:break-word;", it.solution));
+					ul.appendChild(li);
 				}
-				else {
-					li.appendChild(this.el(doc, "span", "opacity:0.7;", "· "));
+				if (sol.items.length > 10) {
+					ul.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.6;",
+						"另有 " + (sol.items.length - 10) + " 条未显示。"));
 				}
-				li.appendChild(this.el(doc, "span", "word-break:break-word;", it.solution));
-				ul.appendChild(li);
+				editor.appendChild(ul);
 			}
-			if (sol.items.length > 12) {
-				ul.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.6;",
-					"另有 " + (sol.items.length - 12) + " 条未显示。"));
+			else {
+				const txt = (sol && sol.text) ? sol.text : ai;
+				editor.appendChild(this.el(doc, "div",
+					"font-size:11px;opacity:0.7;white-space:pre-wrap;word-break:break-word;",
+					txt.length > 600 ? (txt.slice(0, 600) + "…") : txt));
 			}
-			box.appendChild(ul);
 		}
-		else if (sol.text) {
-			box.appendChild(this.el(doc, "div", "margin-top:4px;font-size:11px;opacity:0.65;",
-				"方法 / 方案" + (paper.manualSolutions ? "（人工修订）" : "") + "："));
-			box.appendChild(this.el(doc, "div",
-				"font-size:11px;opacity:0.85;white-space:pre-wrap;word-break:break-word;padding-left:2px;",
-				sol.text.length > 600 ? (sol.text.slice(0, 600) + "…") : sol.text));
+
+		const bar = this.el(doc, "div", "margin-top:3px;display:flex;gap:10px;align-items:center;font-size:11px;",
+			null, "zian-edit-bar");
+		const okBtn = this.el(doc, "span", "cursor:pointer;text-decoration:underline;", "保存到 ZIAN");
+		const cancelBtn = this.el(doc, "span", "cursor:pointer;text-decoration:underline;opacity:0.7;", "取消");
+		const status = this.el(doc, "span", "opacity:0.8;color:#c60;");
+		bar.appendChild(okBtn);
+		bar.appendChild(cancelBtn);
+		bar.appendChild(status);
+		editor.appendChild(bar);
+		row.appendChild(editor);
+
+		btn.addEventListener("click", () => {
+			const showing = editor.style.display !== "none";
+			editor.style.display = showing ? "none" : "";
+			if (!showing) {
+				ta.value = cur;
+				status.textContent = "";
+				try {
+					ta.focus();
+				}
+				catch (e) {}
+			}
+		});
+		cancelBtn.addEventListener("click", () => {
+			editor.style.display = "none";
+			status.textContent = "";
+		});
+		okBtn.addEventListener("click", () => {
+			this.applyFieldEdit(item, paper, field, ta.value, status);
+		});
+
+		box.appendChild(row);
+	},
+
+	/**
+	 * 真正写回一个字段。走 outbox → 执行器，与主题同步同一套闸门。
+	 *
+	 * ⚠️ 不直连写库：Gecko 的 mozIStorage 无法在 papers 表上 prepare 写语句（实测结论，
+	 * 连 `UPDATE papers SET theme=theme` 都失败），所以只能交给 Python 执行器。
+	 */
+	async applyFieldEdit(item, paper, field, newValue, statusEl) {
+		const say = (t) => {
+			if (statusEl) {
+				statusEl.textContent = t;
+			}
+		};
+		const zid = paper && paper.id;
+		if (!zid) {
+			say("这篇没有 ZIAN id，无法写回");
+			return { ok: false, reason: "no-zian-id" };
 		}
+		const val = String(newValue == null ? "" : newValue);
+		const cur = String(paper[field.key] || "");
+		if (val === cur) {
+			say("值没有变化");
+			return { ok: false, reason: "unchanged" };
+		}
+
+		const gate = await this.checkWriteAllowed();
+		if (!gate.ok) {
+			say("写入被闸门拒绝");
+			this.alert(Zotero.getMainWindow(),
+				"字段未写入 ZIAN。\n\n" + gate.reason + "\n\n（本次改动" + zid + "." + field.col + " 没有任何数据被修改）");
+			return { ok: false, reason: gate.reason };
+		}
+
+		say("提交中…");
+		try {
+			await this.submitOps([{
+				sql: "UPDATE papers SET " + field.col + " = :v WHERE id = :id",
+				params: { v: val, id: zid },
+				note: zid + " " + field.col + "："
+					+ (cur.length > 40 ? cur.slice(0, 40) + "…" : (cur || "(空)")) + " → "
+					+ (val.length > 40 ? val.slice(0, 40) + "…" : (val || "(空)")),
+			}], { kind: "fieldEdit", field: field.col, paper: zid });
+		}
+		catch (e) {
+			const msg = (e && e.message) ? e.message : String(e);
+			say("提交失败：" + msg);
+			this.d("字段写回失败 " + field.col + " " + zid + ": " + msg);
+			return { ok: false, reason: msg };
+		}
+
+		// 乐观更新本地快照：执行器是异步的，先把界面显示成新值，
+		// 下次真正从库里读回来的值会覆盖它（执行失败时也会自动"回退"显示）。
+		paper[field.key] = val;
+		say("已提交，等待执行器落库");
+		this.d("字段写回已提交 " + field.col + " " + zid + " 长度=" + val.length);
+		this.flushDiag();
+
+		// 立刻重画 AI 抽取区，让界面显示新值。
+		// 笔记里的这几个字段会在下一次 paint() 时由 autoNote 自动更新，不在这里手动写。
+		try {
+			const body = this.container || null;
+			if (body) {
+				this.renderExtract(body, body.ownerDocument, paper, item);
+			}
+		}
+		catch (e) {}
+		return { ok: true };
 	},
 
 	async renderContent({ body, doc, item, setSectionSummary }) {
@@ -1945,8 +2060,8 @@ var ZIAN = {
 		}
 		this.setText(body, ".zian-summary", summaryText);
 
-		// AI 抽取区（ZIAN 里 AI 抽出来的结构化内容；Zotero 装不下这些字段，只能在这里看）
-		this.renderExtract(body, doc, paper);
+		// AI 抽取区（ZIAN 里 AI 抽出来的结构化内容；Zotero 装不下这些字段，只能在这里看/改）
+		this.renderExtract(body, doc, paper, item);
 
 		// 主题
 		const wrap = this.clear(body, ".zian-themes");
@@ -2044,10 +2159,10 @@ var ZIAN = {
 			setSectionSummary(summaryBit.length ? summaryBit[0] : (paper ? "已收录 ZIAN" : "未收录"));
 		}
 
-		// 笔记同步：自动写入由 pref 控制；面板上的「写入／更新笔记」按钮复用这份快照。
-		this._last = { item, data, cards };
+		// 笔记同步：autoNote=true（默认）时每次打开/切换论文都自动写入。
+		// 写入是幂等的（内容相同返回 unchanged，不做无谓的 saveTx），所以不需要手动触发按钮。
 		if (item && this.pref("autoNote", true)) {
-			await this.syncNote(item, data, cards, { statusEl: body.querySelector(".zian-notestatus") });
+			await this.syncNote(item, data, cards, {});
 		}
 	},
 
