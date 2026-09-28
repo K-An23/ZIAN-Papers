@@ -142,11 +142,11 @@ var ZIAN = {
 		// ⚠️ 配置编辑器里的**完整键名是双前缀**：`extensions.zotero.extensions.zian.autoNote`
 		// （Zotero 把所有偏好都挂在 `extensions.zotero.` 下；代码里写 `extensions.zian.x` 是对的，
 		// Zotero 内部会自动补前缀）。实测 prefs.js 里存的就是这个双前缀形式，别被搜不到误导。
+		// 只落真正会被读的开关（清理时把 importTagThemes / pilotTheme / allThemes 三个删了：
+		// 它们属于早期"按主题批量导入论文"的那条流程，那条流程早就没有了，
+		// 三个键只有默认值、没有任何代码读它们 —— 留着只会让人以为改了有用）。
 		for (const [key, def] of [
 			["autoNote", true],
-			["importTagThemes", true],
-			["pilotTheme", ""],
-			["allThemes", false],
 		]) {
 			try {
 				const v = Zotero.Prefs.get("extensions.zian." + key);
