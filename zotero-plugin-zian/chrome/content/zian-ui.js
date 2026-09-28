@@ -478,6 +478,24 @@ var ZIANUI = {
 	/** 年份趋势最多显示多少年 */
 	YEAR_N: 14,
 
+	/**
+	 * 面板内容分成几块，每块一个**页签**（不是纵向堆在一起）。
+	 *
+	 * 用户的要求：「年份趋势、实验模型等这些部分不是下拉排列展示的，而是可以在这个展示页面上方
+	 * 有个按键，点一下就能展示对应的部分，类似于之前我们的 zian 系统中前端页面展示的那样」。
+	 * 原 ZIAN 前端的写法（`backend/static/theme_detail.html`）就是：顶部一排
+	 * `<button onclick="switchTab('x')">`，选中项白字 + 底部 2px 蓝边，
+	 * 下面每个 `<div class="tab-content">` 用 hidden 切换。这里照同一套做法。
+	 */
+	TAB_DEFS: [
+		["years", "年份趋势"],
+		["model", "实验模型"],
+		["baseline", "对比方法"],
+		["metric", "评估指标"],
+		["dataset", "数据集"],
+		["report", "调研报告"],
+	],
+
 	/** 面板高度：优先用上次拖拽存下的 pref */
 	panelHeight() {
 		let h = 0;
@@ -590,8 +608,19 @@ var ZIANUI = {
 		body.style.padding = "2px 10px 10px";
 		body.style.minHeight = "0";
 
+		// 页签条：放在工具行下面、内容上面（用户：'在这个展示页面上方有个按键'）。
+		// 里面是 HTML button（不是 XUL button）—— 只有 HTML 才能做出原 ZIAN 前端那种
+		// "底部 2px 高亮边 + 悬停变亮"的观感，XUL button 的原生样式压不住。
+		const tabs = doc.createXULElement("hbox");
+		tabs.id = "zian-theme-tabs";
+		tabs.setAttribute("align", "center");
+		tabs.style.padding = "0 8px";
+		tabs.style.minHeight = "26px";
+		tabs.style.borderBottom = "1px solid rgba(128,128,128,0.25)";
+
 		view.appendChild(rz);
 		view.appendChild(bar);
+		view.appendChild(tabs);
 		view.appendChild(body);
 		// 追加到容器末尾 = 论文列表**下方**（用户：展示要在最下面，像 Graph View）
 		container.appendChild(view);
@@ -878,7 +907,7 @@ var ZIANUI = {
 			}
 		}
 
-		// ① 概览
+		// ① 概览：**常显**（一行，给上下文；页签只切下面那几块）
 		const report = (meta && meta.analysis) ? String(meta.analysis) : "";
 		const nPapers = rows.length;
 		const nSum = stats ? stats.withSummary : 0;
@@ -886,29 +915,49 @@ var ZIANUI = {
 		const years = this.yearCounts(rows);
 		const span = years.length ? (years[0][0] + "–" + years[years.length - 1][0]) : "无年份";
 		body.appendChild(this.html(doc, "div",
-			"font-size:12px;opacity:0.85;margin:4px 0 8px;",
+			"font-size:12px;opacity:0.85;margin:4px 0 6px;",
 			"论文 " + nPapers + " 篇 · 有八点精读 " + nSum + " 篇 · 有结构化抽取 " + nExt
 			+ " 篇 · 年份 " + span
 			+ (meta && meta.statsAt
 				? " · 统计生成于 " + String(meta.statsAt).slice(0, 19).replace("T", " ") : "")));
 
-		// ② 年份趋势（从左到右 = 从早到晚）
+		// ② 六块内容各建一个"页签面板"（互斥显示，见 setTab）。
+		//    数据全部先算好、一次性建出来，之后切换只是改 hidden —— 所以点页签是瞬时的，
+		//    不会重新读库、不会重画图表（"丝滑"的第二层含义）。
+		const section = (key) => {
+			const sec = this.html(doc, "div", "padding-top:2px;", null);
+			sec.id = "zian-tab-sec-" + key;
+			sec.setAttribute("hidden", "true");
+			return sec;
+		};
+		const secYears = section("years");
+		const secModel = section("model");
+		const secBaseline = section("baseline");
+		const secMetric = section("metric");
+		const secDataset = section("dataset");
+		const secReport = section("report");
+
+		// 年份趋势（从左到右 = 从早到晚）
 		if (years.length) {
-			body.appendChild(this.sectionTitle(doc, "年份趋势（每年论文数）"));
-			body.appendChild(this.yearChart(zian, win, years));
+			secYears.appendChild(this.sectionTitle(doc, "年份趋势（每年论文数）"));
+			secYears.appendChild(this.yearChart(zian, win, years));
+		}
+		else {
+			secYears.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
+				"这个主题下的论文没有年份信息（Zotero 条目的年份字段为空）。"));
 		}
 
 		// ③ 四组条形统计（数据来自每篇论文的 AI 结构化抽取，这里是本地聚合）
 		const groups = [
-			["experimental_model", "实验模型"],
-			["baseline_method", "对比方法"],
-			["evaluation_metric", "评估指标"],
-			["dataset", "数据集"],
+			["experimental_model", "实验模型", secModel],
+			["baseline_method", "对比方法", secBaseline],
+			["evaluation_metric", "评估指标", secMetric],
+			["dataset", "数据集", secDataset],
 		];
 		const counts = (stats && stats.counts) || null;
 		let anyGroup = false;
 		const forExport = [];
-		for (const [key, label] of groups) {
+		for (const [key, label, sec] of groups) {
 			const arr = counts && counts[key]
 				? Array.from(counts[key].values()).sort((a, b) => b.n - a.n
 					|| String(a.name).localeCompare(String(b.name))) : [];
@@ -916,8 +965,14 @@ var ZIANUI = {
 				anyGroup = true;
 			}
 			forExport.push([label, arr]);
-			body.appendChild(this.sectionTitle(doc, label + "（" + arr.length + " 个不同项）"));
-			body.appendChild(this.barGroup(zian, win, arr));
+			sec.appendChild(this.sectionTitle(doc, label + "（" + arr.length + " 个不同项）"));
+			sec.appendChild(this.barGroup(zian, win, arr));
+		}
+		if (!anyGroup) {
+			// 四块都空时，把提示放进"数据集"那一页（默认页签是年份趋势，不能让它一片空白）
+			secDataset.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
+				"这个主题下还没有结构化抽取结果 —— 先对它的论文做「AI 总结」"
+				+ "（八点总结与结构化抽取是同一次调用产出的）。"));
 		}
 		// 缓存这一份，导出/复制直接用（不再为导出重算一遍）
 		this._detail = {
@@ -930,22 +985,79 @@ var ZIANUI = {
 			groups: forExport,
 			report: report,
 		};
-		if (!anyGroup) {
-			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
-				"这个主题下还没有结构化抽取结果 —— 先对它的论文做「AI 总结」"
-				+ "（八点总结与结构化抽取是同一次调用产出的）。"));
-		}
 
 		// ④ 调研报告
-		body.appendChild(this.sectionTitle(doc, "调研报告"));
 		if (report.trim()) {
-			body.appendChild(this.mdBox(doc, report));
+			secReport.appendChild(this.mdBox(doc, report));
 		}
 		else {
-			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
+			secReport.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
 				"这个主题还没有调研报告 —— 点右上「生成/重写调研报告（agent）」"
 				+ "（走你自己的 cbc 额度，素材是该主题下所有精读过的论文）。"));
 		}
+
+		for (const sec of [secYears, secModel, secBaseline, secMetric, secDataset, secReport]) {
+			body.appendChild(sec);
+		}
+		// 页签条与默认页签（记住上次看的是哪一页，切主题时不跳回第一页）
+		this.buildTabs(zian, win);
+		this.setTab(zian, win, this._tab || this.TAB_DEFS[0][0]);
+	},
+
+	/** 画页签按钮（切换逻辑见 setTab）。样式对齐原 ZIAN 前端：选中 = 加粗 + 2px 蓝底边 */
+	buildTabs(zian, win) {
+		const doc = win.document;
+		const bar = doc.getElementById("zian-theme-tabs");
+		if (!bar) {
+			return;
+		}
+		this.clearNode(bar);
+		for (const [key, label] of this.TAB_DEFS) {
+			const b = doc.createElementNS(this.HTML_NS, "button");
+			b.id = "zian-tab-" + key;
+			b.textContent = label;
+			b.setAttribute("style", this.tabStyle(false));
+			b.addEventListener("click", () => this.setTab(zian, win, key));
+			bar.appendChild(b);
+		}
+	},
+
+	tabStyle(active) {
+		return "background:transparent;border:none;"
+			+ "border-bottom:2px solid " + (active ? "rgb(64,132,224)" : "transparent") + ";"
+			+ "color:" + (active ? "inherit" : "rgba(128,128,128,0.95)") + ";"
+			+ "font-size:12px;" + (active ? "font-weight:600;" : "")
+			+ "padding:4px 10px 3px;cursor:pointer;"
+			+ "transition:color .18s linear,border-color .18s linear;";
+	},
+
+	/**
+	 * 切页签：只显示对应那一块，其余隐藏。
+	 * 数据在 renderThemeDetail 里就已经全部算好并建好了，所以这里只是改 hidden ——
+	 * 点一下立刻见效，不会重新读库、不会重画图表。
+	 */
+	setTab(zian, win, key) {
+		const doc = win.document;
+		if (!this.TAB_DEFS.some(([k]) => k === key)) {
+			key = this.TAB_DEFS[0][0];
+		}
+		this._tab = key;
+		for (const [k] of this.TAB_DEFS) {
+			const btn = doc.getElementById("zian-tab-" + k);
+			if (btn) {
+				btn.setAttribute("style", this.tabStyle(k === key));
+			}
+			const sec = doc.getElementById("zian-tab-sec-" + k);
+			if (sec) {
+				if (k === key) {
+					sec.removeAttribute("hidden");
+				}
+				else {
+					sec.setAttribute("hidden", "true");
+				}
+			}
+		}
+		return key;
 	},
 
 	sectionTitle(doc, text) {

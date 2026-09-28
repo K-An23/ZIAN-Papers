@@ -212,6 +212,8 @@ let selectedCollection = null;
 let selectedItems = [];
 /** pref 桩：拖拽后的面板高度会写进来，测试要能读到 */
 const prefsMap = {};
+/** 计数：验证"切页签不重新读库"（读一次主题论文 = 一次 store 查询） */
+let papersByThemeCalls = 0;
 
 /** 假 agent：themeStats 的形状与真实实现一致（真实聚合逻辑由 agent_test.js 覆盖） */
 const PAPER_ROWS = {
@@ -322,7 +324,7 @@ const zian = {
 		themes: async () => themeRows,
 		countByTheme: async () => new Map(themeCounts),
 		// 主题视图现在只读**当前主题**：这两条是新数据通路（旧实现读的是全表）
-		papersByTheme: async (theme) => PAPER_ROWS[theme] || [],
+		papersByTheme: async (theme) => { papersByThemeCalls++; return PAPER_ROWS[theme] || []; },
 		getTheme: async (theme) => themeMeta[theme] || null,
 	},
 	parseKeywords: (raw) => (raw ? String(raw).split(",").filter(Boolean) : []),
@@ -589,6 +591,83 @@ const zian = {
 			d.getElementById("zian-theme-title").getAttribute("value"));
 		check("换成没有报告的主题时给出可执行提示",
 			/还没有调研报告/.test(bodyTextOf(d)), bodyTextOf(d).slice(0, 200));
+	}
+
+	console.log("\n7d) 页签切换：点上面的按钮切换要展示的那一块（不是纵向全堆出来）");
+	{
+		const { d, w } = mkWin();
+		selectedCollection = { id: 90, name: "DPO·免参考与margin", libraryID: 1 };
+		selectedItems = [];
+		papersByThemeCalls = 0;
+		await UI.toggleThemeView(zian, w);
+
+		const keys = UI.TAB_DEFS.map(([k]) => k);
+		const btns = keys.map((k) => d.getElementById("zian-tab-" + k));
+		check("上方有一排页签按钮（6 个）", btns.every(Boolean) && btns.length === 6,
+			String(btns.filter(Boolean).length));
+		check("页签文字与设计一致（年份趋势/实验模型/对比方法/评估指标/数据集/调研报告）",
+			UI.TAB_DEFS.map(([, l]) => l).join(",")
+			=== "年份趋势,实验模型,对比方法,评估指标,数据集,调研报告",
+			UI.TAB_DEFS.map(([, l]) => l).join(","));
+		check("默认停在「年份趋势」",
+			!d.getElementById("zian-tab-sec-years").hasAttribute("hidden")
+			&& UI._tab === "years", String(UI._tab));
+		check("其余五块默认隐藏（不是纵向全堆出来）",
+			["model", "baseline", "metric", "dataset", "report"].every((k) =>
+				d.getElementById("zian-tab-sec-" + k).hasAttribute("hidden")));
+		check("选中的页签有高亮（加粗 + 2px 蓝底边）",
+			/font-weight:600/.test(d.getElementById("zian-tab-years").getAttribute("style"))
+			&& /border-bottom:2px solid rgb\(64,132,224\)/.test(
+				d.getElementById("zian-tab-years").getAttribute("style")),
+			d.getElementById("zian-tab-years").getAttribute("style"));
+		check("未选中的页签没有高亮边",
+			/border-bottom:2px solid transparent/.test(
+				d.getElementById("zian-tab-dataset").getAttribute("style")),
+			d.getElementById("zian-tab-dataset").getAttribute("style"));
+
+		// 点「数据集」页签 → 只有那一块显示
+		const callsBefore = papersByThemeCalls;
+		d.getElementById("zian-tab-dataset").dispatch("click");
+		check("点「数据集」→ 数据集那块显示、年份趋势收起",
+			!d.getElementById("zian-tab-sec-dataset").hasAttribute("hidden")
+			&& d.getElementById("zian-tab-sec-years").hasAttribute("hidden"));
+		check("高亮跟着走（数据集亮、年份趋势灭）",
+			/font-weight:600/.test(d.getElementById("zian-tab-dataset").getAttribute("style"))
+			&& /transparent/.test(d.getElementById("zian-tab-years").getAttribute("style")));
+		eq(papersByThemeCalls, callsBefore,
+			"切页签**不**重新读库（数据早算好了，切换只是改 hidden —— 不卡的关键）");
+		check("切过去的那一块真的有数据（MATH 2 篇）",
+			/MATH/.test(d.getElementById("zian-tab-sec-dataset")
+				._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ")));
+		// 内容有没有放错页签（图表都在，但塞进别的块里就是错的）
+		const secText = (k) => d.getElementById("zian-tab-sec-" + k)
+			._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ");
+		check("年份趋势那一块里放的是年份（2023/2024）",
+			/2023/.test(secText("years")) && /2024/.test(secText("years")), secText("years").slice(0, 120));
+		check("实验模型那一块里放的是模型（Qwen2.5-32B）",
+			/Qwen2\.5-32B/.test(secText("model")), secText("model").slice(0, 120));
+		check("数据集那一块里**不**混进模型名（分块没串）",
+			!/Qwen2\.5-32B/.test(secText("dataset")), secText("dataset").slice(0, 120));
+
+		// 点「调研报告」
+		d.getElementById("zian-tab-report").dispatch("click");
+		check("点「调研报告」→ 报告那块显示且内容在",
+			!d.getElementById("zian-tab-sec-report").hasAttribute("hidden")
+			&& /报告正文在此/.test(d.getElementById("zian-tab-sec-report")
+				._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ")));
+
+		// 换主题后记住页签
+		selectedCollection = { id: 91, name: "GRPO·理论基础", libraryID: 1 };
+		await UI.renderThemeView(zian, w);
+		check("换主题后记住上次看的页签（仍在「调研报告」）", UI._tab === "report", String(UI._tab));
+		d.getElementById("zian-tab-metric").dispatch("click");
+		const metricTxt = d.getElementById("zian-tab-sec-metric")
+			._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ");
+		check("没有数据的页签写「暂无数据」而不是空白", /暂无数据/.test(metricTxt),
+			metricTxt.slice(0, 120));
+
+		UI.setTab(zian, w, "不存在的页签");
+		eq(UI._tab, "years", "传非法页签名会退回第一个（不留半开状态）");
 	}
 
 	console.log("\n7c) 拖拽 resizer：改高度、存 pref、夹在合理区间");
