@@ -1,15 +1,26 @@
 /*
  * ZIAN-Papers for Zotero —— 主逻辑
  *
- * 功能：在条目信息栏（Item Pane）显示 ZIAN-Papers 的
- *   1) AI 总结（papers.summary）
- *   2) 主题详情（Zotero 文件夹名 → ZIAN 主题 → 论文数 / 关键词 / 父组 / 主题分析）
+ * ============================ 数据归属（解耦后） ============================
  *
- *   3) 可把上述内容同步为该条目下的子笔记（Zotero Note），点开即可看
+ * 1) **插件自有库**（`chrome/content/zian-store.js`，SQLite：
+ *    `<Zotero 数据目录>\zian\zian-store.sqlite`）是 ZIAN 字段的唯一存放处：
+ *    核心问题 / 人工修订 / AI 抽取 / 八点总结 / 主题 / 主题调研报告。
  *
- * 数据来源：只读访问 ZIAN 的 arxiv.db 与 custom_libraries 下的主题配置 JSON。
- * 不写入 ZIAN 的任何数据；对 Zotero 唯一的写操作是创建/更新那条 ZIAN 子笔记
- * （由 extensions.zian.autoNote 控制，默认开启，可在配置编辑器里关掉）。
+ * 2) **主题 = 文件夹路径**。作用域 `ZIAN-Papers` 下的**叶子**文件夹路径直接就是主题：
+ *    `A/B/C` → `A·B·C`；一篇挂在多个叶子文件夹下就是多主题，用 `|` 连接。
+ *    没有"文件夹名 → ZIAN 主题名"的映射表了（`zotero_theme_map.json` 已废弃）——
+ *    那条映射是旧架构为了迎合 arxiv.db 里已有的主题名才存在的。
+ *
+ * 3) `arxiv.db` 退化为**只读论文池**：外部检索窗口从它查（16 万篇）并写入新论文；
+ *    条目第一次被渲染时，插件把池里的题录/摘要/总结**导入**自有库，之后一切读写
+ *    都只对自有库。⇒ 插件不再往 arxiv.db 写任何东西，
+ *    随之删掉了 outbox、Python 执行器、三道写入闸门、Notifier 观察者。
+ *
+ * 4) AI 总结与主题趋势分析由用户自己的 agent 通道（`cbc` CLI）产出，
+ *    结果写进自有库并渲染成子笔记 —— 不调用任何付费 API。
+ *
+ * 对 Zotero 的写操作只剩两类：创建/更新 ZIAN 子笔记；外部导入时新建条目。
  */
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -84,7 +95,8 @@ var ZIAN = {
 	db: null,
 	_dbc: null,
 	dbError: null,
-	registry: null,
+	/** 插件自有库（zian-store.js 的 ZIANStore）—— ZIAN 字段的唯一存放处 */
+	store: null,
 
 	/** 集合索引缓存（source 只会是 "db" 或 "empty"；旧的 "cache" 残缺索引已彻底废弃） */
 	_colIdx: null,
@@ -120,12 +132,6 @@ var ZIAN = {
 			["importTagThemes", true],
 			["pilotTheme", ""],
 			["allThemes", false],
-			// 写 ZIAN 库的总开关。**默认关闭**：写权威源数据必须用户显式打开。
-			// 打开后仍有三道闸门：后端在跑就拒绝、写入前自动备份、写前必须预览确认。
-			["writeEnabled", false],
-			// 拖动论文换文件夹后**自动**把主题写回 ZIAN（防抖 900ms）。默认开。
-			// 关掉它就退回"手动点同步按钮"的模式。
-			["autoSyncTheme", true],
 		]) {
 			try {
 				const v = Zotero.Prefs.get("extensions.zian." + key);
@@ -134,6 +140,14 @@ var ZIAN = {
 				}
 			}
 			catch (e) {}
+		}
+		// 自有库：所有 ZIAN 字段都存这里（见 zian-store.js）。
+		// 拿不到就当没装 —— 上层每一处都判空，绝不让插件起不来。
+		try {
+			this.store = (typeof ZIANStore !== "undefined") ? ZIANStore : null;
+		}
+		catch (e) {
+			this.store = null;
 		}
 		this.initialized = true;
 	},
@@ -183,13 +197,15 @@ var ZIAN = {
 			await this.preloadScope();
 		}, 120000);
 
-		// 监听主题变化（拖拽换文件夹 / 新建文件夹 / 条目进回收站）→ 触发自动同步
-		this.startSyncWatch();
+		// 自有库：尽早打开 + 自检，结果写进 diag。
+		// 不 await（startup 是同步契约）：后面每个用到库的地方自己会 await store.open()，
+		// 所以这里只负责"让它早一点开始打开"，以及把状态落到诊断文件里。
+		this.openStore();
 
 		// 一次性动作：pref `extensions.zian.onceCreateFolders` = true 时，
-		// 启动后按 ZIAN 的主题清单补齐缺失的文件夹，然后由外部脚本把该 pref 关掉。
-		// 存在意义：像 `LLM前的遗忘学习` 这种"只在 papers 表里、Zotero 里没有文件夹"的主题
-		// 需要补建，而我没有 GUI 通道，只能让插件在启动时自己跑一次。
+		// 启动后按自有库里的主题清单补齐缺失的文件夹。
+		// 存在意义：像 `LLM前的遗忘学习` 这种主题可能还没有文件夹，
+		// 而我没有 GUI 通道，只能让插件在启动时自己跑一次。
 		if (this.pref("onceCreateFolders", false) === true) {
 			setTimeout(async () => {
 				try {
@@ -201,6 +217,33 @@ var ZIAN = {
 				}
 				this.flushDiag();
 			}, 20000);
+		}
+
+		// 一次性动作：pref `extensions.zian.onceImportFromPool` = true 时，
+		// 把作用域内所有条目**从论文池导入自有库**（题录/摘要/八点总结/抽取数据），
+		// 主题按所在文件夹路径重算。跑完自动复位该 pref。
+		//
+		// 为什么需要：自有库是新建的，而用户已有的 1054 篇数据都在论文池里。
+		// 逐条懒导入（打开哪篇导哪篇）对"看某篇论文"够用，但批量统计与趋势
+		// 需要全量在场，所以留一个一次性全量导入入口。
+		if (this.pref("onceImportFromPool", false) === true) {
+			setTimeout(async () => {
+				try {
+					this.d("一次性任务：从论文池批量导入自有库");
+					try {
+						this.setPref("onceImportFromPool", false);
+						this.d("已自动复位 onceImportFromPool");
+					}
+					catch (e) {
+						this.d("复位 onceImportFromPool 失败: " + e);
+					}
+					await this.importAllFromPool();
+				}
+				catch (e) {
+					this.d("批量导入失败: " + ((e && e.message) ? e.message : e));
+				}
+				this.flushDiag();
+			}, 15000);
 		}
 
 		// 一次性动作：pref `extensions.zian.onceWriteNotes` = true 时，
@@ -258,14 +301,13 @@ var ZIAN = {
 		const t0 = Date.now();
 		try {
 			const items = await this.collectScopeItems();
-			const withZid = items.filter((it) => this.zianIdOfItem(it));
 			this.d((overwrite ? "批量刷新笔记" : "批量补笔记")
-				+ "：作用域内 " + items.length + " 篇，其中带 ZIAN 标记 " + withZid.length);
+				+ "：作用域内 " + items.length + " 篇");
 			let wrote = 0;
 			let skipped = 0;
 			let failed = 0;
 			let done = 0;
-			for (const item of withZid) {
+			for (const item of items) {
 				done++;
 				try {
 					// 已有 ZIAN 笔记：默认跳过（findZianNote 认前缀，跨版本不重复建）；
@@ -275,45 +317,12 @@ var ZIAN = {
 						skipped++;
 						continue;
 					}
-					const registry = await this.loadRegistry();
 					const found = await this.findPaper(item);
-					const folders = this.themePathsFor(item).map((p) => {
-						const m = this.mapPathToThemes(p.names, registry);
-						return { name: p.path, themes: m.themes, via: m.via };
-					});
-					// 组装主题卡片，**与 paint() 里的逻辑保持一致**。
-					// （早先这里传了空数组，导致批量写的笔记缺卡片、与面板写的笔记内容不一致。）
-					const wanted = new Map();
-					const paper = found && found.paper;
-					if (paper && paper.theme) {
-						for (const t of paper.theme.split("|").map((x) => x.trim()).filter(Boolean)) {
-							wanted.set(t, "论文自身的 ZIAN 标签");
-						}
-					}
-					for (const f of folders) {
-						for (const t of f.themes) {
-							if (!wanted.has(t)) {
-								wanted.set(t, "文件夹「" + f.name + "」");
-							}
-						}
-					}
-					const cards = [];
-					for (const [theme, source] of Array.from(wanted.entries()).slice(0, 4)) {
-						try {
-							const detail = await this.themeDetail(theme, registry);
-							cards.push({
-								theme: theme,
-								source: source,
-								groupPath: detail.groupPath,
-								count: detail.count,
-								keywords: detail.keywords || [],
-								analysis: detail.analysis,
-							});
-						}
-						catch (e) {}
-					}
-					const data = { found, folders, registry, inScope: true };
-					// 没有可写内容（ZIAN 里没命中或没有总结/摘要）就跳过
+					// 组装主题卡片：与 paint() 共用同一个 helper（早先两处各写一遍，
+					// 结果批量写的笔记缺卡片、和面板写出来的不一致）
+					const { folders, cards } = await this.themeCardsFor(item, found && found.paper);
+					const data = { found, folders, inScope: true };
+					// 没有可写内容（自有库里没命中且池里也没有，或没有总结/摘要）就跳过
 					const html = this.buildNoteHTML(item, data, cards);
 					if (!html) {
 						skipped++;
@@ -420,7 +429,6 @@ var ZIAN = {
 			clearInterval(this._watchdog);
 			this._watchdog = null;
 		}
-		this.stopSyncWatch();
 		if (this._colIdxTimer) {
 			clearInterval(this._colIdxTimer);
 			this._colIdxTimer = null;
@@ -647,16 +655,11 @@ var ZIAN = {
 						return "";
 					},
 					onSetData: async ({ item, value }) => {
-						// 写回 ZIAN。**必须走 checkWriteAllowed + submitOps**，
-						// 与面板编辑、主题同步同一套闸门，绝不绕过。
+						// 直接写自有库（见 applyFieldEdit）：不再有跨库写入，也没有闸门要过。
 						try {
+							// 库里还没有这篇就先从论文池导入一次，避免"改一个字把题录挤掉"
 							const found = await this.findPaper(item);
-							const paper = found && found.paper;
-							if (!paper) {
-								this.alert(Zotero.getMainWindow(),
-									"这篇没有在 ZIAN 里找到对应记录，无法写回。");
-								return;
-							}
+							const paper = (found && found.paper) || {};
 							const v = String(value == null ? "" : value);
 							await this.applyFieldEdit(item, paper, f, v, null);
 						}
@@ -665,16 +668,16 @@ var ZIAN = {
 						}
 					},
 					onItemChange: ({ item, setEnabled, setEditable }) => {
-						// 只有 ZIAN-Papers 作用域内、且真在 ZIAN 里收录的条目才可编辑；
-						// 其余整行禁用，避免用户改了却写不回去（比"改了没反应"诚实）
+						// 作用域内的条目都算这个库的论文，都能改
+						// （解耦后不再要求"必须在论文池里有对应记录"——
+						//  手工新建的条目也该能写 ZIAN 字段，写的就是自有库那行）
 						let inScope = false;
 						try {
 							inScope = this.inScope(item);
 						}
 						catch (e) {}
-						const hasMark = !!this.zianIdOfItem(item);
-						setEnabled(inScope && hasMark);
-						setEditable(inScope && hasMark);
+						setEnabled(inScope);
+						setEditable(inScope);
 					},
 				});
 				if (ok !== false) {
@@ -879,18 +882,15 @@ var ZIAN = {
 		root.appendChild(s3);
 
 		// 结构化统计（实验模型 / 对比方法 / 评估指标 / 数据集）。
-		// 数据来自 zian-summarize.py 写入的 extraction_data；没有内容时整块隐藏。
+		// 数据来自自有库里的 extraction_json；没有内容时整块隐藏。
 		const s4 = this.el(doc, "div", "", null, "zian-stats-wrap");
 		s4.appendChild(this.el(doc, "div", "font-weight:500;margin-bottom:4px;", "结构化统计"));
 		s4.appendChild(this.el(doc, "div", "", "", "zian-stats"));
 		root.appendChild(s4);
 
-		// 说明：这里原本有一行「刷新 / 写入／更新笔记 / 同步主题到 ZIAN」按钮，
-		// 已删除——三个都只是重复自动行为，属于纯冗余（删掉不损失任何能力）：
-		//   · 刷新            → 每次打开论文都会 onAsyncRender 重新取数（缓存 TTL 30s），不需要手动刷
-		//   · 写入／更新笔记  → autoNote=true 时 paint() 每次都自动写（见 paint 末尾）
-		//   · 同步主题到 ZIAN → autoSyncTheme=true 时拖动后 900ms 自动写；闸门被挡时下方会显示待同步计数
-		// 需要全量核对主题时用工具菜单里的「同步主题到 ZIAN（先预览）」。
+		// 库状态行：面板上唯一需要"提示"的地方（库没起来 / 写入失败）。
+		// 解耦前这里是"待同步 N 条"的计数条；现在没有待同步状态了，
+		// 这个位置改为显示库的异常信息，正常时留空。
 		root.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.85;color:#c60;", "", "zian-syncstatus"));
 
 		body.appendChild(root);
@@ -898,6 +898,14 @@ var ZIAN = {
 
 	/* ------------------------------------------------------------------ 数据访问 */
 
+	/**
+	 * 只读打开 **论文池**（`arxiv.db`）。
+	 *
+	 * 解耦后这个连接只用于两件事：
+	 *   1) 外部检索窗口的本地检索（从 16 万篇池子里找）
+	 *   2) **导入**：条目第一次出现时，把池里的题录/摘要/八点总结/抽取数据搬进自有库
+	 * 除此之外一切读写都走自有库（`this.store`），**本连接永不带写能力**。
+	 */
 	async getDB() {
 		if (this.db || this._dbc) {
 			return this.db || this._dbc;
@@ -905,14 +913,14 @@ var ZIAN = {
 		const path = this.pref("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
 		const file = Zotero.File.pathToFile(path);
 		if (typeof file.exists === "function" && !file.exists()) {
-			throw new Error("数据库文件不存在：" + path);
+			throw new Error("论文池文件不存在：" + path);
 		}
 		const conn = Services.storage.openDatabase(file);
 
 		if (typeof conn.createStatement !== "function") {
-			// 退路：Zotero.DBConnection 支持外部库路径（db.js L82-89：路径含 \ 时 _externalDB = true）
+			// 退路：Zotero.DBConnection 支持外部库路径（db.js L80-89：路径含 \ 时 _externalDB = true）
 			this._dbc = new Zotero.DBConnection(path);
-			this.d("getDB：createStatement 不可用，改用 Zotero.DBConnection");
+			this.d("getDB：createStatement 不可用，改用 Zotero.DBConnection（只读用途）");
 			return this._dbc;
 		}
 
@@ -933,7 +941,7 @@ var ZIAN = {
 		}
 
 		this.db = conn;
-		this.d("getDB：已连接 " + path);
+		this.d("getDB：已连接论文池（只读） " + path);
 		return conn;
 	},
 
@@ -947,57 +955,460 @@ var ZIAN = {
 			}
 			this.db = null;
 		}
-		if (this._writeConn) {
-			try {
-				this._writeConn.close();
-			}
-			catch (e) {
-				Zotero.debug("[zian] close write conn failed: " + e);
-			}
-			this._writeConn = null;
-		}
 		this._dbc = null;
 	},
 
-	/**
-	 * 取得**可写**连接（专用于写 ZIAN 库）。
-	 *
-	 * 为什么不复用 `getDB()` 的连接：那个连接上有 `PRAGMA query_only = 1`（软锁），
-	 * 而实测在 Gecko 的存储提供者下开了 query_only 后无法可靠改回可写。
-	 * 更关键的是——**只读锁应当始终生效**，把"可写"隔离成一个独立的、用完即关的连接，
-	 * 可以让日常读路径永远没有写能力，减少误写机会。
-	 */
-	async getWritableDB() {
-		if (this._writeConn) {
-			return this._writeConn;
-		}
-		const path = this.pref("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
-		const file = Zotero.File.pathToFile(path);
-		if (typeof file.exists === "function" && !file.exists()) {
-			throw new Error("数据库文件不存在：" + path);
-		}
-		const conn = Services.storage.openDatabase(file);
-		if (typeof conn.createStatement !== "function") {
-			throw new Error("可写连接不可用（createStatement 缺失）");
-		}
-		// 只设 busy_timeout，**不设 query_only**（这个连接就是为了写）
+	/* ==================================================================
+	 *                        插件自有库（ZIAN 字段的唯一存放处）
+	 * ================================================================== */
+
+	/** 自有库是否可用（不可用时面板给一句人话，而不是抛异常） */
+	storeReady() {
 		try {
-			const st = conn.createStatement("PRAGMA busy_timeout = 4000");
-			try {
-				st.executeStep();
+			return !!(this.store && this.store.isReady());
+		}
+		catch (e) {
+			return false;
+		}
+	},
+
+	/**
+	 * 后台打开自有库并自检。
+	 * 失败不影响插件启动：所有读写入口都会自己再 await store.open() 并报错给渲染层。
+	 */
+	async openStore() {
+		if (!this.store) {
+			this.d("自有库不可用：ZIANStore 未加载（检查 zian-store.js 是否随插件打包）");
+			return null;
+		}
+		try {
+			await this.store.open();
+			for (const line of this.store.takeDiag()) {
+				this.d(line);
 			}
-			finally {
-				st.finalize();
+			const s = await this.store.summary();
+			if (s.ok) {
+				this.d("自有库概况：论文 " + s.papers + " 篇，主题 " + s.themes + " 个，"
+					+ "有总结 " + s.withSummary + "，有抽取 " + s.withExtract + "，"
+					+ "已调研主题 " + s.analyzedThemes);
+			}
+			this.d(this.store.statusLine());
+			this.flushDiag();
+			return this.store;
+		}
+		catch (e) {
+			this.d("自有库打开失败: " + ((e && e.message) ? e.message : e));
+			this.flushDiag();
+			return null;
+		}
+	},
+
+	/**
+	 * 按 Zotero 条目读自有库里的论文；**库里没有就从论文池导入一次**。
+	 *
+	 * 这就是"迁移"：不需要一次性脚本把 1054 篇搬过来 —— 打开哪篇导哪篇，
+	 * 加上一个可手动触发的全量导入（importAllFromPool）。好处是：
+	 *   - 新导入的论文（外部检索 → 建条目）走同一条路，没有第二套逻辑
+	 *   - 池子里的字段之后不再被依赖，改池子不会影响已导入的论文
+	 */
+	async findPaper(item) {
+		if (!this.store) {
+			return { paper: null, via: "自有库不可用", itemKey: null };
+		}
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			return { paper: null, via: "条目没有 key（未保存？）", itemKey: null };
+		}
+		let row = null;
+		try {
+			row = await this.store.getPaper(itemKey);
+		}
+		catch (e) {
+			this.d("读自有库失败 " + itemKey + ": " + ((e && e.message) ? e.message : e));
+		}
+		if (row && (row.summary || row.title || row.id)) {
+			return { paper: row, via: "自有库", itemKey: itemKey };
+		}
+		// 库里没有（或只有一行空壳）→ 从论文池导入
+		const imp = await this.importFromPool(item);
+		if (imp && imp.paper) {
+			return { paper: imp.paper, via: imp.via, itemKey: itemKey };
+		}
+		return {
+			paper: row || null,
+			via: (imp && imp.reason) ? imp.reason : "自有库与论文池都没有这篇",
+			itemKey: itemKey,
+		};
+	},
+
+	/**
+	 * 从论文池（arxiv.db）导入/刷新一篇论文到自有库。
+	 *
+	 * 身份识别沿用老办法：`extra` 里的 `ZIAN:<论文池 id>` 标记优先，
+	 * 其次 arXiv ID 字段探测，最后标题精确/模糊匹配。匹配不到就返回失败原因
+	 * （**不写入半条空记录**：宁可库里没有，也不要一行看着像有其实是空的）。
+	 *
+	 * @param {Object} item Zotero 条目
+	 * @param {Object} [opts] opts.overwrite=true 时连已有字段一起刷（默认只补空的）
+	 */
+	async importFromPool(item, opts) {
+		const overwrite = !!(opts && opts.overwrite);
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			return { paper: null, reason: "条目没有 key" };
+		}
+		let row = null;
+		let via = "";
+		try {
+			const cols = await this.paperColumns();
+			const proj = cols;
+			const SELECT = "SELECT " + cols.join(", ") + " FROM papers ";
+
+			// 1) extra 里的 ZIAN 标记（我们导入时写的，最可靠）
+			const mark = this.zianIdOfItem(item);
+			if (mark) {
+				const rows = await this.query(SELECT + "WHERE id = :id LIMIT 1", { id: mark }, proj);
+				if (rows.length) {
+					row = rows[0];
+					via = "extra 标记 ZIAN:" + mark;
+				}
+			}
+			// 2) arXiv ID 字段
+			if (!row) {
+				const arxivId = this.extractArxivId(item);
+				if (arxivId) {
+					const rows = await this.query(SELECT + "WHERE id = :id LIMIT 1", { id: arxivId }, proj);
+					if (rows.length) {
+						row = rows[0];
+						via = "arXiv ID " + arxivId;
+					}
+				}
+			}
+			// 3) 标题精确 → 模糊
+			if (!row) {
+				let title = "";
+				try {
+					title = String(item.getField("title") || "").trim();
+				}
+				catch (e) {}
+				if (title) {
+					const rows = await this.query(SELECT + "WHERE title = :t LIMIT 1", { t: title }, proj);
+					if (rows.length) {
+						row = rows[0];
+						via = "标题精确匹配";
+					}
+					else {
+						const frag = title.replace(/[%_\\]/g, "").slice(0, 40);
+						if (frag.length >= 12) {
+							const rows2 = await this.query(SELECT + "WHERE title LIKE :t LIMIT 1",
+								{ t: "%" + frag + "%" }, proj);
+							if (rows2.length) {
+								row = rows2[0];
+								via = "标题模糊匹配";
+							}
+						}
+					}
+				}
 			}
 		}
 		catch (e) {
-			this.d("可写连接设置 busy_timeout 失败（忽略）: " + e);
+			const msg = "读论文池失败：" + ((e && e.message) ? e.message : e);
+			this.d("importFromPool " + itemKey + " " + msg);
+			return { paper: null, reason: msg };
 		}
-		this._writeConn = conn;
-		this.d("可写连接已建立：" + path);
-		return conn;
+		if (!row) {
+			return { paper: null, reason: "论文池里没有这篇（按标记/arXiv ID/标题都没匹配上）" };
+		}
+
+		const paper = this.paperFromRow(row);
+
+		/*
+		 * 合并规则（这是解耦后最容易写错、也最要紧的一段）：
+		 *
+		 *   自有库是**权威**，论文池只是"第一次从哪来"。所以默认模式下
+		 *   **池里的值不许覆盖库里已有的非空值** —— 否则 agent 刚写好的八点总结、
+		 *   用户在面板上改过的"核心问题"，会在下次打开论文时被池里那份旧值冲掉。
+		 *   （第一版写反了：只在"池里值为空"时才保留库里的值，
+		 *     于是"只补空字段"名存实亡，被 decouple_test 当场抓住。）
+		 *
+		 *   两个例外必须永远取新值：
+		 *     · theme         —— 主题由文件夹路径决定，用户换了文件夹就该是新主题
+		 *     · libraryID     —— 条目的库归属，永远以条目本身为准
+		 *
+		 *   overwrite=true 时才是"以池子为准刷一遍"（用于池里论文被重新抓取后同步）。
+		 */
+		let cur = null;
+		try {
+			cur = await this.store.getPaper(itemKey);
+		}
+		catch (e) {}
+
+		// 主题：能算出（挂在叶子文件夹上）就用算出来的；
+		// 算不出来（没挂任何叶子文件夹）则依次退到 库里已有 → 池里的值
+		const themes = this.computeThemes(item);
+		const theme = themes.length ? themes.join("|")
+			: ((cur && cur.theme) ? cur.theme : String(row.theme || ""));
+
+		const patch = {
+			libraryID: (item.libraryID || Zotero.Libraries.userLibraryID),
+			// 注意键名：库列是 arxiv_id，对应的 paper 键是 id（见 zian-store 的 COLMAP）
+			id: paper.id,
+			title: paper.title,
+			authors: paper.authors,
+			year: paper.year == null ? "" : String(paper.year),
+			venue: paper.venue,
+			doi: paper.doi,
+			publishedDate: paper.publishedDate,
+			pdfUrl: paper.pdfUrl,
+			keywords: paper.keywords,
+			abstract: paper.abstract,
+			citationCount: paper.citationCount || 0,
+			influentialCount: paper.influentialCount || 0,
+			summary: paper.summary,
+			summaryProvider: paper.summaryProvider,
+			summaryModel: paper.summaryModel,
+			extractionData: paper.extractionData,
+			generalPhenomena: paper.generalPhenomena,
+			methodSolutionsJson: paper.methodSolutionsJson,
+			manualPhenomena: paper.manualPhenomena,
+			manualSolutions: paper.manualSolutions,
+			coreQuestion: paper.coreQuestion,
+			theme: theme,
+		};
+		if (!overwrite && cur) {
+			const keep = new Set(["theme", "libraryID", "id"]);
+			for (const k of Object.keys(patch)) {
+				if (keep.has(k)) {
+					continue;
+				}
+				const has = cur[k] !== undefined && cur[k] !== null && String(cur[k]).length > 0;
+				if (has) {
+					patch[k] = cur[k];
+				}
+			}
+			// arxiv_id 只在库里没有、池里有的时候才补（补过就不再改，避免认错身份）
+			if (cur.id && String(cur.id).length) {
+				patch.id = cur.id;
+			}
+		}
+		let saved = null;
+		try {
+			saved = await this.store.upsertPaper(itemKey, patch);
+		}
+		catch (e) {
+			const msg = "写自有库失败：" + ((e && e.message) ? e.message : e);
+			this.d("importFromPool " + itemKey + " " + msg);
+			return { paper: paper, reason: msg };
+		}
+		return { paper: saved, via: "已从论文池导入（" + via + "）" };
 	},
 
+	/**
+	 * 把作用域内的条目**全部**从论文池导入自有库（批量"迁移"）。
+	 *
+	 * 逐条已有则只补空字段（overwrite=false）：绝不会用池里的旧总结覆盖
+	 * 自有库里 agent 刚写好的新总结。
+	 */
+	async importAllFromPool(opts) {
+		const overwrite = !!(opts && opts.overwrite);
+		const t0 = Date.now();
+		try {
+			if (!this.store) {
+				this.d("批量导入中止：自有库不可用");
+				return { ok: false, error: "自有库不可用" };
+			}
+			await this.store.open();
+			const items = await this.collectScopeItems();
+			this.d("批量导入自有库：作用域内 " + items.length + " 篇"
+				+ (overwrite ? "（覆盖模式）" : "（只补空字段）"));
+			let imported = 0;
+			let themeOnly = 0;
+			let missing = 0;
+			let failed = 0;
+			let done = 0;
+			for (const item of items) {
+				done++;
+				try {
+					const r = await this.importFromPool(item, { overwrite: overwrite });
+					if (r && r.paper && r.via && r.via.indexOf("已从论文池导入") === 0) {
+						imported++;
+					}
+					else if (r && r.paper) {
+						// 池里没有，但条目本身还在作用域里 → 至少把主题写进去
+						themeOnly++;
+					}
+					else {
+						missing++;
+					}
+				}
+				catch (e) {
+					failed++;
+					this.d("批量导入失败 " + item.id + ": " + ((e && e.message) ? e.message : e));
+				}
+				if (done % 20 === 0) {
+					await new Promise((r) => setTimeout(r, 0));
+				}
+			}
+			const s = await this.store.summary();
+			const msg = "批量导入完成：导入 " + imported + "，仅主题 " + themeOnly
+				+ "，池中未找到 " + missing + "，失败 " + failed
+				+ "，自有库现有 " + (s.ok ? s.papers : "?") + " 篇"
+				+ "，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s";
+			this.d(msg);
+			this.flushDiag();
+			return { ok: true, imported: imported, missing: missing, failed: failed, message: msg };
+		}
+		catch (e) {
+			this.d("importAllFromPool 失败: " + ((e && e.message) ? e.message : e));
+			this.flushDiag();
+			return { ok: false, error: String((e && e.message) || e) };
+		}
+	},
+
+	/**
+	 * 把主题调研报告/关键词/分组从论文池导进自有库的主题表。
+	 *
+	 * 为什么不在趋势窗口里每次直接读池子：解耦后自有库是唯一真相，
+	 * 主题分析也要能被 agent 重写（cbc 生成的报告写回自有库），
+	 * 池里的那 26 篇旧报告只是初始值。
+	 */
+	async importThemesFromPool() {
+		if (!this.store) {
+			return { ok: false, error: "自有库不可用" };
+		}
+		const out = { ok: true, themes: 0, analyses: 0, stats: 0, keywords: 0, errors: [] };
+		try {
+			await this.store.open();
+			// 1) theme_analysis：主题调研报告（长 Markdown）+ 池里统计的论文数
+			//    列名是 analysis_content（实测：不是 analysis），且这张表里自带 paper_count
+			let analyses = [];
+			try {
+				analyses = await this.query(
+					"SELECT theme, analysis_content, paper_count, updated_at FROM theme_analysis",
+					null, ["theme", "analysis_content", "paper_count", "updated_at"]);
+			}
+			catch (e) {
+				// 老池子没有这张表/这列：不算错，记一句
+				out.errors.push("读 theme_analysis 失败（跳过）：" + ((e && e.message) ? e.message : e));
+			}
+			for (const a of analyses) {
+				const theme = String(a.theme || "").trim();
+				if (!theme) {
+					continue;
+				}
+				try {
+					await this.store.upsertTheme(theme, {
+						analysis: String(a.analysis_content || ""),
+						analysisModel: "池内旧报告",
+						analysisAt: String(a.updated_at || new Date().toISOString()),
+						paperCount: parseInt(a.paper_count, 10) || 0,
+						source: "arxiv.db/theme_analysis",
+					});
+					out.analyses++;
+				}
+				catch (e) {
+					out.errors.push(theme + ": " + ((e && e.message) ? e.message : e));
+				}
+			}
+			// 2) theme_stats：池里生成的统计块（列名是 content，没有 paper_count）
+			try {
+				const stats = await this.query(
+					"SELECT theme, content, generated_at, source_papers FROM theme_stats", null,
+					["theme", "content", "generated_at", "source_papers"]);
+				for (const s of stats) {
+					const theme = String(s.theme || "").trim();
+					if (!theme) {
+						continue;
+					}
+					await this.store.upsertTheme(theme, {
+						stats: String(s.content || ""),
+						statsAt: String(s.generated_at || ""),
+					});
+					out.stats++;
+				}
+			}
+			catch (e) {
+				out.errors.push("读 theme_stats 失败（跳过）：" + ((e && e.message) ? e.message : e));
+			}
+			// 3) 主题关键词/分组（custom_libraries 下的 JSON）——导入一次即自足
+			try {
+				const dir = this.pref("customLibDir",
+					"E:\\ZIAN-Papers-system\\backend\\db\\custom_libraries");
+				const kws = await this.readJSON(this.joinPath(dir, "theme_keywords.json"), null);
+				if (kws && typeof kws === "object") {
+					for (const [theme, v] of Object.entries(kws)) {
+						const arr = Array.isArray(v) ? v : (v && Array.isArray(v.keywords) ? v.keywords : []);
+						if (!arr.length) {
+							continue;
+						}
+						await this.store.upsertTheme(theme, { keywords: JSON.stringify(arr) });
+						out.keywords++;
+					}
+				}
+				const grpRaw = await this.readJSON(this.joinPath(dir, "theme_groups.json"), null);
+				const groups = (grpRaw && Array.isArray(grpRaw.groups)) ? grpRaw.groups : [];
+				for (const theme of (await this.store.distinctThemes())) {
+					const own = groups.filter((g) => (g.theme_names || []).includes(theme));
+					if (!own.length) {
+						continue;
+					}
+					const chain = [];
+					let cur = own[0];
+					let guard = 0;
+					while (cur && guard++ < 8) {
+						chain.unshift(cur.name);
+						cur = groups.find((g) => g.id === cur.parent_id);
+					}
+					await this.store.upsertTheme(theme, { groupPath: chain.join(" › ") });
+				}
+			}
+			catch (e) {
+				out.errors.push("读主题配置 JSON 失败（跳过）：" + ((e && e.message) ? e.message : e));
+			}
+			// 4) 主题清单兜底：池里出现过的主题也建一行，避免"有论文没主题行"
+			for (const theme of await this.themesInPool()) {
+				try {
+					if (!(await this.store.getTheme(theme))) {
+						await this.store.upsertTheme(theme, { source: "arxiv.db/papers.theme" });
+					}
+					out.themes++;
+				}
+				catch (e) {}
+			}
+			this.d("主题导入自有库：调研报告 " + out.analyses + "，统计块 " + out.stats
+				+ "，关键词 " + out.keywords + "，主题行 " + out.themes
+				+ (out.errors.length ? "；警告 " + JSON.stringify(out.errors.slice(0, 3)) : ""));
+			this.flushDiag();
+			return out;
+		}
+		catch (e) {
+			this.d("importThemesFromPool 失败: " + ((e && e.message) ? e.message : e));
+			return { ok: false, error: String((e && e.message) || e) };
+		}
+	},
+
+	/** 论文池里出现过的全部主题名（拆多主题、去重排序）。只读。 */
+	async themesInPool() {
+		try {
+			const rows = await this.query(
+				"SELECT DISTINCT theme FROM papers WHERE theme IS NOT NULL AND theme <> ''",
+				null, ["theme"]);
+			const set = new Set();
+			for (const r of rows) {
+				for (const part of String(r.theme || "").split("|")) {
+					const s = part.trim();
+					if (s) {
+						set.add(s);
+					}
+				}
+			}
+			return Array.from(set).sort();
+		}
+		catch (e) {
+			this.d("themesInPool 失败: " + ((e && e.message) ? e.message : e));
+			return [];
+		}
+	},
 	/**
 	 * 执行查询。返回值是按 cols 列表从 `stmt.row` 取出的普通对象数组。
 	 *
@@ -1088,31 +1499,7 @@ var ZIAN = {
 		return String(dir).replace(/[\\/]+$/, "") + sep + name;
 	},
 
-	async loadRegistry() {
-		if (this.registry) {
-			return this.registry;
-		}
-		const dir = this.pref("customLibDir", "E:\\ZIAN-Papers-system\\backend\\db\\custom_libraries");
-		const keywords = await this.readJSON(this.joinPath(dir, "theme_keywords.json"), {}) || {};
-		const groupsRaw = await this.readJSON(this.joinPath(dir, "theme_groups.json"), { groups: [] }) || {};
-		const map = await this.readJSON(this.joinPath(dir, "zotero_theme_map.json"), {}) || {};
 
-		const groups = Array.isArray(groupsRaw.groups) ? groupsRaw.groups : [];
-		const themes = new Set(Object.keys(keywords));
-		for (const g of groups) {
-			for (const t of (g.theme_names || [])) {
-				themes.add(t);
-			}
-		}
-
-		this.registry = {
-			themes: Array.from(themes),
-			keywords,
-			groups,
-			map,
-		};
-		return this.registry;
-	},
 
 	/* ------------------------------------------------------------------ 匹配 */
 
@@ -1160,56 +1547,6 @@ var ZIAN = {
 			: ZIAN_PAPER_COLS.slice();
 		this._paperColsAll = ZIAN_PAPER_COLS.slice();
 		return this._paperCols;
-	},
-
-	async findPaper(item) {
-		const cols = await this.paperColumns();
-		const COLS = cols.join(", ");
-		// 注意：query() 的第三参数决定从 row 里取哪些键，必须用同一份列名
-		const proj = cols;
-
-		const arxivId = this.extractArxivId(item);
-		if (arxivId) {
-			const rows = await this.query(
-				"SELECT " + COLS + " FROM papers WHERE id = :pid LIMIT 1",
-				{ pid: arxivId },
-				proj
-			);
-			if (rows.length) {
-				return { paper: this.paperFromRow(rows[0]), via: "arXiv ID " + arxivId };
-			}
-		}
-
-		let title = "";
-		try {
-			title = item.getField("title") || "";
-		}
-		catch (e) {
-			title = "";
-		}
-		title = title.trim();
-		if (title) {
-			const rows = await this.query(
-				"SELECT " + COLS + " FROM papers WHERE title = :t LIMIT 1",
-				{ t: title },
-				proj
-			);
-			if (rows.length) {
-				return { paper: this.paperFromRow(rows[0]), via: "标题精确匹配" };
-			}
-			const frag = title.replace(/[%_\\]/g, "").slice(0, 40);
-			if (frag.length >= 12) {
-				const rows2 = await this.query(
-					"SELECT " + COLS + " FROM papers WHERE title LIKE :t LIMIT 1",
-					{ t: "%" + frag + "%" },
-					proj
-				);
-				if (rows2.length) {
-					return { paper: this.paperFromRow(rows2[0]), via: "标题模糊匹配" };
-				}
-			}
-		}
-		return { paper: null, via: arxivId ? ("arXiv ID " + arxivId + " 未在 ZIAN 中") : "无可用标识（arXiv ID / 标题）" };
 	},
 
 	paperFromRow(r) {
@@ -1860,131 +2197,128 @@ var ZIAN = {
 	},
 
 	/**
-	 * 文件夹路径 → ZIAN 主题。
-	 * ZIAN 主题名本身常按 · 分级（如「LLM遗忘·跨模型能力迁移」），
-	 * 所以候选依次试：A·B·C → B·C → C → A.B.C，再退到分段同名与包含。
+	 * 条目 → 主题名列表（**文件夹路径就是主题**）。
+	 *
+	 * 规则（用户定的，全项目统一）：
+	 *   - 只认**叶子文件夹**：`A/B/C` 的主题是 `A·B·C`；`A`、`A/B` 只是分类目录，不是主题。
+	 *     判据「叶子」= 该文件夹在作用域内没有子文件夹。
+	 *     （为什么必须这样：导入时为了让中间层文件夹点进去不为空，给论文挂了**整条祖先链**，
+	 *      若不判叶子，`DPO` / `LLM遗忘` 这种纯目录名会被当成主题写进库，
+	 *      实测会把主题集合从 26 个污染成 29 个。）
+	 *   - 一篇挂多个叶子文件夹 → 多主题，**按码点排序**后用 `|` 连接。
+	 *     必须排序：否则同一组文件夹算出的串可能不同，会出现"值没变却反复写"。
 	 */
-	mapPathToThemes(names, registry) {
-		const map = registry.map || {};
-		const themes = registry.themes || [];
-		const joined = names.join(".");
-
-		const cands = [];
-		if (names.length > 1) {
-			cands.push(names.join("·"));
-		}
-		if (names.length > 2) {
-			cands.push(names.slice(-2).join("·"));
-		}
-		cands.push(names[names.length - 1]);
-		if (names.length > 1) {
-			cands.push(joined);
-		}
-
-		for (const c of cands) {
-			if (map[c]) {
-				return { themes: [].concat(map[c]), via: "映射" };
+	computeThemes(item) {
+		const root = this.resolveScope();
+		const idx = root ? this.collectionIndex(root.libraryID) : null;
+		const themes = [];
+		for (const p of this.themePathsFor(item)) {
+			const kids = idx ? (idx.children.get(p.collectionId) || []) : [];
+			if (kids.length) {
+				continue; // 不是叶子：只是分类目录
 			}
-			const low = String(c).trim().toLowerCase();
-			const exact = themes.filter((t) => t.toLowerCase() === low);
-			if (exact.length) {
-				return { themes: exact, via: "同名" };
+			const t = p.names.join("·");
+			if (t) {
+				themes.push(t);
 			}
 		}
+		return Array.from(new Set(themes)).sort();
+	},
 
-		const last = String(names[names.length - 1]).trim().toLowerCase();
-		if (last.length >= 2) {
-			const bySeg = themes.filter((t) => t.toLowerCase().split("·").map((s) => s.trim()).includes(last));
-			if (bySeg.length) {
-				return { themes: bySeg, via: "分段同名" };
-			}
-			if (last.length >= 3) {
-				const bySub = themes.filter((t) => t.toLowerCase().includes(last));
-				if (bySub.length) {
-					return { themes: bySub, via: bySub.length > 3 ? "包含（较宽）" : "包含" };
+	/**
+	 * 面板/笔记共用的「文件夹 + 主题卡片」组装。
+	 *
+	 * 为什么抽成一个方法：早先 paint() 和批量写笔记各写了一遍，结果批量写出来的笔记
+	 * 缺主题卡片、和面板显示的内容不一致（实测踩过）。共用一份就不会再走岔。
+	 */
+	async themeCardsFor(item, paper) {
+		const themeList = this.computeThemes(item);
+		const folders = this.themePathsFor(item).map((p) => ({
+			name: p.path,
+			path: p.names.join("·"),
+			themePath: p.names.join("·"),
+			isLeaf: this.computeThemes(item).indexOf(p.names.join("·")) >= 0,
+		}));
+		const wanted = new Map();
+		for (const t of themeList) {
+			wanted.set(t, "所在文件夹路径");
+		}
+		// 库里的主题（可能是从池里继承的老主题）也算，便于看到"这篇挂在哪个主题下"
+		if (paper && paper.theme) {
+			for (const t of String(paper.theme).split("|").map((x) => x.trim()).filter(Boolean)) {
+				if (!wanted.has(t)) {
+					wanted.set(t, "库中记录");
 				}
 			}
 		}
-		return { themes: [], via: "未匹配" };
-	},
-
-	folderNames(item) {
-		let ids = [];
-		try {
-			ids = item.getCollections() || [];
-		}
-		catch (e) {
-			ids = [];
-		}
-		const names = [];
-		for (const cid of ids) {
+		const cards = [];
+		for (const [theme, source] of Array.from(wanted.entries()).slice(0, 4)) {
 			try {
-				const col = Zotero.Collections.get(cid);
-				if (col && col.name) {
-					names.push(col.name);
-				}
+				const detail = await this.themeDetail(theme);
+				cards.push({
+					theme: theme,
+					source: source,
+					groupPath: detail.groupPath,
+					count: detail.count,
+					keywords: detail.keywords || [],
+					analysis: detail.analysis,
+				});
 			}
-			catch (e) {
-				// 忽略单个集合读取失败
-			}
+			catch (e) {}
 		}
-		return names;
+		return { themeList, folders, cards };
 	},
 
-	groupPath(theme, registry) {
-		const groups = registry.groups || [];
-		const own = groups.filter((g) => (g.theme_names || []).includes(theme));
-		if (!own.length) {
-			return null;
-		}
-		const chain = [];
-		let cur = own[0];
-		let guard = 0;
-		while (cur && guard++ < 8) {
-			chain.unshift(cur.name);
-			cur = groups.find((g) => g.id === cur.parent_id);
-		}
-		return chain.join(" › ");
-	},
-
-	async themeDetail(theme, registry) {
+	/**
+	 * 主题详情：论文数 / 关键词 / 分组 / 调研报告 —— **全部来自自有库**。
+	 *
+	 * 论文数按"库里有多少篇论文的 theme 含这个主题"实时算（多主题用 | 分隔，逐段算），
+	 * 而不是用主题表里那个可能过期的 paper_count。
+	 */
+	async themeDetail(theme) {
 		let count = null;
-		try {
-			const rows = await this.query(
-				"SELECT COUNT(*) AS n FROM papers WHERE theme = :t OR theme LIKE :p1 OR theme LIKE :p2 OR theme LIKE :p3",
-				{ t: theme, p1: theme + "|%", p2: "%|" + theme, p3: "%|" + theme + "|%" },
-				["n"]
-			);
-			count = rows.length ? rows[0].n : null;
-		}
-		catch (e) {
-			this.d("主题计数失败: " + e);
-		}
-
+		let keywords = [];
+		let groupPath = null;
 		let analysis = null;
+		let stats = null;
 		try {
-			const rows = await this.query(
-				"SELECT analysis_content FROM theme_analysis WHERE theme = :t LIMIT 1",
-				{ t: theme },
-				["analysis_content"]
-			);
-			if (rows.length && rows[0].analysis_content) {
-				analysis = String(rows[0].analysis_content);
+			const t = await this.store.getTheme(theme);
+			if (t) {
+				keywords = this.parseKeywords(t.keywords);
+				groupPath = t.groupPath || null;
+				analysis = t.analysis || null;
+				stats = t.stats || null;
 			}
+			const byTheme = await this.store.countByTheme();
+			count = byTheme.has(theme) ? byTheme.get(theme) : 0;
 		}
 		catch (e) {
-			// theme_analysis 缺失时忽略
+			this.d("主题详情读取失败 " + theme + ": " + ((e && e.message) ? e.message : e));
 		}
-
 		return {
 			name: theme,
-			count,
-			keywords: (registry.keywords[theme] || []).slice(0, 8),
-			groupPath: this.groupPath(theme, registry),
-			analysis,
+			count: count,
+			keywords: (keywords || []).slice(0, 8),
+			groupPath: groupPath,
+			analysis: analysis,
+			stats: stats,
 		};
 	},
 
+	/** 主题关键词存的是 JSON 数组文本；解析失败就当没有（面板不能因为一个字段挂掉） */
+	parseKeywords(raw) {
+		if (!raw) {
+			return [];
+		}
+		try {
+			const v = JSON.parse(String(raw));
+			if (Array.isArray(v)) {
+				return v.map((x) => String(x)).filter(Boolean);
+			}
+		}
+		catch (e) {}
+		return String(raw).split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
+	},
 	/* ------------------------------------------------------------------ 渲染 */
 
 	/**
@@ -2075,8 +2409,8 @@ var ZIAN = {
 	 *   面板是只读浏览为主（打开论文先看总结），常驻输入框会让整块看起来很吵，
 	 *   而且每次渲染都要重建 DOM。点击编辑只在需要时插入 3 个元素。
 	 *
-	 * 写回路径与主题同步完全一致（outbox → Python 执行器），所以同样受
-	 * writeEnabled / 后端让位 / 首次写前自动备份三道闸门保护，且只允许 UPDATE。
+	 * 写回路径：直接写**自有库**（zian-store），不再跨库、不再有写入闸门，
+	 * 首次编辑前自动备份一次（见 applyFieldEdit）。
 	 */
 	renderEditableField(box, doc, paper, item, field) {
 		const cur = String(paper[field.key] || "");
@@ -2154,7 +2488,7 @@ var ZIAN = {
 
 		const bar = this.el(doc, "div", "margin-top:3px;display:flex;gap:10px;align-items:center;font-size:11px;",
 			null, "zian-edit-bar");
-		const okBtn = this.el(doc, "span", "cursor:pointer;text-decoration:underline;", "保存到 ZIAN");
+		const okBtn = this.el(doc, "span", "cursor:pointer;text-decoration:underline;", "保存");
 		const cancelBtn = this.el(doc, "span", "cursor:pointer;text-decoration:underline;opacity:0.7;", "取消");
 		const status = this.el(doc, "span", "opacity:0.8;color:#c60;");
 		bar.appendChild(okBtn);
@@ -2187,10 +2521,14 @@ var ZIAN = {
 	},
 
 	/**
-	 * 真正写回一个字段。走 outbox → 执行器，与主题同步同一套闸门。
+	 * 真正写回一个字段 —— **直接写自有库**。
 	 *
-	 * ⚠️ 不直连写库：Gecko 的 mozIStorage 无法在 papers 表上 prepare 写语句（实测结论，
-	 * 连 `UPDATE papers SET theme=theme` 都失败），所以只能交给 Python 执行器。
+	 * 解耦前这里要过三道闸门（writeEnabled / 后端让位 / 写前备份）再走 outbox 交给
+	 * Python 执行器；现在目标库是插件自己的，写它不会碰到任何外部权威数据，
+	 * 所以只保留一件事：先 `store.backup()` 兜底一次（同一个会话里只备一次）。
+	 *
+	 * 为什么要备份：这些字段（核心问题 / 人工修订）是**用户手打的**，
+	 * 是库里最不可再生的部分；一旦写坏，论文池里没有第二份可以还原。
 	 */
 	async applyFieldEdit(item, paper, field, newValue, statusEl) {
 		const say = (t) => {
@@ -2198,10 +2536,14 @@ var ZIAN = {
 				statusEl.textContent = t;
 			}
 		};
-		const zid = paper && paper.id;
-		if (!zid) {
-			say("这篇没有 ZIAN id，无法写回");
-			return { ok: false, reason: "no-zian-id" };
+		if (!this.store) {
+			say("自有库不可用");
+			return { ok: false, reason: "store-unavailable" };
+		}
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			say("条目还没有 key，无法保存");
+			return { ok: false, reason: "no-item-key" };
 		}
 		const val = String(newValue == null ? "" : newValue);
 		const cur = String(paper[field.key] || "");
@@ -2210,36 +2552,29 @@ var ZIAN = {
 			return { ok: false, reason: "unchanged" };
 		}
 
-		const gate = await this.checkWriteAllowed();
-		if (!gate.ok) {
-			say("写入被闸门拒绝");
-			this.alert(Zotero.getMainWindow(),
-				"字段未写入 ZIAN。\n\n" + gate.reason + "\n\n（本次改动" + zid + "." + field.col + " 没有任何数据被修改）");
-			return { ok: false, reason: gate.reason };
-		}
-
-		say("提交中…");
+		say("保存中…");
 		try {
-			await this.submitOps([{
-				sql: "UPDATE papers SET " + field.col + " = :v WHERE id = :id",
-				params: { v: val, id: zid },
-				note: zid + " " + field.col + "："
-					+ (cur.length > 40 ? cur.slice(0, 40) + "…" : (cur || "(空)")) + " → "
-					+ (val.length > 40 ? val.slice(0, 40) + "…" : (val || "(空)")),
-			}], { kind: "fieldEdit", field: field.col, paper: zid });
+			await this.store.open();
+			if (!this._fieldBackupDone) {
+				this._fieldBackupDone = true;
+				const bak = await this.store.backup(5);
+				this.d("字段编辑前备份：" + (bak.ok ? bak.path : ("失败 " + bak.error)));
+			}
+			await this.store.upsertPaper(itemKey, { [field.key]: val });
 		}
 		catch (e) {
 			const msg = (e && e.message) ? e.message : String(e);
-			say("提交失败：" + msg);
-			this.d("字段写回失败 " + field.col + " " + zid + ": " + msg);
+			say("保存失败：" + msg);
+			this.d("字段写回失败 " + field.col + " " + itemKey + ": " + msg);
+			this.flushDiag();
 			return { ok: false, reason: msg };
 		}
 
-		// 乐观更新本地快照：执行器是异步的，先把界面显示成新值，
-		// 下次真正从库里读回来的值会覆盖它（执行失败时也会自动"回退"显示）。
+		// 更新本地快照：面板与 Info 栏都读这份（Info 栏是同步回调，不能等查库）
 		paper[field.key] = val;
-		say("已提交，等待执行器落库");
-		this.d("字段写回已提交 " + field.col + " " + zid + " 长度=" + val.length);
+		paper.updatedAt = new Date().toISOString();
+		say("已保存");
+		this.d("字段已保存到自有库 " + field.col + " item=" + itemKey + " 长度=" + val.length);
 		this.flushDiag();
 
 		// 立刻重画 AI 抽取区，让界面显示新值。
@@ -2348,18 +2683,15 @@ var ZIAN = {
 
 		let data;
 		try {
-			const registry = await this.loadRegistry();
+			// 自有库里没有就从论文池导入一次（findPaper 内部做），
+			// 主题卡片也在这里一次组好 —— 面板与笔记共用同一份（themeCardsFor）
 			const found = await this.findPaper(item);
-			// 主题 = 文件夹路径（A/B/C → A.B.C），只统计作用域内的文件夹
-			const folders = this.themePathsFor(item).map((p) => {
-				const m = this.mapPathToThemes(p.names, registry);
-				return { name: p.path, themes: m.themes, via: m.via };
-			});
-			data = { found, folders, registry, inScope: this.inScope(item) };
+			const cards = await this.themeCardsFor(item, found && found.paper);
+			data = { found, inScope: this.inScope(item), cards: cards };
 		}
 		catch (e) {
 			this.d("render 失败: " + (e && e.message ? e.message : e));
-			this.setText(body, ".zian-match", "读取 ZIAN 失败：" + (e.message || e));
+			this.setText(body, ".zian-match", "读取自有库失败：" + (e.message || e));
 			this.setText(body, ".zian-summary", "");
 			this.clear(body, ".zian-themes");
 			this.clear(body, ".zian-extract");
@@ -2380,11 +2712,15 @@ var ZIAN = {
 	},
 
 	async paint({ body, doc, item, setSectionSummary }, data) {
-		const { found, folders, registry } = data;
+		const { found, cards } = data;
 		const paper = found.paper;
+		const folders = (data.cards && data.cards.folders) || [];
 
 		// 匹配状态行
-		this.setText(body, ".zian-match", "ZIAN：" + found.via);
+		this.setText(body, ".zian-match", "ZIAN 库：" + found.via);
+		// 库没起来时必须说清楚：否则用户改了字段会以为保存了
+		this.setText(body, ".zian-syncstatus", this.storeReady() ? ""
+			: "⚠ 插件自有库不可用（字段无法保存）。见诊断文件 zian-diag.json 里的 [zian-store] 行。");
 
 		// AI 总结
 		const maxChars = parseInt(this.pref("maxSummaryChars", 1500), 10) || 1500;
@@ -2393,28 +2729,28 @@ var ZIAN = {
 		if (paper) {
 			if (paper.summary) {
 				summaryText = paper.summary.length > maxChars
-					? paper.summary.slice(0, maxChars) + "\n…（已截断，完整内容见 ZIAN）"
+					? paper.summary.slice(0, maxChars) + "\n…（已截断，完整内容见笔记）"
 					: paper.summary;
 			}
 			else if (this.pref("showAbstractFallback", true) && paper.abstract) {
 				const ab = paper.abstract.length > maxChars
 					? paper.abstract.slice(0, maxChars) + "…"
 					: paper.abstract;
-				summaryText = "【ZIAN 暂无 AI 总结，以下为摘要节选】\n" + ab;
+				summaryText = "【暂无 AI 总结，以下为摘要节选】\n" + ab;
 			}
 			else {
-				summaryText = "ZIAN 中该论文暂无 AI 总结。";
+				summaryText = "该论文暂无 AI 总结。可用「AI 总结」按钮生成。";
 			}
 			if (paper.citationCount) {
 				note = "引用 " + paper.citationCount;
 			}
 		}
 		else {
-			summaryText = "未在 ZIAN 中找到该条目（依次尝试：arXiv ID、标题精确、标题模糊）。";
+			summaryText = "自有库与论文池里都没有这篇（依次尝试：extra 标记、arXiv ID、标题精确、标题模糊）。";
 		}
 		this.setText(body, ".zian-summary", summaryText);
 
-		// AI 抽取区（ZIAN 里 AI 抽出来的结构化内容；Zotero 装不下这些字段，只能在这里看/改）
+		// AI 抽取区（这些字段在 Zotero 里没有位置，只能在这里看/改）
 		this.renderExtract(body, doc, paper, item);
 
 		// 结构化统计（实验模型 / 对比方法 / 评估指标 / 数据集）
@@ -2426,14 +2762,14 @@ var ZIAN = {
 			return;
 		}
 
-		// 1) 文件夹 → 主题 的解析结果
+		// 1) 文件夹路径 → 主题（解耦后不再有"映射"，路径本身就是主题）
 		if (folders.length) {
 			const box = this.el(doc, "div", "margin-bottom:8px;");
-			box.appendChild(this.el(doc, "div", "margin-bottom:3px;font-size:11px;opacity:0.7;", "Zotero 文件夹（视为主题）"));
+			box.appendChild(this.el(doc, "div", "margin-bottom:3px;font-size:11px;opacity:0.7;", "文件夹路径（即主题）"));
 			for (const f of folders) {
-				const line = f.themes.length
-					? f.name + " → " + f.themes.length + " 个 ZIAN 主题（" + f.via + "）"
-					: f.name + " → 未匹配到 ZIAN 主题";
+				const line = f.isLeaf
+					? f.name + " → 主题 " + f.themePath
+					: f.name + "（有子文件夹，只是分类目录，不算主题）";
 				box.appendChild(this.el(doc, "div", "font-size:11px;padding-left:2px;", "· " + line));
 			}
 			wrap.appendChild(box);
@@ -2442,43 +2778,8 @@ var ZIAN = {
 			wrap.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.7;margin-bottom:8px;", "该条目不在任何文件夹中。"));
 		}
 
-		// 2) 需要展开的主题集合（去重）：论文自身的 ZIAN 标签优先，其次是文件夹解析结果
-		const wanted = new Map();
-		if (paper && paper.theme) {
-			for (const t of paper.theme.split("|").map((x) => x.trim()).filter(Boolean)) {
-				wanted.set(t, "论文自身的 ZIAN 标签");
-			}
-		}
-		for (const f of folders) {
-			for (const t of f.themes) {
-				if (!wanted.has(t)) {
-					wanted.set(t, "文件夹「" + f.name + "」");
-				}
-			}
-		}
-
 		const summaryBit = [];
-		const cards = [];
-		const entries = Array.from(wanted.entries()).slice(0, 4);
-		for (const [theme, source] of entries) {
-			let detail;
-			try {
-				detail = await this.themeDetail(theme, registry);
-			}
-			catch (e) {
-				continue;
-			}
-			cards.push({
-				theme,
-				source,
-				groupPath: detail.groupPath,
-				count: detail.count,
-				keywords: detail.keywords || [],
-				analysis: detail.analysis,
-			});
-		}
-
-		for (const c of cards) {
+		for (const c of (cards || [])) {
 			const card = this.el(doc, "div", "border-left:2px solid rgba(120,140,170,0.5);padding:2px 0 6px 8px;margin-bottom:8px;");
 			card.appendChild(this.el(doc, "div", "font-weight:500;", c.theme));
 			card.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.75;", "来源：" + c.source));
@@ -2499,21 +2800,19 @@ var ZIAN = {
 			wrap.appendChild(card);
 		}
 
-		if (!entries.length) {
+		if (!(cards || []).length) {
 			wrap.appendChild(this.el(
 				doc,
 				"div",
 				"font-size:11px;opacity:0.7;",
-				"无可展示的 ZIAN 主题。可在主题配置目录放置 zotero_theme_map.json（{\"文件夹名\": [\"主题名\"]}）建立映射。"
+				"这篇没有可展示的主题。把论文放进 ZIAN-Papers 下的叶子文件夹（如「GRPO/理论基础」），"
+				+ "主题就是该文件夹路径 GRPO·理论基础。"
 			));
-		}
-		else if (wanted.size > entries.length) {
-			wrap.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.6;", "另有 " + (wanted.size - entries.length) + " 个主题未展示。"));
 		}
 
 		this.setText(body, ".zian-note", note);
 		if (typeof setSectionSummary === "function") {
-			setSectionSummary(summaryBit.length ? summaryBit[0] : (paper ? "已收录 ZIAN" : "未收录"));
+			setSectionSummary(summaryBit.length ? summaryBit[0] : (paper ? "已收录" : "未收录"));
 		}
 
 		// 笔记同步：autoNote=true（默认）时每次打开/切换论文都自动写入。
@@ -3482,253 +3781,8 @@ var ZIAN = {
 		return null;
 	},
 
-	/** ZIAN 这个主题值在 registry 里对应的主题（可能是多个，因为 ZIAN 用 | 并列） */
 	MARK_ITEM: "ZIAN:",
 	MARK_BATCH: "ZIAN-IMPORT:",
-	async backendAlive() {
-		try {
-			const req = new XMLHttpRequest();
-			req.open("HEAD", "http://127.0.0.1:8765/openapi.json", false);
-			req.timeout = 1500;
-			req.send(null);
-			return true;
-		}
-		catch (e) {
-			return false;
-		}
-	},
-
-	/** SQL 白名单：只允许读 + INSERT/UPDATE，绝不允许 DELETE/DROP/ALTER 等 */
-	assertWritableSQL(sql) {
-		const s = String(sql || "");
-		if (/^\s*(SELECT|PRAGMA|WITH)\b/i.test(s)) {
-			return true;
-		}
-		if (!/^\s*(INSERT\s+INTO|UPDATE\s+[A-Za-z_])/i.test(s)) {
-			throw new Error("写入被白名单拒绝（只允许 INSERT / UPDATE）：" + s.slice(0, 80));
-		}
-		if (/\b(DELETE\s+FROM|DROP\s+TABLE|DROP\s+INDEX|ALTER\s+TABLE|TRUNCATE|REPLACE\s+INTO)\b/i.test(s)) {
-			throw new Error("写入被白名单拒绝（含删除类语句，ZIAN 库禁止删除）：" + s.slice(0, 80));
-		}
-		return true;
-	},
-
-	/** 本会话首次写入前的自动备份 */
-	async ensureWriteBackup() {
-		if (this._writeBackupDone) {
-			return { skipped: true, reason: "本会话已备份过" };
-		}
-		const path = this.pref("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
-		const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-		const dest = path + ".zianbackup-" + stamp;
-		const res = { files: [], dest: dest };
-		try {
-			for (const suffix of ["", "-wal", "-shm"]) {
-				const src = path + suffix;
-				const f = Zotero.File.pathToFile(src);
-				if (typeof f.exists === "function" && !f.exists()) {
-					continue;
-				}
-				const target = dest + suffix;
-				// 用 Zotero.File.copy？不同版本接口不一，优先 IOUtils.copy，退到 Zotero.File
-				try {
-					await IOUtils.copy(src, target);
-				}
-				catch (e) {
-					Zotero.File.putContents(Zotero.File.pathToFile(target),
-						Zotero.File.getContents(Zotero.File.pathToFile(src)));
-				}
-				const tf = Zotero.File.pathToFile(target);
-				res.files.push({ name: suffix || "(主库)", size: tf.fileSize });
-			}
-			this._writeBackupDone = true;
-			this.d("写入前备份完成：" + JSON.stringify(res.files) + " → " + dest);
-			return res;
-		}
-		catch (e) {
-			this.d("备份失败（将由调用方决定是否中止写入）: " + e);
-			return { error: String((e && e.message) || e), dest: dest };
-		}
-	},
-
-	/**
-	 * 执行一条写语句。返回受影响行数。
-	 * 调用方必须先过 `checkWriteAllowed()`；这里再兜一层白名单。
-	 */
-	async writeZian(sql, params) {
-		this.assertWritableSQL(sql);
-		// 用独立的可写连接：日常读连接始终保持 query_only=1
-		const conn = await this.getWritableDB();
-		// 第一次写之前，挂上 TEMP 版 FTS 触发器（只在本连接内，不写回 sqlite_master）
-		if (!this._tempFtsInstalled) {
-			this._tempFtsInstalled = true;
-			try {
-				await this.installTempFtsTriggers();
-			}
-			catch (e) {
-				this.d("挂 TEMP FTS 触发器失败（不影响主题写入）: " + e);
-			}
-		}
-		const stmt = conn.createStatement(sql);
-		let changed = -1;
-		try {
-			if (params) {
-				for (const k of Object.keys(params)) {
-					stmt.params[k] = params[k];
-				}
-			}
-			while (stmt.executeStep()) {
-				// 写语句不应有结果行；有也只管走完
-			}
-		}
-		finally {
-			try {
-				stmt.finalize();
-			}
-			catch (e) {}
-		}
-		// 受影响行数
-		try {
-			const st2 = conn.createStatement("SELECT changes()");
-			try {
-				if (st2.executeStep()) {
-					changed = st2.row[0];
-				}
-			}
-			finally {
-				st2.finalize();
-			}
-		}
-		catch (e) {}
-		return changed;
-	},
-
-	/**
-	 * 静态模式标记的路径。
-	 *
-	 * 背景：ZIAN 后端（uvicorn）就是 http://localhost:8765 那个界面的服务本体，它开着的时候
-	 * 会持有数据库连接；而实测库是 **WAL 模式**（允许多读者 + 单写者），后端与插件同时写
-	 * 就是两个写者 → 有损坏风险。
-	 *
-	 * 所以有两个互斥的方案：
-	 *   A. 后端常开（能看 ZIAN 界面）→ 插件**不许**写库
-	 *   B. 后端已让位（`zian-static.ps1 -On` 停掉后端并关自启）→ 插件可以写库
-	 *
-	 * 用一个 marker 文件表达"用户明确选择了 B"，而不是靠探测端口：
-	 * 端口探测会被"后端换端口启动"（脚本会在 8765-8769 里顺延）绕过，marker 不会被绕过。
-	 */
-	staticModeMarker() {
-		try {
-			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
-			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
-			return dir + sep + "zian-static-mode.json";
-		}
-		catch (e) {
-			return null;
-		}
-	},
-
-	/** 读取静态模式标记；返回 { on, ts, note } 或 null */
-	readStaticMode() {
-		try {
-			const p = this.staticModeMarker();
-			if (!p) {
-				return null;
-			}
-			const f = Zotero.File.pathToFile(p);
-			if (typeof f.exists === "function" && !f.exists()) {
-				return null;
-			}
-			const txt = Zotero.File.getContents(p);
-			return JSON.parse(txt);
-		}
-		catch (e) {
-			return null;
-		}
-	},
-
-	/** 写操作的总闸门：返回 { ok, reason } */
-	async checkWriteAllowed() {
-		if (this.pref("writeEnabled", false) !== true) {
-			return { ok: false, reason: "写入开关未打开（extensions.zian.writeEnabled = false）。"
-				+ "在配置编辑器里搜 extensions.zotero.extensions.zian.writeEnabled 改成 true。" };
-		}
-		const alive = await this.backendAlive();
-		const stat = this.readStaticMode();
-		if (alive && !(stat && stat.on === true)) {
-			return {
-				ok: false,
-				reason: "ZIAN 后端正在运行（端口 8765 有响应），且未宣告静态模式。\n\n"
-					+ "后端在跑时它和插件可能同时写库（库是 WAL 模式，只允许一个写者），有损坏风险。\n\n"
-					+ "二选一：\n"
-					+ "  · 让后端让位（推荐，ZIAN 仍可随时手动启动看界面）：\n"
-					+ "      运行 zian-static.ps1 -On\n"
-					+ "  · 或手动停掉 uvicorn 进程",
-			};
-		}
-		if (alive && stat && stat.on === true) {
-			this.d("静态模式已宣告（" + JSON.stringify(stat.note || "") + "），允许写库；后端仍在运行但不参与写。");
-		}
-		const bak = await this.ensureWriteBackup();
-		if (bak && bak.error) {
-			return { ok: false, reason: "写入前备份失败，已中止：" + bak.error };
-		}
-		return { ok: true };
-	},
-
-	/* ---------------------------------------------- 主题同步（R1–R4） */
-
-	/**
-	 * 计算某篇论文「应该」在 ZIAN 里是什么主题，以及它与当前值的差异。
-	 *
-	 * R1：Zotero 文件夹归属是唯一真相
-	 * R2：多主题用 `|` 连接
-	 *
-	 * ⚠️ **只取叶子文件夹，不用祖先目录**（实测踩过的坑）：
-	 * 导入时为了让中间层文件夹（`DPO`、`GRPO`）点进去不为空，我把论文挂了**整条祖先链**。
-	 * 如果同步时把所有挂载文件夹都当主题，就会把目录名 `DPO` / `GRPO` / `LLM遗忘` 写进 ZIAN 的
-	 * `theme` 字段 —— 实测模拟：会新增 3 个纯目录名主题值、改动 660 篇，把 ZIAN 的主题集合从 26 个污染成 29 个。
-	 * 而按用户规则"主题由所在文件夹的名称决定"，路径 `DPO/免参考与margin` 的主题是
-	 * `DPO·免参考与margin`，`DPO` 只是分类目录。
-	 *
-	 * 判据「叶子」= 该文件夹在作用域内**没有子文件夹**。所以 `DPO` 不是叶子（有 8 个子文件夹），
-	 * `DPO/免参考与margin` 是叶子。一篇论文同时挂 A/B/C 与 D/E 时，只有 C 和 E 贡献主题。
-	 *
-	 * 排序说明：ZIAN 里已有一条多主题记录 `多模态遗忘|LLM遗忘·梯度与偏好优化`，顺序既不是
-	 * 码点序也不是拼音序。这里**统一按码点排序**，理由是：
-	 *   - 必须确定 —— 否则每次同步算出的字符串顺序可能不同，会导致"值没变却反复写入"
-	 *   - 幂等 —— 同一组文件夹永远算出同一个字符串，第二次同步不会产生多余写操作
-	 */
-	themeExpectationForItem(item, zianId, currentTheme) {
-		const root = this.resolveScope();
-		const idx = root ? this.collectionIndex(root.libraryID) : null;
-		const isLeaf = (cid) => {
-			if (!idx) {
-				return true;
-			}
-			const kids = idx.children.get(cid) || [];
-			return kids.length === 0;
-		};
-		const paths = [];
-		for (const p of this.themePathsFor(item)) {
-			// p.path 是无分隔符的路径串（A.B.C），叶子判据看最后一段对应的集合
-			if (isLeaf(p.collectionId)) {
-				paths.push(p.path.replace(/\./g, "·"));
-			}
-		}
-		const uniq = Array.from(new Set(paths)).sort();
-		const expected = uniq.join("|");
-		return {
-			itemId: item.id,
-			zianId: zianId,
-			paths: paths,
-			leafCount: paths.length,
-			current: currentTheme === undefined ? null : currentTheme,
-			expected: expected,
-			changed: currentTheme !== undefined && String(currentTheme || "") !== expected,
-		};
-	},
-
 	/** 从条目的 extra 里取 ZIAN id（`ZIAN:<id>` 标记行） */
 	zianIdOfItem(item) {
 		try {
@@ -3768,502 +3822,6 @@ var ZIAN = {
 		const seen = new Set();
 		return out.filter((it) => (seen.has(it.id) ? false : (seen.add(it.id), true)));
 	},
-
-	/**
-	 * 预览主题同步：只算不写。返回要改动的清单。
-	 * 这是"写库前必须先看"的那一步 —— 因为 ZIAN 库是权威源数据。
-	 */
-	async previewThemeSync() {
-		const items = await this.collectScopeItems();
-		const zianIds = [];
-		const byItem = [];
-		for (const it of items) {
-			const zid = this.zianIdOfItem(it);
-			if (!zid) {
-				continue; // 不是我们导入的条目，跳过（不猜它的 ZIAN 身份）
-			}
-			zianIds.push(zid);
-			byItem.push({ item: it, zianId: zid });
-		}
-		if (!zianIds.length) {
-			return { items: [], rows: [], changes: [], scanned: items.length };
-		}
-		// 一次性把当前主题读出来
-		const params = {};
-		zianIds.forEach((z, i) => { params["z" + i] = z; });
-		const rows = await this.query(
-			"SELECT id, theme FROM papers WHERE id IN (" + zianIds.map((_, i) => ":z" + i).join(", ") + ")",
-			params, ["id", "theme"]);
-		const cur = new Map(rows.map((r) => [r.id, r.theme]));
-		const changes = [];
-		for (const { item, zianId } of byItem) {
-			const exp = this.themeExpectationForItem(item, zianId, cur.has(zianId) ? cur.get(zianId) : null);
-			if (exp.changed) {
-				changes.push(exp);
-			}
-		}
-		return {
-			scanned: items.length,
-			mapped: byItem.length,
-			missing: byItem.length - rows.length,
-			rows: rows,
-			changes: changes,
-		};
-	},
-
-	/**
-	 * 应用主题同步（真正写库）。返回统计。
-	 * 只做 UPDATE papers SET theme = ...，绝不删除任何行。
-	 */
-	async applyThemeSync(win) {
-		const preview = await this.previewThemeSync();
-		if (!preview.changes.length) {
-			this.alert(win, "主题同步：扫描 " + preview.scanned + " 篇（其中 " + preview.mapped
-				+ " 篇带 ZIAN 标记），没有需要修改的主题。");
-			return { changed: 0, changes: 0 };
-		}
-		const gate = await this.checkWriteAllowed();
-		if (!gate.ok) {
-			this.d("主题同步被拒绝：" + gate.reason);
-			this.alert(win, "主题同步未执行：\n\n" + gate.reason
-				+ "\n\n（待同步 " + preview.changes.length + " 篇，未做任何改动）");
-			return { changed: 0, changes: preview.changes.length, blocked: gate.reason };
-		}
-		const sample = preview.changes.slice(0, 8).map((c) =>
-			"  " + c.zianId + "\n     现：" + (c.current || "(空)") + "\n     新：" + (c.expected || "(空)"));
-		const ok = this.confirm(win,
-			"准备把 " + preview.changes.length + " 篇论文的主题写回 ZIAN 库。\n\n"
-			+ "规则：Zotero 的文件夹归属是唯一真相；多主题用 | 连接；\n"
-			+ "本操作**只修改 theme 字段，绝不删除任何论文行**。\n\n"
-			+ "样例（前 8 条）：\n" + sample.join("\n")
-			+ "\n\n继续？");
-		if (!ok) {
-			return { changed: 0, cancelled: true };
-		}
-		let changed = 0;
-		const failed = [];
-		for (const c of preview.changes) {
-			try {
-				await this.writeZian("UPDATE papers SET theme = :t WHERE id = :id",
-					{ t: c.expected, id: c.zianId });
-				changed++;
-			}
-			catch (e) {
-				failed.push(c.zianId + ": " + ((e && e.message) ? e.message : e));
-			}
-		}
-		this.d("主题同步完成：改动 " + changed + " 条，失败 " + failed.length
-			+ (failed.length ? "；" + JSON.stringify(failed.slice(0, 5)) : ""));
-		this.flushDiag();
-		this.alert(win, "主题同步完成。\n\n写回 ZIAN：" + changed + " 篇\n失败：" + failed.length
-			+ (failed.length ? "\n\n" + failed.slice(0, 5).join("\n") : ""));
-		return { changed: changed, failed: failed };
-	},
-
-	/**
-	 * R4：把 Zotero 里新建的主题文件夹登记到 ZIAN。
-	 * 只做「补齐缺失主题」，不改动已有主题、不改动任何论文。
-	 */
-	startSyncWatch() {
-		if (this._syncObserverID) {
-			return;
-		}
-		const self = this;
-		this._dirtyItems = this._dirtyItems || new Set();
-		const observer = {
-			notify(event, type, ids, extraData) {
-				try {
-					if (type === "collection-item") {
-						// ids 形如 "85-7119"
-						for (const pair of (ids || [])) {
-							const s = String(pair);
-							const dash = s.lastIndexOf("-");
-							if (dash < 0) {
-								continue;
-							}
-							const cid = parseInt(s.slice(0, dash), 10);
-							const iid = parseInt(s.slice(dash + 1), 10);
-							self._markDirtyItem(iid, cid, event);
-						}
-						return;
-					}
-					if (type === "collection" && (event === "add" || event === "modify"
-						|| event === "delete" || event === "move")) {
-						// 文件夹树变了（新建/改名/删除/移动父级）→ 主题定义变了。
-						// `move` 是官方定义的"改变父集合"事件（notifier.js 事件表），
-						// 少了它，把 A/B 整个拖到 C 下面时主题路径变化收不到通知。
-						for (const cid of (ids || [])) {
-							self._markDirtyCollection(cid, event);
-						}
-						return;
-					}
-					if (type === "item" && event === "trash") {
-						// 进回收站：条目还在（只是标记为已删除），可以读到 ZIAN id
-						for (const iid of (ids || [])) {
-							let it = null;
-							try {
-								it = Zotero.Items.get(iid);
-							}
-							catch (e) {}
-							const zid = it ? self.zianIdOfItem(it) : null;
-							if (zid) {
-								self._pendingTrash = self._pendingTrash || [];
-								self._pendingTrash.push({ itemId: iid, zianId: zid });
-								self.d("事件：条目 " + iid + "（ZIAN " + zid + "）进入回收站 → 主题将从 ZIAN 移除，论文保留");
-							}
-						}
-						return;
-					}
-				}
-				catch (e) {
-					self.d("事件处理出错: " + e);
-				}
-			},
-		};
-		try {
-			this._syncObserverID = Zotero.Notifier.registerObserver(
-				observer, ["collection-item", "collection", "item"], "ZIAN-SyncWatch");
-			this.d("主题变化监听已注册（observerID=" + this._syncObserverID + "）");
-		}
-		catch (e) {
-			this.d("注册监听失败: " + e);
-		}
-	},
-
-	stopSyncWatch() {
-		if (!this._syncObserverID) {
-			return;
-		}
-		try {
-			Zotero.Notifier.unregisterObserver(this._syncObserverID);
-		}
-		catch (e) {}
-		this._syncObserverID = null;
-	},
-
-	/** 条目所属的文件夹变了；只有落在作用域内的才关心 */
-	_markDirtyItem(itemId, collectionId, event) {
-		try {
-			let inScopeNow = false;
-			const root = this.resolveScope();
-			const allowed = root ? this.scopeIDs(root) : null;
-			if (allowed && allowed.has(collectionId)) {
-				inScopeNow = true;
-			}
-			// 从作用域内被移出：此时条目还在，赶紧把 ZIAN id 记下来
-			let it = null;
-			try {
-				it = Zotero.Items.get(itemId);
-			}
-			catch (e) {}
-			const zid = it ? this.zianIdOfItem(it) : null;
-			if (!zid && !inScopeNow) {
-				return; // 与作用域无关、也不是我们导入的条目
-			}
-			this._dirtyItems = this._dirtyItems || new Set();
-			this._dirtyItems.add(itemId);
-			this.d("事件：" + event + " collection-item " + collectionId + "-" + itemId
-				+ (zid ? "（ZIAN " + zid + "）" : "（无 ZIAN 标记）")
-				+ " 已标记为待同步，共 " + this._dirtyItems.size + " 条");
-			this._touchSyncStatus();
-		}
-		catch (e) {
-			this.d("_markDirtyItem 出错: " + e);
-		}
-	},
-
-	_markDirtyCollection(collectionId, event) {
-		this._dirtyCollections = this._dirtyCollections || new Set();
-		this._dirtyCollections.add(collectionId);
-		this.d("事件：collection " + event + " id=" + collectionId
-			+ " 已标记（主题定义可能变化），共 " + this._dirtyCollections.size + " 个");
-		this._touchSyncStatus();
-	},
-
-	/** 把「有 N 处改动待同步」写进 diag，并在面板上提示 */
-	_touchSyncStatus() {
-		const n = (this._dirtyItems ? this._dirtyItems.size : 0);
-		const m = (this._dirtyCollections ? this._dirtyCollections.size : 0);
-		try {
-			const el = this.container && this.container.querySelector(".zian-syncstatus");
-			if (el) {
-				el.textContent = (n || m)
-					? ("待同步：" + (n ? n + " 篇论文" : "") + (m ? (n ? "、" : "") + m + " 个文件夹" : ""))
-					: "";
-			}
-		}
-		catch (e) {}
-		if (n || m) {
-			this.d("待同步计数：论文 " + n + " 条，文件夹 " + m + " 个");
-			this.scheduleAutoSync();
-		}
-	},
-
-	/* ------------------------------------------------ 自动同步（拖完就写） */
-
-	/** 拖动/改文件夹后自动同步：防抖 900ms，避免连续拖动时反复写库 */
-	scheduleAutoSync() {
-		if (this.pref("autoSyncTheme", true) !== true) {
-			this.d("自动同步已关闭（autoSyncTheme=false），改动只记录不写库");
-			return;
-		}
-		if (this._autoSyncTimer) {
-			clearTimeout(this._autoSyncTimer);
-		}
-		this._autoSyncTimer = setTimeout(() => {
-			this._autoSyncTimer = null;
-			this.autoSyncNow().catch((e) => this.d("自动同步异常: " + e));
-		}, 900);
-	},
-
-	/**
-	 * 立即做一次自动同步（静默，不弹确认框）。
-	 *
-	 * 与「同步主题到 ZIAN」（手动、带预览确认）的区别：
-	 *   - 自动：由拖动触发、只写**确实变了**的条目、无弹窗
-	 *   - 手动：全量扫描 + 预览 + 确认，用于"我改了文件夹结构，整体核对一遍"
-	 *
-	 * 安全性由规则保证：只 UPDATE theme 字段、绝不删除论文行、写前闸门 + 自动备份。
-	 */
-	async autoSyncNow() {
-		const gate = await this.checkWriteAllowed();
-		if (!gate.ok) {
-			this.d("自动同步跳过：" + gate.reason);
-			// 闸门不过时不报错，只记录下来（用户可能只是想先整理、稍后再同步）
-			return { skipped: gate.reason };
-		}
-		const preview = await this.previewThemeSync();
-		if (!preview.changes.length) {
-			this._dirtyItems = new Set();
-			this._dirtyCollections = new Set();
-			this._touchSyncStatus();
-			return { changed: 0 };
-		}
-		let ok = 0;
-		const failed = [];
-		for (const c of preview.changes) {
-			try {
-				await this.writeZian("UPDATE papers SET theme = :t WHERE id = :id",
-					{ t: c.expected, id: c.zianId });
-				ok++;
-				this.d("自动同步：" + c.zianId + " " + (c.current || "(空)") + " → " + (c.expected || "(空)"));
-			}
-			catch (e) {
-				failed.push(c.zianId + ": " + ((e && e.message) ? e.message : e));
-			}
-		}
-		if (failed.length) {
-			// 直连写失败 → 退回 journal + Python 执行器（保证最终一致）
-			this.d("自动同步直连失败 " + failed.length + " 条，转入 outbox 由执行器落库："
-				+ JSON.stringify(failed.slice(0, 3)));
-			try {
-				await this.submitOps(preview.changes.map((c) => ({
-					sql: "UPDATE papers SET theme = :t WHERE id = :id",
-					params: { t: c.expected, id: c.zianId },
-					note: c.zianId + " : " + (c.current || "(空)") + " → " + (c.expected || "(空)"),
-				})), { kind: "themeSyncAuto", changes: preview.changes.length });
-			}
-			catch (e2) {
-				this.d("写 outbox 也失败: " + e2);
-			}
-		}
-		this._dirtyItems = new Set();
-		this._dirtyCollections = new Set();
-		this._touchSyncStatus();
-		this.flushDiag();
-		return { changed: ok, failed: failed.length, queued: failed.length ? preview.changes.length : 0 };
-	},
-
-	/**
-	 * 在可写连接上挂 **TEMP 触发器**，让插件自己写的改动也同步进 FTS 索引。
-	 *
-	 * 背景：papers 上原本有 3 个持久 FTS 触发器（papers_fts_ai/au/ad）。它们导致
-	 * Gecko 在 prepare 写语句时失败（NS_ERROR_FAILURE），已由
-	 * `zian-rebuild-papers.py` 摘掉（DDL 已存档、可 `--restore`）。
-	 *
-	 * 摘掉后，任何程序写 papers 都不会再自动更新 FTS。这里用 **TEMP 触发器**补回来：
-	 *   - TEMP 触发器只存在于本连接、**不写回 sqlite_master**，所以不会再触发 Gecko 的准备失败
-	 *   - 只覆盖"插件自己写的改动"；其它程序的改动靠 `--rebuild-fts` 手动重建
-	 */
-	async installTempFtsTriggers() {
-		try {
-			const conn = await this.getWritableDB();
-			const exec = (sql) => {
-				const st = conn.createStatement(sql);
-				try {
-					st.executeStep();
-				}
-				finally {
-					st.finalize();
-				}
-			};
-			const defs = [
-				"CREATE TEMP TRIGGER IF NOT EXISTS zz_temp_papers_fts_ai AFTER INSERT ON papers BEGIN "
-				+ "INSERT INTO papers_fts(rowid, id, title, abstract, keywords) "
-				+ "VALUES (new.rowid, new.id, new.title, new.abstract, new.keywords); END;",
-				"CREATE TEMP TRIGGER IF NOT EXISTS zz_temp_papers_fts_au AFTER UPDATE ON papers BEGIN "
-				+ "DELETE FROM papers_fts WHERE rowid = old.rowid; "
-				+ "INSERT INTO papers_fts(rowid, id, title, abstract, keywords) "
-				+ "VALUES (new.rowid, new.id, new.title, new.abstract, new.keywords); END;",
-				"CREATE TEMP TRIGGER IF NOT EXISTS zz_temp_papers_fts_ad AFTER DELETE ON papers BEGIN "
-				+ "DELETE FROM papers_fts WHERE rowid = old.rowid; END;",
-			];
-			let n = 0;
-			for (const sql of defs) {
-				try {
-					exec(sql);
-					n++;
-				}
-				catch (e) {
-					this.d("TEMP FTS 触发器创建失败（FTS 可能不自动更新，需 --rebuild-fts）: " + e);
-				}
-			}
-			this.d("已在可写连接上挂 " + n + "/3 个 TEMP FTS 触发器");
-			return n;
-		}
-		catch (e) {
-			this.d("installTempFtsTriggers 失败: " + e);
-			return 0;
-		}
-	},
-
-	/* ==================================================================
-	 *                      写库诊断（只准备语句、不写数据）
-	 * ================================================================== */
-
-	/**
-	 * 精确诊断"为什么写不进去"。
-	 *
-	 * 背景：实测 Python 侧该库完全可写（建表/插入/删除都成功、无排他锁、WAL 无并发写者），
-	 * 但插件侧在 `mozIStorageConnection.createStatement` 上抛
-	 * `0x80004005 (NS_ERROR_FAILURE)`。这是"底层 SQLite 报错但没被映射成具体 NS 错误码"的通用码，
-	 * 猜不出来，只能逐项探测。
-	 *
-	 * **安全**：本诊断只做 `createStatement` + `finalize`（准备语句不执行），
-	 * 以及建/删一张自己名字的临时表（`zzprobe_*`）。**绝不触碰 papers 表的数据**。
-	 */
-	writeJournalPath() {
-		try {
-			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
-			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
-			return dir + sep + "zian-outbox.json";
-		}
-		catch (e) {
-			return null;
-		}
-	},
-
-	resultJournalPath() {
-		try {
-			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
-			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
-			return dir + sep + "zian-outbox-result.json";
-		}
-		catch (e) {
-			return null;
-		}
-	},
-
-	/** 读回执行器写的回执 */
-	readOutboxResult() {
-		try {
-			const p = this.resultJournalPath();
-			const f = Zotero.File.pathToFile(p);
-			if (typeof f.exists === "function" && !f.exists()) {
-				return null;
-			}
-			return JSON.parse(Zotero.File.getContents(p));
-		}
-		catch (e) {
-			return null;
-		}
-	},
-
-	/**
-	 * 把待写操作写进 outbox（由 Python 执行器落库，插件不直接写）。
-	 * 每条操作带唯一 id，执行器逐条回执，便于核对与重放。
-	 */
-	async submitOps(ops, meta) {
-		const p = this.writeJournalPath();
-		if (!p) {
-			throw new Error("拿不到 profile 目录，无法写 outbox");
-		}
-		for (const op of ops) {
-			this.assertWritableSQL(op.sql);
-		}
-		const payload = {
-			createdAt: new Date().toISOString(),
-			ts: Date.now(),
-			dbPath: this.pref("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db"),
-			meta: meta || null,
-			ops: ops.map((o, i) => ({
-				id: (Date.now().toString(36) + "-" + i),
-				sql: o.sql,
-				params: o.params || null,
-				note: o.note || null,
-			})),
-		};
-		try {
-			Zotero.File.putContents(Zotero.File.pathToFile(p),
-				JSON.stringify(payload, null, 2) + "\n");
-		}
-		catch (e) {
-			throw new Error("写 outbox 失败：" + ((e && e.message) ? e.message : e));
-		}
-		this.d("已提交 " + payload.ops.length + " 条操作到 outbox：" + p);
-		this.flushDiag();
-		return payload;
-	},
-
-	/**
-	 * 把主题同步提交给执行器（替代直连写入）。
-	 * 与 applyThemeSync 的差别：不直接写库，而是生成 ops 交给 Python 执行器。
-	 */
-	async submitThemeSync(win) {
-		const preview = await this.previewThemeSync();
-		if (!preview.changes.length) {
-			this.alert(win, "主题同步：扫描 " + preview.scanned + " 篇（其中 " + preview.mapped
-				+ " 篇带 ZIAN 标记），没有需要修改的主题。");
-			return { changed: 0, changes: 0 };
-		}
-		const gate = await this.checkWriteAllowed();
-		if (!gate.ok) {
-			this.d("主题同步被拒绝：" + gate.reason);
-			this.alert(win, "主题同步未执行：\n\n" + gate.reason
-				+ "\n\n（待同步 " + preview.changes.length + " 篇，未做任何改动）");
-			return { changed: 0, changes: preview.changes.length, blocked: gate.reason };
-		}
-		const sample = preview.changes.slice(0, 8).map((c) =>
-			"  " + c.zianId + "\n     现：" + (c.current || "(空)") + "\n     新：" + (c.expected || "(空)"));
-		const ok = this.confirm(win,
-			"准备把 " + preview.changes.length + " 篇论文的主题写回 ZIAN 库。\n\n"
-			+ "规则：Zotero 的文件夹归属是唯一真相；只取叶子文件夹（目录不算主题）；多主题用 | 连接。\n"
-			+ "本次只修改 theme 字段，绝不删除任何论文行。\n\n"
-			+ "提交后由 Python 执行器落库（Gecko 的 SQLite 无法直接写该表，实测结论）。\n\n"
-			+ "样例（前 8 条）：\n" + sample.join("\n")
-			+ "\n\n继续？");
-		if (!ok) {
-			return { changed: 0, cancelled: true };
-		}
-		const ops = preview.changes.map((c) => ({
-			sql: "UPDATE papers SET theme = :t WHERE id = :id",
-			params: { t: c.expected, id: c.zianId },
-			note: c.zianId + " : " + (c.current || "(空)") + " → " + (c.expected || "(空)"),
-		}));
-		try {
-			await this.submitOps(ops, { kind: "themeSync", changes: preview.changes.length });
-		}
-		catch (e) {
-			this.alert(win, "提交失败：" + ((e && e.message) ? e.message : e));
-			return { changed: 0, error: String((e && e.message) || e) };
-		}
-		this.alert(win, "已提交 " + ops.length + " 条主题变更，等待 Python 执行器落库。\n\n"
-			+ "请运行（或让它在 --watch 模式常驻）：\n"
-			+ "  E:\\syn_anaconda\\envs\\zian-papers\\python.exe E:\\ZIAN-Papers-system\\zotero-plugin-zian\\zian-apply.py\n\n"
-			+ "执行完后可在「ZIAN：同步状态与写库自检」里查看回执。");
-		return { submitted: ops.length };
-	},
-
 	/**
 	 * FTS / 触发器兼容性探测（只读 + 自建临时表，绝不碰 papers 数据）。
 	 *
@@ -4294,7 +3852,8 @@ var ZIAN = {
 		try {
 			const w = win || Zotero.getMainWindow();
 			w.openDialog("chrome://zian-papers/content/trends.xhtml", "zian-trends",
-				"chrome,centerscreen,resizable,width=940,height=700");
+				"chrome,centerscreen,resizable,width=940,height=700",
+				{ ZIAN: this });
 			this.d("已打开主题趋势窗口");
 		}
 		catch (e) {
@@ -4308,8 +3867,14 @@ var ZIAN = {
 	 * 打开「检索外部论文库」窗口。
 	 *
 	 * 设计：**插件不自己发网络请求**。arXiv 有硬限流（实测连发几次就 406/429，
-	 * 换 UA 完全没用），节流与退避集中放在执行器一侧才好控制；而且写 ZIAN
-	 * 本来就只有执行器能做。所以窗口 → 写请求文件 → 执行器处理 → 读结果文件。
+	 * 换 UA 完全没用），节流与退避放在 Python 侧集中控制；而且往论文池里写新论文
+	 * 也需要池的作者权限。所以窗口 → 写请求文件 → **插件自己拉起** Python 处理一次 →
+	 * 读结果文件。
+	 *
+	 * ⚠️ 解耦前这里依赖一个常驻的 Python 执行器（`start-executor.ps1` 里的
+	 * `zian-apply.py --watch`）：那个进程不是为了外部检索才起的，用户忘了开就"点了没反应"。
+	 * 现在改成**每次请求由插件 spawn 一个一次性进程**（见 runArxivOnce），
+	 * 不依赖任何常驻进程 —— 代价是每次多花约 1 秒的解释器启动时间，值得。
 	 */
 	openSearch(win) {
 		try {
@@ -4337,73 +3902,171 @@ var ZIAN = {
 	},
 
 	/**
-	 * 调执行器做一次外部检索。
-	 * 写请求文件 → 轮询结果文件 → 返回结果对象。
+	 * 插件脚本目录（论文池脚本等 .py 所在处）。
+	 *
+	 * ⚠️ 不能想当然地用 rootURI：插件是**以 XPI（zip）安装**的
+	 * （实测 rootURI = `jar:file:///…/extensions/zian-papers@local.xpi!/`），
+	 * zip 里只有 bootstrap/manifest/chrome/locale，**没有** .py 脚本。
+	 * 所以默认指向源码目录（与 pythonExe 一样是可配置项），
+	 * 只有插件以目录形式（开发模式）安装时才从 rootURI 推导。
 	 */
-	async searchExternal(query, source, max) {
-		const reqPath = this.externalPath("zian-arxiv-request.json");
-		const resPath = this.externalPath("zian-arxiv-result.json");
-		if (!reqPath || !resPath) {
-			return { ok: false, error: "拿不到 profile 目录" };
+	scriptDir() {
+		const pref = this.pref("scriptDir", "");
+		if (pref) {
+			return String(pref).replace(/[\\/]+$/, "");
 		}
-		// 请求带唯一 ts：用它判断"结果是不是我这次请求的"，避免读到上一次的旧结果
-		const ts = Date.now();
-		const payload = { ts: ts, action: "search", query: query, source: source || "auto", max: max || 20 };
-		await Zotero.File.putContentsAsync(reqPath, JSON.stringify(payload, null, 1));
-		this.d("外部检索请求已写入: " + query + " source=" + payload.source);
-
-		const deadline = Date.now() + 120000;
-		while (Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 700));
-			let got = null;
-			try {
-				const f = Zotero.File.pathToFile(resPath);
-				if (typeof f.exists === "function" && !f.exists()) {
-					continue;
-				}
-				got = JSON.parse(Zotero.File.getContents(resPath));
-			}
-			catch (e) {
-				continue;
-			}
-			if (got && got.requestTs === ts) {
-				this.d("外部检索结果返回: " + (got.ok ? (got.count + " 条") : ("失败 " + got.error)));
-				return got;
+		try {
+			const uri = String(this.rootURI || "");
+			if (uri.indexOf("file:///") === 0 && uri.indexOf("!/") < 0) {
+				return decodeURIComponent(uri.slice("file:///".length)).replace(/[\\/]+$/, "").replace(/\//g, "\\");
 			}
 		}
-		return { ok: false, error: "等待执行器超时（120 秒）。请确认执行器在跑：start-executor.ps1" };
+		catch (e) {}
+		return "E:\\ZIAN-Papers-system\\zotero-plugin-zian";
 	},
 
-	/** 把选中的外部论文写进 ZIAN（由执行器落库）。 */
-	async importExternal(papers, theme) {
+	/** 论文池脚本的绝对路径 */
+	arxivScript() {
+		const dir = this.scriptDir();
+		const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
+		return dir + sep + "zian-arxiv.py";
+	},
+
+	/** AI 通道（cbc）可执行文件路径 */
+	cbcExe() {
+		return this.pref("cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
+	},
+
+	/**
+	 * 跑一次外部进程并取回 stdout（带超时）。
+	 *
+	 * 用 `Zotero.Utilities.Internal.subprocess()`（Zotero 7+ 官方封装，
+	 * 内部走 Subprocess.sys.mjs 并**把 stdout 收全**）而不是自己拿 nsIProcess +
+	 * runAsync + nsIObserver：后者要自己拼 observer、也拿不到输出，
+	 * 而后面「AI 总结」按钮正需要拿到 agent 的完整输出。
+	 *
+	 * 超时只能"不再等"，杀不掉进程 —— 所以超时信息里带上"进程可能还在跑"，
+	 * 不假装已经终止（假装的后果是用户重复点，跑出好几份重复任务）。
+	 */
+	async runProcess(exe, args, timeoutMs) {
+		const Internal = (Zotero.Utilities && Zotero.Utilities.Internal) || null;
+		if (!Internal || typeof Internal.subprocess !== "function") {
+			return { code: -1, out: "", err: "Zotero.Utilities.Internal.subprocess 不可用（版本太旧？）" };
+		}
+		let timer = null;
+		const job = Promise.resolve()
+			.then(() => Internal.subprocess(exe, args))
+			.then((out) => ({ code: 0, out: String(out == null ? "" : out), err: "" }))
+			.catch((e) => ({ code: -1, out: "", err: String((e && e.message) ? e.message : e) }));
+		const to = new Promise((resolve) => {
+			timer = setTimeout(() => resolve({
+				code: -1, out: "",
+				err: "等待超过 " + Math.round((timeoutMs || 180000) / 1000) + " 秒（进程可能仍在后台运行）",
+			}), timeoutMs || 180000);
+		});
+		try {
+			return await Promise.race([job, to]);
+		}
+		finally {
+			if (timer) {
+				clearTimeout(timer);
+			}
+		}
+	},
+
+	/** Python 解释器：优先用配置里指定的（默认 anaconda 的 zian-papers 环境） */
+	pythonExe() {
+		return this.pref("pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
+	},
+
+	/**
+	 * 让 Python 脚本处理一次插件写下的请求文件（检索或导入）。
+	 * 返回结果对象；失败时给的是**能读懂的原因**，不是"超时"。
+	 */
+	async runArxivOnce(action, payload, timeoutMs) {
 		const reqPath = this.externalPath("zian-arxiv-request.json");
 		const resPath = this.externalPath("zian-arxiv-result.json");
 		if (!reqPath || !resPath) {
 			return { ok: false, error: "拿不到 profile 目录" };
 		}
 		const ts = Date.now();
-		const payload = { ts: ts, action: "import", papers: papers, theme: theme || "" };
-		await Zotero.File.putContentsAsync(reqPath, JSON.stringify(payload, null, 1));
-		const deadline = Date.now() + 180000;
-		while (Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 700));
-			let got = null;
-			try {
-				const f = Zotero.File.pathToFile(resPath);
-				if (typeof f.exists === "function" && !f.exists()) {
-					continue;
-				}
-				got = JSON.parse(Zotero.File.getContents(resPath));
-			}
-			catch (e) {
-				continue;
-			}
-			if (got && got.requestTs === ts) {
-				this.d("外部导入完成: 新增 " + got.added + " 更新 " + got.updated + " 跳过 " + got.skipped);
-				return got;
+		const body = Object.assign({ ts: ts, action: action }, payload || {});
+		try {
+			await Zotero.File.putContentsAsync(reqPath, JSON.stringify(body, null, 1));
+		}
+		catch (e) {
+			return { ok: false, error: "写请求文件失败：" + ((e && e.message) ? e.message : e) };
+		}
+		this.d("外部请求已写入：" + action + " ts=" + ts);
+
+		const script = this.arxivScript();
+		if (!(await this.fileExists(script))) {
+			return { ok: false, error: "找不到论文池脚本：" + script };
+		}
+		const py = this.pythonExe();
+		if (!(await this.fileExists(py))) {
+			return { ok: false, error: "找不到 Python：" + py + "（可在设置里改）" };
+		}
+		this.d("拉起 Python：" + py + " zian-arxiv.py handle --path " + reqPath);
+		const r = await this.runProcess(py, [script, "handle", "--path", reqPath], timeoutMs || 180000);
+		if (r.code !== 0) {
+			this.d("Python 退出码 " + r.code + (r.err ? "（" + r.err + "）" : ""));
+		}
+		// 无论进程结果如何，都以结果文件为准（脚本可能已写成失败结果）
+		let got = null;
+		try {
+			got = JSON.parse(Zotero.File.getContents(resPath));
+		}
+		catch (e) {
+			got = null;
+		}
+		if (got && got.requestTs === ts) {
+			this.d("外部请求结果：" + (got.ok ? ("成功（" + (got.count || got.added || 0) + "）") : ("失败 " + got.error)));
+			return got;
+		}
+		return {
+			ok: false,
+			error: "脚本跑完但没有写出结果（退出码 " + r.code + (r.err ? "，" + r.err : "")
+				+ "）。可直接手动跑一次看报错：\n" + py + " " + script + " handle --path " + reqPath,
+		};
+	},
+
+	async fileExists(path) {
+		try {
+			const f = Zotero.File.pathToFile(path);
+			if (typeof f.exists === "function") {
+				return f.exists();
 			}
 		}
-		return { ok: false, error: "等待执行器超时（180 秒）" };
+		catch (e) {}
+		try {
+			return await IOUtils.exists(path);
+		}
+		catch (e) {
+			return false;
+		}
+	},
+
+	/** 检索外部论文库（一次请求一个进程，不依赖常驻执行器） */
+	async searchExternal(query, source, max) {
+		return await this.runArxivOnce("search",
+			{ query: query, source: source || "auto", max: max || 20 }, 120000);
+	},
+
+	/**
+	 * 把选中的外部论文写进**论文池**（由 Python 落库）。
+	 *
+	 * 注意职责划分：这一步只负责"池子里有这篇论文"（含 AI 总结）；
+	 * 是否出现在 Zotero / ZIAN-Papers 里由 mirrorPapersToZotero 决定，
+	 * 而它在建好条目后会立刻把池里的字段导进自有库（findPaper → importFromPool）。
+	 */
+	async importExternal(papers, theme) {
+		const got = await this.runArxivOnce("import",
+			{ papers: papers, theme: theme || "" }, 300000);
+		if (got && got.ok) {
+			this.d("外部导入论文池完成: 新增 " + got.added + " 更新 " + got.updated + " 跳过 " + got.skipped);
+		}
+		return got;
 	},
 
 	/**
@@ -4566,43 +4229,36 @@ var ZIAN = {
 
 			mk("zian-tools-prefs", "ZIAN：设置", () => this.openPrefs(win));
 
-			// 自动同步开关（checkbox，带勾选状态）。关掉即退回"手动点同步"模式。
-			mk("zian-tools-autosync", "ZIAN：拖动时自动同步主题", () => {
-				const cur = this.pref("autoSyncTheme", true) === true;
-				this.setPref("autoSyncTheme", !cur);
-				try {
-					const mi2 = doc.getElementById("zian-tools-autosync");
-					if (mi2) {
-						mi2.setAttribute("checked", String(!cur));
-					}
-				}
-				catch (e) {}
-				this.alert(win, "自动同步已" + (!cur ? "开启" : "关闭") + "。\n\n"
-					+ (!cur
-						? "以后把论文拖进/拖出 ZIAN-Papers 下的文件夹，主题会自动写回 ZIAN，不需要点任何按钮。"
-						: "之后改动只会在面板上显示「待同步」计数，需要点「同步主题到 ZIAN」才写库。"));
-			});
-			try {
-				const mi = doc.getElementById("zian-tools-autosync");
-				if (mi) {
-					mi.setAttribute("type", "checkbox");
-					mi.setAttribute("checked", String(this.pref("autoSyncTheme", true) === true));
-				}
-			}
-			catch (e) {}
-
 			mk("zian-tools-createfolders", "ZIAN：补齐缺失的主题文件夹", async () => {
 				await this.createMissingThemeFolders(win);
+			});
+
+			mk("zian-tools-importpool", "ZIAN：从论文池导入全部条目", async () => {
+				const ok = this.confirm(win,
+					"把 ZIAN-Papers 作用域内的所有条目从论文池（arxiv.db）导入插件自有库。\n\n"
+					+ "· 只读论文池，**不写论文池**\n"
+					+ "· 已有的字段不会被覆盖（只补空的），主题按所在文件夹路径重算\n"
+					+ "· 首次安装/换机后跑一次即可，之后新条目会自己导入\n\n继续？");
+				if (!ok) {
+					return;
+				}
+				const r = await this.importAllFromPool();
+				this.alert(win, r.ok ? r.message : ("导入失败：" + r.error));
+			});
+
+			mk("zian-tools-importthemes", "ZIAN：导入主题调研报告", async () => {
+				const r = await this.importThemesFromPool();
+				this.alert(win, r.ok
+					? ("主题导入完成。\n\n调研报告：" + r.analyses + " 个\n统计块：" + r.stats
+						+ " 个\n关键词：" + r.keywords + " 个主题\n主题行：" + r.themes
+						+ (r.errors.length ? ("\n\n警告：\n" + r.errors.slice(0, 5).join("\n")) : ""))
+					: ("导入失败：" + r.error));
 			});
 
 			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
 
-			mk("zian-tools-synctheme", "ZIAN：同步主题到 ZIAN（先预览）", async () => {
-				await this.submitThemeSync(win);
-			});
-
-			mk("zian-tools-status", "ZIAN：状态与同步概况", async () => {
+			mk("zian-tools-status", "ZIAN：状态概况", async () => {
 				const lines = [];
 				const root = this.resolveScope();
 				lines.push("作用域根：" + (root ? (root.name + "（id=" + root.id + "）") : "未找到（请先在设置里选定）"));
@@ -4611,21 +4267,43 @@ var ZIAN = {
 				if (root) {
 					lines.push("作用域内集合：" + this.scopeIDs(root).size + " 个");
 				}
-				lines.push("自动同步（拖动即写回）：" + (this.pref("autoSyncTheme", true) === true ? "开" : "关"));
-				lines.push("待同步标记：论文 " + ((this._dirtyItems || new Set()).size)
-					+ " 条，文件夹 " + ((this._dirtyCollections || new Set()).size) + " 个");
-				lines.push("写库开关 writeEnabled：" + JSON.stringify(this.pref("writeEnabled", false)));
-				lines.push("本会话是否已备份：" + (this._writeBackupDone ? "是" : "否（首次写入时自动备份）"));
-				try {
-					const pv = await this.previewThemeSync();
-					lines.push("扫描作用域内条目：" + pv.scanned + "，带 ZIAN 标记：" + pv.mapped);
-					lines.push("主题待变更：" + pv.changes.length + " 篇");
-					for (const c of pv.changes.slice(0, 5)) {
-						lines.push("   " + c.zianId + "：" + (c.current || "(空)") + " → " + (c.expected || "(空)"));
+				lines.push("");
+				lines.push("— 插件自有库 —");
+				if (!this.store) {
+					lines.push("不可用：ZIANStore 未加载");
+				}
+				else {
+					lines.push("位置：" + (this.store.storePath() || "?"));
+					try {
+						const s = await this.store.summary();
+						if (s.ok) {
+							lines.push("论文：" + s.papers + " 篇（有总结 " + s.withSummary
+								+ "，有抽取 " + s.withExtract + "，人工修订 " + s.manual + "）");
+							lines.push("主题：" + s.themes + " 个，已出调研报告 " + s.analyzedThemes + " 个");
+							lines.push("本次会话写入次数：" + s.writes);
+						}
+						else {
+							lines.push("读取失败：" + s.error);
+						}
 					}
+					catch (e) {
+						lines.push("读取失败：" + ((e && e.message) ? e.message : e));
+					}
+					lines.push("可写自检：" + (this.store.isReady() ? "通过（启动时已验过读+写）" : "未通过"));
+					lines.push("自动写笔记 autoNote：" + (this.pref("autoNote", true) ? "开" : "关"));
+					lines.push("论文池（只读）：" + this.pref("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db"));
+				}
+				lines.push("");
+				lines.push("— 作用域条目 —");
+				try {
+					const items = await this.collectScopeItems();
+					lines.push("条目数：" + items.length);
+					const store = this.store ? await this.store.themeIndex() : new Map();
+					const inStore = items.filter((it) => store.has(String(it.key))).length;
+					lines.push("其中已在自有库：" + inStore + "，尚未导入：" + (items.length - inStore));
 				}
 				catch (e) {
-					lines.push("预览失败：" + ((e && e.message) ? e.message : e));
+					lines.push("扫描失败：" + ((e && e.message) ? e.message : e));
 				}
 				this.flushDiag();
 				this.alert(win, "ZIAN 状态\n\n" + lines.join("\n"));
@@ -4659,24 +4337,32 @@ var ZIAN = {
 	},
 
 	/**
-	 * ZIAN 里出现过的**全部主题**（权威清单）。
+	 * **全部主题**（权威清单）= 自有库里主题表 ∪ 自有库里论文的 theme 字段。
 	 *
-	 * ⚠️ 必须从 `papers.theme` 取，**不要**从 custom_libraries 的主题注册表取。
-	 * 踩过的坑：早先导入时我用注册表当清单，而 `LLM前的遗忘学习` 这个主题只在 papers 表里、
-	 * 不在注册表里 → 它从未被处理，Zotero 里连文件夹都没有。
-	 * ZIAN 现在是"数据源"，主题的唯一事实来源就是 papers 表。
+	 * 为什么要并两处：主题表里可能有"还没有论文"的主题（例如刚建了文件夹，
+	 * 或调研报告先到），而论文的 theme 字段可能出现主题表还没登记的值。
+	 * 过去这里是从 `papers.theme`（论文池）取的，解耦后主题的真相在自有库。
 	 */
 	async allZianThemes() {
-		const rows = await this.query(
-			"SELECT DISTINCT theme FROM papers WHERE theme IS NOT NULL AND theme <> ''",
-			null, ["theme"]);
 		const set = new Set();
-		for (const r of rows) {
-			for (const part of String(r.theme || "").split("|")) {
-				const s = part.trim();
-				if (s) {
-					set.add(s);
+		try {
+			if (this.store) {
+				for (const t of await this.store.allThemeNames()) {
+					set.add(t);
 				}
+			}
+		}
+		catch (e) {
+			this.d("allZianThemes 读自有库失败: " + ((e && e.message) ? e.message : e));
+		}
+		// 兜底：自有库还没导入过任何东西时，用论文池的主题清单顶上，
+		// 否则"补齐文件夹"会在首次安装时什么也不做（用户会以为功能坏了）。
+		if (!set.size) {
+			for (const t of await this.themesInPool()) {
+				set.add(t);
+			}
+			if (set.size) {
+				this.d("allZianThemes：自有库还没有主题，暂用论文池的主题清单（" + set.size + " 个）");
 			}
 		}
 		return Array.from(set).sort();
@@ -4707,7 +4393,9 @@ var ZIAN = {
 			}
 			const themes = await this.allZianThemes();
 			if (!themes.length) {
-				say("没有从 ZIAN 读到任何主题（检查 dbPath 与 papers 表）。");
+				say("没有读到任何主题。\n\n"
+					+ "主题来自自有库（论文的 theme 字段与主题表）。首次使用请先跑一次\n"
+					+ "「ZIAN：从论文池导入全部条目」。");
 				return;
 			}
 			await this.refreshCollectionIndex();
@@ -4739,11 +4427,11 @@ var ZIAN = {
 				}
 			}
 			await this.refreshCollectionIndex();
-			this.d("createMissingThemeFolders：ZIAN 主题 " + themes.length + " 个，新建文件夹 "
+			this.d("createMissingThemeFolders：自有库主题 " + themes.length + " 个，新建文件夹 "
 				+ created.length + " 个：" + JSON.stringify(created));
 			this.flushDiag();
-			say("按 ZIAN 主题清单核对完成。\n\n"
-				+ "ZIAN 里的主题：" + themes.length + " 个\n"
+			say("按主题清单核对完成。\n\n"
+				+ "主题：" + themes.length + " 个\n"
 				+ "新建文件夹：" + (created.length ? created.length + " 个（" + created.slice(0, 12).join("、")
 					+ (created.length > 12 ? "…" : "") + "）" : "0 个（都已存在）")
 				+ "\n\n只建文件夹，未改动任何论文。");

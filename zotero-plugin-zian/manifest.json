@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "ZIAN-Papers",
-  "version": "0.10.5",
-  "description": "把 ZIAN 搬进 Zotero：主题即文件夹路径（A/B/C → A.B.C）；拖动论文换文件夹后主题【自动】写回 ZIAN（只增改绝不删）；AI 总结写成子笔记（含 KaTeX 公式）。0.10.0：新增「主题趋势分析」窗口（展示 ZIAN 的 14 个主题调研报告，可复制/导出 Markdown），面板新增「AI 抽取」展示区，并清理已废弃的收件箱设置项",
+  "version": "0.11.0",
+  "description": "把 ZIAN 搬进 Zotero：主题 = 文件夹路径（A/B/C → A·B·C，多主题用 | 连接）；ZIAN 专属字段存在插件自有库（可看可改，不再跨库同步）；AI 总结与主题趋势由你自己的 agent 通道（cbc）产出，不调用付费 API。0.11.0：解耦——插件自有库 zian-store、论文池只读导入、删掉 outbox/执行器/写入闸门",
   "author": "Jarvis",
   "applications": {
     "zotero": {

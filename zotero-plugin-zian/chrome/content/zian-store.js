@@ -102,6 +102,8 @@ const ZIAN_STORE_SCHEMA = [
 		analysis_md TEXT DEFAULT '',
 		analysis_model TEXT DEFAULT '',
 		analysis_at TEXT DEFAULT '',
+		stats_md TEXT DEFAULT '',
+		stats_at TEXT DEFAULT '',
 		source TEXT DEFAULT '',
 		updated_at TEXT DEFAULT ''
 	)`,
@@ -580,6 +582,25 @@ var ZIANStore = {
 	},
 
 	/**
+	 * 主题名全集：**论文的 theme 字段 ∪ 主题表**。
+	 *
+	 * 为什么要并两处：主题表里可能有"还没有论文"的主题（刚建了文件夹、或调研报告先到），
+	 * 而论文的 theme 字段里也可能出现主题表还没登记的值。只取一边都会漏。
+	 */
+	async allThemeNames() {
+		const set = new Set();
+		for (const t of await this.distinctThemes()) {
+			set.add(t);
+		}
+		for (const t of await this.themes()) {
+			if (t.theme) {
+				set.add(t.theme);
+			}
+		}
+		return Array.from(set).sort();
+	},
+
+	/**
 	 * 按「条目 key → 引用它的主题」批量读取，供"某主题下有哪些论文"用。
 	 * 返回 Map<itemKey, theme>。
 	 */
@@ -628,6 +649,8 @@ var ZIANStore = {
 			analysis: get("analysis_md"),
 			analysisModel: get("analysis_model"),
 			analysisAt: get("analysis_at"),
+			stats: get("stats_md"),
+			statsAt: get("stats_at"),
 			source: get("source"),
 			updatedAt: get("updated_at"),
 		};
@@ -647,15 +670,17 @@ var ZIANStore = {
 			analysis_md: cur.analysis,
 			analysis_model: cur.analysisModel,
 			analysis_at: cur.analysisAt,
+			stats_md: cur.stats,
+			stats_at: cur.statsAt,
 			source: cur.source,
 		} : {};
 		const map = {
 			groupPath: "group_path", keywords: "keywords", paperCount: "paper_count",
 			analysis: "analysis_md", analysisModel: "analysis_model", analysisAt: "analysis_at",
-			source: "source",
+			stats: "stats_md", statsAt: "stats_at", source: "source",
 		};
 		const known = new Set(["theme", "group_path", "keywords", "paper_count", "analysis_md",
-			"analysis_model", "analysis_at", "source", "updated_at"]);
+			"analysis_model", "analysis_at", "stats_md", "stats_at", "source", "updated_at"]);
 		const merged = Object.assign({ theme: name }, base);
 		for (const [k, v] of Object.entries(patch || {})) {
 			const col = known.has(k) ? k : map[k];

@@ -3,14 +3,17 @@
 <!--
   ZIAN-Papers 主题趋势窗口
 
-  用途：查看 ZIAN 的 theme_analysis（主题调研/趋势分析）。
-  这些内容是**长篇 Markdown 调研报告**（实测 1.7K ~ 28.5K 字符，共 14 个主题），
+  用途：查看每个主题的调研/趋势报告与结构化统计。
+  这些内容是**长篇 Markdown**（实测单个主题 1.7K ~ 28.5K 字符），
   塞进侧栏面板不现实，所以做成独立窗口：左侧选主题、右侧渲染内容，顶部工具条可复制/导出。
 
   设计取向（对齐用户要求"上面有个按钮，点击后可以在下面展示对应的内容"）：
     入口是工具菜单里的一个菜单项，点开即本窗口。
 
-  数据来源：只读 ZIAN 的 arxiv.db（theme_analysis 表 + papers 计数）。
+  数据来源（解耦后）：**插件自有库** `zian_themes` 表（zian-store.js）。
+  早先这里直接只读打开 ZIAN 的 arxiv.db（theme_analysis / theme_stats 两张表）；
+  那样一来"看趋势"依赖外部库、二来 agent 新写的报告没法直接进窗口。
+  现在统一读自有库，旧报告由「ZIAN：导入主题调研报告」一次性搬进来。
 -->
 <window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
         xmlns:html="http://www.w3.org/1999/xhtml"
@@ -71,20 +74,6 @@
 "use strict";
 
 var ZianTrends = {
-	// ZIAN 数据库路径：优先读插件偏好，拿不到就用默认值
-	dbPath() {
-		try {
-			const w = window.opener || Zotero.getMainWindow();
-			const v = w && w.Zotero && w.Zotero.Prefs
-				? w.Zotero.Prefs.get("extensions.zian.dbPath") : null;
-			if (v) {
-				return v;
-			}
-		}
-		catch (e) {}
-		return "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db";
-	},
-
 	_Z: null,
 	getZ() {
 		if (this._Z) {
@@ -99,117 +88,73 @@ var ZianTrends = {
 		return this._Z;
 	},
 
-	/** 用 mozIStorage 同步语句 API 读（插件里同一套写法；没有 execute()） */
-	query(sql, cols) {
-		const Z = this.getZ();
-		const file = Z.File.pathToFile(this.dbPath());
-		const conn = Services.storage.openDatabase(file);
+	/** 主窗口传进来的 ZIAN 实例（openDialog 第 4 参，与 search.xhtml 同一套约定） */
+	zian() {
 		try {
-			const st = conn.createStatement(sql);
-			try {
-				const out = [];
-				while (st.executeStep()) {
-					const row = st.row;
-					const o = {};
-					for (const c of cols) {
-						try {
-							o[c] = row[c];
-						}
-						catch (e) {
-							o[c] = null;
-						}
-					}
-					out.push(o);
-				}
-				return out;
-			}
-			finally {
-				try {
-					st.finalize();
-				}
-				catch (e) {}
+			const a = window.arguments && window.arguments[0];
+			if (a && a.ZIAN) {
+				return a.ZIAN;
 			}
 		}
-		finally {
-			try {
-				conn.close();
-			}
-			catch (e) {}
+		catch (e) {}
+		try {
+			return (this.getZ() || {}).ZIAN || null;
+		}
+		catch (e) {
+			return null;
 		}
 	},
 
+	/** 插件自有库（ZIAN 实例上的单例；已经在启动时打开并自检过） */
+	store() {
+		const z = this.zian();
+		return (z && z.store) ? z.store : null;
+	},
+
 	rows: [],
-	stats: {},
 	current: null,
 
 	init() {
 		this.load(false);
 	},
 
-	load(force) {
+	/**
+	 * 从自有库读主题清单与各自的报告/统计。
+	 *
+	 * 为什么还要把"只有论文、没有主题行"的主题补进来：主题行是"有报告或有统计"才建的，
+	 * 而用户想看的可能是"我这个主题底下有多少篇"——漏掉它就会显得数据不全。
+	 */
+	async load(force) {
 		const status = document.getElementById("status");
 		const side = document.getElementById("side");
 		try {
-			status.textContent = "读取 ZIAN …";
-			// 主题分析 + 各主题论文数。
-			// `paper_count` 是 zian-theme-analysis.py 后加的列，老库可能没有，
-			// 所以用 PRAGMA 探一下再决定要不要 SELECT 它（硬编码列名会让整块读取失败）。
-			let aCols = ["theme", "analysis_content", "updated_at"];
-			try {
-				const have = new Set(this.query("PRAGMA table_info(theme_analysis)", ["name"])
-					.map((r) => String(r.name)));
-				if (have.has("paper_count")) {
-					aCols.push("paper_count");
-				}
+			status.textContent = "读取自有库 …";
+			const store = this.store();
+			if (!store) {
+				status.textContent = "插件自有库不可用（ZIANStore 未加载）。";
+				return;
 			}
-			catch (e) {}
-			const analysis = this.query(
-				"SELECT " + aCols.join(", ") + " FROM theme_analysis ORDER BY theme", aCols);
-			const counts = {};
-			for (const r of this.query(
-					"SELECT theme, COUNT(*) AS n FROM papers "
-					+ "WHERE theme IS NOT NULL AND theme <> '' GROUP BY theme",
-					["theme", "n"])) {
-				// 论文的 theme 可能是 A|B，拆开累加
-				for (const part of String(r.theme || "").split("|")) {
-					const t = part.trim();
-					if (t) {
-						counts[t] = (counts[t] || 0) + r.n;
-					}
-				}
-			}
-			this.rows = analysis.map((a) => ({
-				theme: a.theme,
-				content: a.analysis_content || "",
-				updated: a.updated_at || "",
-				count: counts[a.theme] === undefined ? null : counts[a.theme],
-				// 报告基于多少篇做过八点总结的论文（没有该列时为 null）
-				based: (a.paper_count === undefined || a.paper_count === null) ? null : a.paper_count,
+			await store.open();
+			const themes = await store.themes();
+			const counts = await store.countByTheme();
+			this.rows = themes.map((t) => ({
+				theme: t.theme,
+				content: t.analysis || "",
+				updated: t.analysisAt || t.updatedAt || "",
+				count: counts.has(t.theme) ? counts.get(t.theme) : 0,
+				// 报告基于多少篇做过精读的论文（0 = 没记）
+				based: t.paperCount || null,
+				stats: t.stats || "",
+				statsAt: t.statsAt || "",
+				source: t.source || "",
+				keywords: t.keywords || "",
 			}));
-
-			// 结构化统计（zian-theme-stats.py 写入的 theme_stats）。
-			// 有些主题还没有调研报告、但有结构化统计，也一并列出来 —— 否则
-			// "跑了统计却看不到"会让人以为统计没生效。
-			this.stats = {};
-			try {
-				for (const r of this.query(
-						"SELECT theme, content, generated_at, source_papers FROM theme_stats",
-						["theme", "content", "generated_at", "source_papers"])) {
-					this.stats[r.theme] = r;
-				}
-			}
-			catch (e) {
-				// theme_stats 表还不存在（没跑过 zian-theme-stats.py）→ 静默降级
-				this.stats = {};
-			}
 			const have = new Set(this.rows.map((r) => r.theme));
-			for (const t of Object.keys(this.stats)) {
-				if (!have.has(t)) {
+			for (const [theme, n] of counts) {
+				if (!have.has(theme)) {
 					this.rows.push({
-						theme: t,
-						content: "",
-						updated: this.stats[t].generated_at || "",
-						count: counts[t] === undefined ? null : counts[t],
+						theme: theme, content: "", updated: "", count: n, based: null,
+						stats: "", statsAt: "", source: "", keywords: "",
 					});
 				}
 			}
@@ -217,7 +162,9 @@ var ZianTrends = {
 
 			side.replaceChildren();
 			if (!this.rows.length) {
-				status.textContent = "ZIAN 的 theme_analysis / theme_stats 表里都没有内容。";
+				status.textContent = "自有库里还没有主题数据。\n"
+					+ "先跑一次「ZIAN：从论文池导入全部条目」，再用菜单里的"
+					+ "「ZIAN：导入主题调研报告」把旧报告搬进来。";
 				return;
 			}
 			for (const r of this.rows) {
@@ -232,7 +179,7 @@ var ZianTrends = {
 				if (r.content) {
 					bits.push(Math.round(r.content.length / 1000) + "k");
 				}
-				if (this.stats[r.theme]) {
+				if (r.stats) {
 					bits.push("统计");
 				}
 				cnt.textContent = bits.join(" · ");
@@ -241,10 +188,14 @@ var ZianTrends = {
 				d.addEventListener("click", () => this.show(r.theme));
 				side.appendChild(d);
 			}
-			status.textContent = "共 " + this.rows.length + " 个主题（" 
-				+ Object.keys(this.stats).length + " 个有结构化统计，点击左侧查看）";
+			status.textContent = "共 " + this.rows.length + " 个主题（"
+				+ this.rows.filter((r) => r.content).length + " 个有调研报告，"
+				+ this.rows.filter((r) => r.stats).length + " 个有结构化统计，点击左侧查看）";
 			if (this.current) {
 				this.show(this.current);
+			}
+			else if (this.rows.length) {
+				this.show(this.rows[0].theme);
 			}
 		}
 		catch (e) {
@@ -268,18 +219,17 @@ var ZianTrends = {
 		// 先放结构化统计（模型/方法/指标/数据集的跨论文聚合），再放调研报告。
 		// 顺序理由：聚合统计是"这个主题在研究什么"的速览，调研是长文；
 		// 速览在前更符合"先看结论"的阅读习惯。
-		const st = this.stats ? this.stats[theme] : null;
-		if (st && (st.content || "").trim()) {
+		const st = (r.stats || "").trim() ? r : null;
+		if (st) {
 			const box = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
 			box.className = "statsblock";
 			const h = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
 			h.className = "stathead";
 			h.textContent = "结构化统计"
-				+ (st.source_papers ? "（覆盖 " + st.source_papers + " 篇做过抽取的论文）" : "")
-				+ (st.generated_at ? "  · 生成于 " + String(st.generated_at).slice(0, 19).replace("T", " ") : "");
+				+ (st.statsAt ? "  · 生成于 " + String(st.statsAt).slice(0, 19).replace("T", " ") : "");
 			box.appendChild(h);
 			const inner = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-			inner.innerHTML = this.mdToHTML(st.content);
+			inner.innerHTML = this.mdToHTML(st.stats);
 			box.appendChild(inner);
 			body.appendChild(box);
 		}
@@ -288,6 +238,11 @@ var ZianTrends = {
 			const div = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
 			div.innerHTML = this.mdToHTML(r.content);
 			body.appendChild(div);
+			const meta = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			meta.className = "stathead";
+			meta.textContent = (r.source ? "来源：" + r.source + "  ·  " : "")
+				+ (r.updated ? "更新于 " + String(r.updated).slice(0, 19).replace("T", " ") : "");
+			body.appendChild(meta);
 		}
 		else if (!st) {
 			body.appendChild(document.createTextNode("这个主题目前没有调研报告，也没有结构化统计。"));

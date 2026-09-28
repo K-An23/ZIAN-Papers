@@ -330,6 +330,13 @@ ok(/CREATE INDEX IF NOT EXISTS idx_zian_papers_theme/.test(schemaSql.join("\n"))
 	eq(t2.paperCount, 30, "补写报告不会清掉论文数");
 	eq((await S.themes()).length, 1, "主题表只有 1 行");
 
+	await S.upsertTheme("GRPO·理论基础", { stats: "## 统计\n- 论文 30 篇", statsAt: "2026-09-28" });
+	const t3 = await S.getTheme("GRPO·理论基础");
+	eq(t3.stats, "## 统计\n- 论文 30 篇", "统计块写入");
+	eq(t3.statsAt, "2026-09-28", "统计生成时间写入");
+	eq(t3.analysis, "# 调研报告\n正文", "补写统计不会清掉调研报告");
+	eq(t3.keywords, '["GRPO","RLVR"]', "补写统计不会清掉关键词");
+
 	threw = null;
 	try {
 		await S.upsertTheme("GRPO·理论基础", { analysys: "拼错" });
@@ -338,6 +345,15 @@ ok(/CREATE INDEX IF NOT EXISTS idx_zian_papers_theme/.test(schemaSql.join("\n"))
 		threw = e;
 	}
 	ok(!!threw, "主题里拼错的字段名同样被拒绝");
+
+	threw = null;
+	try {
+		await S.upsertTheme("GRPO·理论基础", { theme: "改名" });
+	}
+	catch (e) {
+		threw = e;
+	}
+	ok(!!threw, "主题改名走 upsert 的参数被拒绝（改主键会静默丢原行）");
 
 	/* ------------------------------------------------------------ 8. meta */
 

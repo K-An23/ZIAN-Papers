@@ -2,18 +2,104 @@
 
 > 本文是目标架构的设计记录。日期：2026-09-27。基于对两个数据库、ZIAN 后端 92 个端点、
 > Zotero 10.0.3 数据模型的实测（所有结论都有实测凭据，见文末「实测凭据」）。
+>
+> ⚠️ **§2 及以后是历史设计记录**（含"写回 ZIAN 库 / outbox + 执行器 / 三道闸门"那一版）。
+> **现行架构见下面的 §0.5** —— 2026-09-28 的解耦把它改掉了：插件拥有自己的库，
+> ZIAN 的 arxiv.db 退化为只读论文池。历史章节保留，是因为里面的实测结论
+> （Zotero 没有自定义字段、笔记能装哪些标签、公式渲染的坑…）**依然有效且仍在用**。
 
 ## 0. 目标（用户原话归纳）
 
 把 ZIAN 的功能尽量搬到 Zotero 上，借助 Zotero 本身的能力做论文整理与阅读开发：
 
 1. **Zotero 打通外部论文数据库**，能在其中直接检索论文入库（本地库或外部库皆可）
-2. **在 Zotero 里用文件夹表达主题**：`ZIAN-Papers` 为根，子文件夹路径 = 主题（`A/B/C` → `A.B.C`），
+2. **在 Zotero 里用文件夹表达主题**：`ZIAN-Papers` 为根，子文件夹路径 = 主题（`A/B/C` → `A·B·C`），
    一篇论文可在多个文件夹 → 多个主题；论文可直接拖动换主题
 3. **论文扩展字段在 Zotero 右侧展示并支持编辑**，编辑结果**实时同步回 ZIAN 库**
 4. **AI 总结与主题趋势分析由桌面 agent（WorkBuddy）产出**，写成 skill；总结落到论文子笔记，
    公式要渲染，编排贴近 ZIAN 界面
 5. **结构化抽取结果**（模型、实验现象、对比方法、评估指标、数据集）写入对应字段并在下方展示
+
+## 0.5 现行架构（v0.11.0 解耦后，以此为准）
+
+### 0.5.1 三层数据归属
+
+| 层 | 位置 | 谁是权威 | 插件对它做什么 |
+|---|---|---|---|
+| Zotero 条目 | `zotero.sqlite` | Zotero | 建条目 / 建集合 / 写子笔记（就这些） |
+| **插件自有库** | `<Zotero 数据目录>\zian\zian-store.sqlite`（SQLite，3 张表） | **本插件** | **读写**：ZIAN 专属字段、八点总结、抽取数据、主题调研报告 |
+| 论文池 | `E:\ZIAN-Papers-system\backend\db\arxiv.db`（16.8 万篇） | ZIAN 项目 | **只读**：外部检索 + 新条目首次导入 |
+
+自有库的 3 张表（建表语句的唯一真相在 `chrome/content/zian-store.js` 的 `ZIAN_STORE_SCHEMA`）：
+
+- `zian_papers` —— 主键 `item_key`（Zotero 条目 key）。列覆盖：题录镜像（arxiv_id/title/authors/…）、
+  主题、三个可编辑字段（core_question / manual_phenomena / manual_solutions）、
+  AI 原值（ai_phenomena / ai_method_solutions）、八点总结（summary）、抽取 JSON（extraction_json）、
+  写入痕迹（summary_provider / summary_model / summary_at / created_at / updated_at）
+- `zian_themes` —— 主键 `theme`：关键词、分组路径、论文数、调研报告（analysis_md）、
+  结构化统计（stats_md）、来源与时间
+- `zian_meta` —— 键值（schema_version 等）
+
+**为什么是分开的一个库、而不是每篇一个文件**：1054 篇的总结 3.0 MB、抽取 3.7 MB、摘要 1.32 MB，
+合起来一个几 MB 的文件；拆成一千个文件只会让备份/统计/同步更难（超过 1 MB/条的 PDF 才值得拆）。
+
+### 0.5.2 主题语义（R1–R3 的新版）
+
+- **主题 = 该条目在作用域内的叶子文件夹路径**：`DPO/免参考与margin` → `DPO·免参考与margin`。
+  `DPO` 有子文件夹 → 只是分类目录，**不算主题**（历史教训：不判叶子会把目录名写进主题，
+  实测把主题集合从 26 个污染成 29 个）。
+- **多主题**：一篇挂多个叶子文件夹 → 多个主题，**按码点排序**后用 `|` 连接
+  （必须排序，否则同一组文件夹可能算出不同顺序 → "值没变却反复写"）。
+- **删除条目**：只影响 Zotero 与自有库里那一行，**论文池一行都不会动**
+  （池子是爬来的源数据，工作台删条目不等于源库删论文）。
+- 不再有"文件夹名 → ZIAN 主题名"的映射表（`zotero_theme_map.json` 已废弃）。
+
+### 0.5.3 写入路径（没有闸门了，但有备份）
+
+| 动作 | 通道 | 保护 |
+|---|---|---|
+| 面板/Info 栏改字段 | 直写自有库（`Zotero.DBConnection` + 位置参数 + `ON CONFLICT` upsert） | 本会话首次编辑前自动 `backup()`（只留最近 5 份） |
+| 改一个字段 | `upsertPaper(key, patch)` —— **只更新给出的列** | 未知列名**直接抛错**（拼错列名过去表现为"改了没反应"，最难查） |
+| 从论文池导入 | 只读池子 → 写自有库 | 默认**只补空字段**：库里已有的非空值绝不被池里的旧值覆盖（`overwrite:true` 才反过来） |
+| 写子笔记 | Zotero API | 内容没变则不动（`writeNote` 比对后返回 unchanged） |
+
+**为什么可以直连写**：目标库是插件自己的，不存在"写坏外部权威数据"的风险，
+所以 `writeEnabled` / 后端让位 / outbox + Python 执行器 这三样全部删除
+（它们的全部存在理由就是"写外部库"）。
+
+### 0.5.4 已删除的机制（不要再长回来）
+
+| 删掉的东西 | 存在过的理由 | 现在为什么不需要 |
+|---|---|---|
+| `zian-outbox.json` + `zian-apply.py` | Gecko 无法在 pool 的 `papers` 表上 prepare 写语句（FTS 触发器） | 不写那个库了 |
+| `start-executor.ps1` | 常驻进程轮询 outbox 与外部检索请求 | 外部检索改成**插件自己 spawn 一次性进程**（`runProcess` → `Zotero.Utilities.Internal.subprocess`） |
+| `zian-static.ps1` + `zian-static-mode.json` | 声明"后端已让位，插件可以写库" | 不写那个库了 |
+| 三道写入闸门（`checkWriteAllowed`） | 防 WAL 双写 / 防误删 / 写前备份 | 目标库是自己的 |
+| Notifier 观察者 + 防抖自动同步 + "待同步"计数 | 拖动文件夹后写回 ZIAN | 主题是**派生值**，渲染时按文件夹现算；库里的 theme 在导入/批量任务时同步 |
+| `zotero_theme_map.json` | 把文件夹名映射到池子里已存在的主题名 | 路径本身就是主题 |
+
+`decouple_test.js` 里有**结构性防回归**断言：源码级检查 zian.js 里不再出现
+`UPDATE papers` / `submitOps(` / `checkWriteAllowed(` / `startSyncWatch(` / `zotero_theme_map` 等，
+所以这些东西想悄悄回来会被测试拦住。
+
+### 0.5.5 首次安装/换机的数据迁移
+
+没有一次性迁移脚本，走**两条路**：
+
+1. **懒导入**：打开哪篇论文，`findPaper()` 发现自有库里没有（或只有空壳）就从论文池导一次。
+2. **批量导入**：菜单「ZIAN：从论文池导入全部条目」扫一遍作用域（一次性、幂等、只补空字段）。
+   主题调研报告/统计走「ZIAN：导入主题调研报告」（从池里的 `theme_analysis` / `theme_stats` 搬）。
+
+为什么不做成自动：这两步会写满 1000+ 行数据，属于"用户该知道发生了什么"的操作，
+所以留成菜单上的一次点击，而不是启动时悄悄跑。
+
+### 0.5.6 AI 产出通道
+
+- **本插件的原则：不调用任何付费 API。** 总结与趋势分析由用户的 agent 通道产出：
+  - 插件内按钮 → `cbc -p "<素材>"`（`extensions.zian.cbcExe`，走用户自己的额度）→ 结果写自有库 + 生成笔记
+  - 或者 agent/skill 自己写好后落库：`python zian-theme-report-write.py --theme X --content-file report.md`
+- 历史脚本 `zian-summarize.py` / `zian-theme-analysis.py` / `zian-theme-stats.py` 仍在仓库里
+  （命令行可用），但**插件不会调用它们**，也不该用它们替代 agent 通道（那是要花钱的）。
 
 ## 1. 三个决定性事实（实测，不是推测）
 

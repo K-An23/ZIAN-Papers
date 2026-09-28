@@ -46,9 +46,26 @@
       <html:fieldset>
         <html:legend>数据</html:legend>
         <html:div class="row">
-          <html:label for="dbPath">ZIAN 数据库</html:label>
+          <html:label for="dbPath">论文池（只读）</html:label>
           <html:input type="text" id="dbPath"/>
         </html:div>
+        <html:div class="hint">arXiv 论文池：外部检索从这里查、新条目从它导入。插件<b>不写</b>这个库；
+        自己的字段（总结/人工修订/主题）存在插件自有库里（数据目录下的 zian/zian-store.sqlite）。</html:div>
+        <html:div class="row">
+          <html:label for="pythonExe">Python 解释器</html:label>
+          <html:input type="text" id="pythonExe"/>
+        </html:div>
+        <html:div class="hint">外部检索与 AI 总结都要拉起 Python/agent 进程，这里指定解释器绝对路径。</html:div>
+        <html:div class="row">
+          <html:label for="cbcExe">AI 通道（cbc）</html:label>
+          <html:input type="text" id="cbcExe"/>
+        </html:div>
+        <html:div class="hint">AI 总结 / 趋势分析用的命令行通道（默认 cbc，走你自己的 agent 额度，不额外花钱）。</html:div>
+        <html:div class="row">
+          <html:label for="scriptDir">脚本目录</html:label>
+          <html:input type="text" id="scriptDir"/>
+        </html:div>
+        <html:div class="hint">zian-arxiv.py 等脚本所在目录（插件以 XPI 安装时根目录里没有脚本，所以单独配置）。</html:div>
         <html:div class="row">
           <html:label for="mathMode">公式</html:label>
           <html:select id="mathMode">
@@ -64,11 +81,8 @@
           <html:label for="autoNote">自动写入子笔记</html:label>
           <html:input type="checkbox" id="autoNote"/>
         </html:div>
-        <html:div class="row">
-          <html:label for="autoSyncTheme">拖动时自动同步主题</html:label>
-          <html:input type="checkbox" id="autoSyncTheme"/>
-        </html:div>
-        <html:div class="hint">拖动论文换文件夹后，自动把主题写回 ZIAN（只增改、不删论文）。</html:div>
+        <html:div class="hint">打开论文时自动把总结/主题写成子笔记（内容没变则不重写）。
+        主题不再需要"同步"：文件夹路径就是主题，拖动文件夹后下次渲染即为新主题。</html:div>
         <html:div class="row">
           <html:label for="noteMaxChars">笔记长度上限</html:label>
           <html:input type="text" id="noteMaxChars"/>
@@ -201,10 +215,12 @@
 
       document.getElementById("scopeEnabled").checked = !!this.get("scopeEnabled", true);
       document.getElementById("autoNote").checked = !!this.get("autoNote", true);
-      document.getElementById("autoSyncTheme").checked = this.get("autoSyncTheme", true) !== false;
       document.getElementById("themePathMode").value = this.get("themePathMode", "relative");
       document.getElementById("mathMode").value = this.get("mathMode", "native");
       document.getElementById("dbPath").value = this.get("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
+      document.getElementById("pythonExe").value = this.get("pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
+      document.getElementById("cbcExe").value = this.get("cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
+      document.getElementById("scriptDir").value = this.get("scriptDir", "E:\\ZIAN-Papers-system\\zotero-plugin-zian");
       document.getElementById("noteMaxChars").value = String(this.get("noteMaxChars", 20000));
 
       var self = this;
@@ -219,8 +235,10 @@
       this.set("themePathMode", this.val("themePathMode"));
       this.set("mathMode", this.val("mathMode"));
       this.set("dbPath", this.val("dbPath"));
+      this.set("pythonExe", this.val("pythonExe"));
+      this.set("cbcExe", this.val("cbcExe"));
+      this.set("scriptDir", this.val("scriptDir"));
       this.set("autoNote", document.getElementById("autoNote").checked);
-      this.set("autoSyncTheme", document.getElementById("autoSyncTheme").checked);
       this.set("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
 
       var Z = this.zotero();

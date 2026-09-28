@@ -15,6 +15,13 @@ import os
 import subprocess
 import sys
 
+# 输出里有 ✓/✗ 这类字符，而 Windows 控制台默认是 GBK → 不设这个会
+# UnicodeEncodeError 直接把审计打断（历史上一跑就崩，报错还看不出是编码问题）
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 ROOT = os.path.dirname(os.path.abspath(__file__))   # 本脚本就在插件根目录
 sys.path.insert(0, ROOT)
 from zian_read import open_zian  # noqa: E402
@@ -99,7 +106,44 @@ PHASES = [
         "测试": [],
         "数据": [("papers 总数", "SELECT COUNT(*) FROM papers")],
     }),
+    # ---------------------------------------------------------------- 解耦（v0.11.0）
+    ("Phase 7 解耦：插件自有库", {
+        "实现": ["chrome/content/zian-store.js", "decouple_test.js", "store_test.js"],
+        "关键符号": [("chrome/content/zian-store.js", "ZIAN_STORE_SCHEMA"),
+                     ("chrome/content/zian-store.js", "async upsertPaper"),
+                     ("chrome/content/zian-store.js", "async selfTest"),
+                     ("chrome/content/zian-store.js", "async backup"),
+                     ("chrome/content/zian.js", "computeThemes"),
+                     ("chrome/content/zian.js", "importFromPool"),
+                     ("chrome/content/zian.js", "importAllFromPool"),
+                     ("chrome/content/zian.js", "async openStore")],
+        "测试": ["decouple_test.js", "store_test.js"],
+        "数据": [],   # 自有库的数据不在这条连接里查，见下面的「自有库」小节
+    }),
 ]
+
+# 删掉的机制**不许长回来**：源码级检查（与 decouple_test.js 同一套判据，
+# 这里再查一遍是因为审计脚本要能在"没跑 node 测试"的环境里独立给出结论）
+BANNED_IN_ZIAN_JS = [
+    ("写论文池", r"UPDATE\s+papers\s+SET|INSERT\s+INTO\s+papers|DELETE\s+FROM\s+papers"),
+    ("outbox / 执行器", r"submitOps\s*\(|checkWriteAllowed\s*\(|writeZian\s*\(|zian-apply\.py"),
+    ("Notifier 主题观察者", r"startSyncWatch\s*\(|autoSyncNow\s*\(|scheduleAutoSync\s*\("),
+    ("旧的主题映射表", r"zotero_theme_map"),
+    ("常驻执行器脚本", r"start-executor\.ps1"),
+]
+
+
+def strip_comments(s):
+    """抹掉注释再做源码级检查（文件里**故意**留着描述被删机制的历史注释）。
+
+    ⚠️ 行注释这里用 `[^\\n]*` 而不是 `.*$`：文件是 CRLF，而 Python 的 `.`
+    不匹配 `\\n`、`$`（无 MULTILINE）只匹配串尾/末尾换行前 —— 写了 `.*$`
+    会因为行尾的 `\\r` 而匹配不上（JS 那边也踩过同一脚）。
+    """
+    import re as _re
+    s = _re.sub(r"/\*[\s\S]*?\*/", "", s)
+    return "\n".join(_re.sub(r"(^|\s)//[^\n]*", r"\1", line) for line in s.split("\n"))
+
 
 n_ok = 0
 n_all = 0
@@ -144,10 +188,77 @@ for k in ["Phase 2", "Phase 3", "Phase 4", "Phase 5", "Phase 6", "max_tokens"]:
     print("   %s 提到 %s" % ("✓" if ok else "✗", k))
 
 print()
+print("── 已删除的机制不得复活（源码级） ──")
+_zian_path = os.path.join(ROOT, "chrome", "content", "zian.js")
+_zian_code = strip_comments(open(_zian_path, encoding="utf-8").read())
+for label, pat in BANNED_IN_ZIAN_JS:
+    import re as _re
+    hits = _re.findall(pat, _zian_code)
+    ok = not hits
+    n_all += 1
+    n_ok += 1 if ok else 0
+    print("   %s 无「%s」%s" % ("✓" if ok else "✗", label,
+                              "" if ok else "  命中: " + str(hits[:3])))
+
+print()
+print("── 插件自有库（zian-store）──")
+store_path = None
+try:
+    import json as _json
+    import re as _re
+    _prefs = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default\prefs.js"
+    with open(_prefs, encoding="utf-8", errors="replace") as _f:
+        _txt = _f.read()
+    _m = _re.search(r'user_pref\("extensions\.zotero\.dataDir",\s*"((?:[^"\\]|\\.)*)"\)', _txt)
+    if _m:
+        store_path = os.path.join(_m.group(1).replace("\\\\", "\\"), "zian", "zian-store.sqlite")
+except Exception as e:
+    print("   读 prefs.js 失败：%s" % e)
+
+if not store_path or not os.path.exists(store_path):
+    print("   · 库文件还不存在：%s" % store_path)
+    print("     （插件首次启动时会自建；装好后打开一次 Zotero 再跑本审计）")
+else:
+    import sqlite3
+    _c = sqlite3.connect("file:%s?mode=ro" % store_path.replace("\\", "/"), uri=True, timeout=20)
+    print("   库文件：%s（%.1f KB）" % (store_path, os.path.getsize(store_path) / 1024.0))
+    _tabs = [r[0] for r in _c.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                      "ORDER BY name")]
+    for t in ["zian_papers", "zian_themes", "zian_meta"]:
+        ok = t in _tabs
+        n_all += 1
+        n_ok += 1 if ok else 0
+        print("   %s 表 %s" % ("✓" if ok else "✗", t))
+    for label, sql in [
+        ("论文行", "SELECT COUNT(*) FROM zian_papers"),
+        ("有八点总结", "SELECT COUNT(*) FROM zian_papers WHERE summary <> ''"),
+        ("有抽取数据", "SELECT COUNT(*) FROM zian_papers WHERE extraction_json <> ''"),
+        ("有主题", "SELECT COUNT(*) FROM zian_papers WHERE theme <> ''"),
+        ("人工修订", "SELECT COUNT(*) FROM zian_papers WHERE manual_phenomena <> '' "
+                     "OR manual_solutions <> ''"),
+        ("主题行", "SELECT COUNT(*) FROM zian_themes"),
+        ("主题调研报告", "SELECT COUNT(*) FROM zian_themes WHERE analysis_md <> ''"),
+        ("主题统计块", "SELECT COUNT(*) FROM zian_themes WHERE stats_md <> ''"),
+    ]:
+        try:
+            v = _c.execute(sql).fetchone()[0]
+        except Exception as e:
+            v = "查询失败: %s" % e
+        print("   · %s = %s" % (label, v))
+    for label, sql in [("schema_version", "SELECT v FROM zian_meta WHERE k='schema_version'")]:
+        try:
+            v = _c.execute(sql).fetchone()
+            print("   · %s = %s" % (label, v[0] if v else "(未写)"))
+        except Exception as e:
+            print("   · %s 查询失败: %s" % (label, e))
+    _c.close()
+
+print()
 print("── Git 提交记录（主要产物） ──")
 for f in ["zian-summarize.py", "zian-theme-analysis.py", "zian-theme-stats.py",
           "zian-arxiv.py", "chrome/content/search.xhtml", "chrome/content/zian.js",
-          "trends_test.js", "ARCHITECTURE.md"]:
+          "chrome/content/zian-store.js", "trends_test.js", "decouple_test.js",
+          "ARCHITECTURE.md"]:
     print("   %-34s %s" % (f, git_log("zotero-plugin-zian/" + f.replace(chr(92), "/"))))
 
 con.close()

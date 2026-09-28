@@ -3,26 +3,33 @@
 """
 外部论文库检索入库（Phase 6）。
 
+职责：**只跟论文池打交道**（`arxiv.db`）。
+  · 检索：本地池优先（16 万篇），命中太少才去打 arXiv（有硬限流，实测 406/429）
+  · 导入：把新论文 INSERT/UPDATE 进论文池
+它**不管** Zotero 那边有没有条目、也不管插件自有库里的 ZIAN 字段 ——
+条目与自有库由插件自己负责（插件建好条目后从池里把字段导进自有库）。
+
 为什么不用后端 HTTP 接口
 ------------------------
-ZIAN 后端有 `POST /api/v1/arxiv/search` 和 `/import`，但本项目现在跑在**静态模式**
-（`zian-static.ps1 -On` 停掉了后端，让插件独占写权限，避免 WAL 双写）。
-所以这里直接调 arXiv API 并自己写库，不依赖后端进程。
+ZIAN 后端有 `POST /api/v1/arxiv/search` 和 `/import`，但那条路要求后端常驻；
+这里直接调 arXiv API 并自己写池，不依赖任何常驻进程。
 
 两条入口
 --------
   1. 命令行：直接检索并导入
        python zian-arxiv.py search "GRPO" --max 20
        python zian-arxiv.py import --query "GRPO" --theme "GRPO·理论基础" --limit 5
-  2. 执行器请求文件（供插件调用）：
-       requests/zian-arxiv-request.json  ->  requests/zian-arxiv-result.json
-     插件写请求文件、执行器处理、插件读结果。这样插件不需要 spawn 进程，
-     也保持了"执行器是唯一写 ZIAN 的进程"这一不变式。
+  2. 请求文件（供插件调用）：
+       <profile>/zian-arxiv-request.json  ->  <profile>/zian-arxiv-result.json
+     ⚠️ 解耦后**不再依赖常驻执行器**：插件自己 spawn
+     `python zian-arxiv.py handle --path <请求文件>`，跑完读结果文件。
+     （旧做法是 `start-executor.ps1` 起一个常驻进程轮询那个文件 —— 忘了开就"点了没反应"，
+      那两个脚本已删除。）
 
 安全
 ----
 · 只做 INSERT（新论文）+ UPDATE（主题等字段），**绝不 DELETE**
-· 入库前备份，且复用 zian-apply.py 的 SQL 白名单思路（这里直接构造参数化 SQL）
+· 参数化 SQL（不拼字符串）
 · 幂等：已存在的 id 只更新缺失字段，不重复插入
 """
 
@@ -45,10 +52,8 @@ sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
 
 ZIAN_DB = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
 
-# 请求/结果文件放在 **Zotero profile 目录**，与 outbox 同一处。
-# 为什么不用插件目录：执行器（zian-apply.py）的工作目录就是 profile，
-# 插件侧也只需知道 profile（outbox 本来就在那儿）。两边路径一致才不会出现
-# "插件写到 A、执行器读 B" 这种最难查的问题。
+# 请求/结果文件放在 **Zotero profile 目录**：插件（跑在 Zotero 里）与这个脚本
+# 都能确定地算出同一个路径，避免"插件写到 A、脚本读 B"这种最难查的问题。
 DEFAULT_PROFILE = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
 REQ_NAME = "zian-arxiv-request.json"
 RES_NAME = "zian-arxiv-result.json"

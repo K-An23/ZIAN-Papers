@@ -1,11 +1,16 @@
 /*
- * 可编辑 ZIAN 字段（面板改字段 → outbox → 执行器）的离线测试。
+ * 面板「可编辑字段」+ 结构化统计 + 笔记的离线测试。
  *
- * 为什么必须测：这条路径**会写权威源数据**。最要紧的三件事：
- *   1. 生成的 SQL 必须是针对 ZIAN 真实列名的 UPDATE，且能过白名单（绝不出现 DELETE/DROP）
- *   2. 闸门（writeEnabled / 后端让位 / 备份）说不行时，一条 op 都不许生成
- *   3. 值没变、没有 ZIAN id 时不能产生无意义写入
- * 另外验证 UI 层：编辑按钮能切换编辑器、保存按钮真的去调写回。
+ * 解耦后这条写路径的目标是**插件自有库**（zian-store），不再是 outbox + Python 执行器，
+ * 所以本文件里原来那几条"闸门 / 生成 UPDATE papers / 白名单"的用例已经删掉
+ * （那些行为不存在了，继续留着就是假测试）。数据通路本身由 decouple_test.js 覆盖。
+ *
+ * 这里保留并继续锁住的是**界面与契约**部分：
+ *   1. EDIT_FIELDS 与 locale/*.ftl 的 l10n 契约（漏了只表现为"Info 行注册失败"，极难查）
+ *   2. 编辑按钮切换编辑器、保存真的写库、人工值有「还原为 AI 值」入口
+ *   3. AI 抽取值以可读形式给参考（不让人直接编辑 JSON）
+ *   4. extraction_data 解析（四类结构化统计、坏数据降级）
+ *   5. 笔记里带上结构化统计（路线图要求"在下面展示"）
  *
  * 用法：node edit_test.js
  */
@@ -181,23 +186,21 @@ const check = (name, cond, detail) => {
 	}
 };
 
-/* 捕获提交（不真写 outbox 文件） */
-let submitted = null;
-const realSubmitOps = Z.submitOps.bind(Z);
-Z.submitOps = async (ops, meta) => {
-	submitted = { ops: ops, meta: meta };
-	// 仍然跑一遍真正的 SQL 白名单，确保生成的语句本身是合法的
-	for (const op of ops) {
-		Z.assertWritableSQL(op.sql);
-	}
-	return { ops: ops };
+/* 用一个内存版自有库顶替真库：本文件只验证"界面与契约"，
+ * 真 SQL 与字段合并语义由 decouple_test.js + store_test.js 覆盖。 */
+const storeRows = {};
+const storeWrites = [];
+Z.store = {
+	isReady: () => true,
+	async open() {},
+	async backup() { return { ok: true, path: "fake" }; },
+	async getPaper(k) { return storeRows[k] ? Object.assign({}, storeRows[k]) : null; },
+	async upsertPaper(k, patch) {
+		storeWrites.push({ key: k, patch: patch });
+		storeRows[k] = Object.assign({}, storeRows[k] || {}, patch);
+		return Object.assign({}, storeRows[k]);
+	},
 };
-// 后端探测：直接给定结论，避免真的去连 8765
-Z.backendAlive = async () => backendUp;
-Z.readStaticMode = () => null;
-Z.ensureWriteBackup = async () => ({ ok: true });
-
-/* ---------------------------------------------------------------- 用例 */
 
 const FIELDS = ctx.__EDIT_FIELDS;
 
@@ -242,8 +245,8 @@ const FIELDS = ctx.__EDIT_FIELDS;
 	}
 
 	console.log("1) 写回：生成针对真实列名的 UPDATE，且过白名单");
-	prefOverrides = { writeEnabled: true };
-	backendUp = false;
+	console.log("1) 写回：直接写自有库（不再有 outbox / 闸门 / 跨库 UPDATE）");
+	const item = { key: "ABCD2345", id: 101 };
 	const paper = {
 		id: "2501.12948",
 		coreQuestion: "旧的核心问题",
@@ -255,62 +258,41 @@ const FIELDS = ctx.__EDIT_FIELDS;
 	const fCore = FIELDS.find((f) => f.key === "coreQuestion");
 	const fPhen = FIELDS.find((f) => f.key === "manualPhenomena");
 
-	submitted = null;
-	let r = await Z.applyFieldEdit(null, paper, fCore, "新的核心问题", null);
-	check("提交成功", r.ok === true, JSON.stringify(r));
-	check("生成了 1 条 op", submitted && submitted.ops.length === 1);
-	const op = submitted.ops[0];
-	check("SQL 指向 papers 表的 core_question 列（参数化）",
-		/^UPDATE papers SET core_question = :v WHERE id = :id$/.test(op.sql), op.sql);
-	check("参数只带值和 id（无拼接注入面）",
-		op.params && op.params.v === "新的核心问题" && op.params.id === "2501.12948",
-		JSON.stringify(op.params));
-	check("meta 标明是字段编辑", submitted.meta.kind === "fieldEdit" && submitted.meta.field === "core_question",
-		JSON.stringify(submitted.meta));
+	storeWrites.length = 0;
+	let r = await Z.applyFieldEdit(item, paper, fCore, "新的核心问题", null);
+	check("保存成功", r.ok === true, JSON.stringify(r));
+	check("写了 1 次自有库", storeWrites.length === 1, JSON.stringify(storeWrites));
+	check("写的是「条目 key + 该字段」——不是 id，也不是拼接的 SQL",
+		storeWrites[0].key === "ABCD2345"
+		&& JSON.stringify(storeWrites[0].patch) === JSON.stringify({ coreQuestion: "新的核心问题" }),
+		JSON.stringify(storeWrites[0]));
 	check("本地快照被更新（界面立刻显示新值）", paper.coreQuestion === "新的核心问题");
-	check("note 里带前后对比", /旧的核心问题/.test(op.note) && /新的核心问题/.test(op.note), op.note);
+	check("快照标了更新时间", !!paper.updatedAt);
 
-	console.log("2) 闸门关闭时一条 op 都不许生成");
-	prefOverrides = { writeEnabled: false };
-	submitted = null;
-	alerted.length = 0;
-	r = await Z.applyFieldEdit(null, paper, fPhen, "想写但会被拒", null);
-	check("返回失败", r.ok === false);
-	check("没有生成任何 op", submitted === null);
-	check("值没有被改动", paper.manualPhenomena === "");
-	check("弹窗告诉用户原因（不能静默失败）",
-		alerted.length === 1 && /writeEnabled|开关/.test(alerted[0]), JSON.stringify(alerted));
+	console.log("2) 无意义写入被拦住（不产生一次多余写）");
+	storeWrites.length = 0;
+	r = await Z.applyFieldEdit(item, paper, fCore, "新的核心问题", null);
+	check("值没变 → unchanged，不写库", r.reason === "unchanged" && storeWrites.length === 0);
+	r = await Z.applyFieldEdit({ key: "" }, paper, fCore, "任意值", null);
+	check("条目还没有 key → 拒绝，而不是写进一条空壳",
+		r.reason === "no-item-key" && storeWrites.length === 0);
 
-	prefOverrides = { writeEnabled: true };
-	backendUp = true;
-	submitted = null;
-	alerted.length = 0;
-	r = await Z.applyFieldEdit(null, paper, fPhen, "后端在跑时也不许写", null);
-	check("后端在跑（未宣告静态模式）时拒绝", r.ok === false && submitted === null);
-	check("原因提到后端", alerted.length === 1 && /后端/.test(alerted[0]), JSON.stringify(alerted));
-
-	console.log("3) 无意义写入被拦住");
-	backendUp = false;
-	submitted = null;
-	r = await Z.applyFieldEdit(null, paper, fCore, "新的核心问题", null);
-	check("值没变 → unchanged，不提交", r.reason === "unchanged" && submitted === null);
-	submitted = null;
-	r = await Z.applyFieldEdit(null, { }, fCore, "任意值", null);
-	check("没有 ZIAN id → 不提交", r.reason === "no-zian-id" && submitted === null);
-
-	console.log("4) 清空人工列（还原为 AI 值）必须是合法的 UPDATE，不能产生空串参数之外的东西");
-	backendUp = false;
+	console.log("3) 清空人工列（还原为 AI 值）就是写一个空串");
 	paper.manualPhenomena = "人工写的现象";
-	submitted = null;
-	r = await Z.applyFieldEdit(null, paper, fPhen, "", null);
-	check("传空串表示清空", r.ok === true && submitted && submitted.ops[0].params.v === "",
-		JSON.stringify(submitted && submitted.ops[0].params));
-	check("清空也是 UPDATE（绝不 DELETE）",
-		/^UPDATE papers SET manual_phenomena = :v WHERE id = :id$/.test(submitted.ops[0].sql),
-		submitted.ops[0].sql);
+	storeWrites.length = 0;
+	r = await Z.applyFieldEdit(item, paper, fPhen, "", null);
+	check("传空串表示清空", r.ok === true && storeWrites.length === 1
+		&& storeWrites[0].patch.manualPhenomena === "", JSON.stringify(storeWrites));
+
+	console.log("4) 自有库不可用时如实报错（不能假装保存成功）");
+	const realStore = Z.store;
+	Z.store = null;
+	storeWrites.length = 0;
+	r = await Z.applyFieldEdit(item, paper, fPhen, "写不进去", null);
+	check("返回失败并给出原因", r.ok === false && r.reason === "store-unavailable", JSON.stringify(r));
+	Z.store = realStore;
 
 	console.log("5) UI：编辑按钮切换编辑器、保存按钮触发写回");
-	prefOverrides = { writeEnabled: true };
 	const doc = makeDoc();
 	const box = makeNode("div");
 	const uiPaper = {
@@ -321,7 +303,8 @@ const FIELDS = ctx.__EDIT_FIELDS;
 		manualSolutions: "",
 		methodSolutionsJson: "",
 	};
-	Z.renderEditableField(box, doc, uiPaper, null, fPhen);
+	const uiItem = { key: "EFGH6789", id: 102 };
+	Z.renderEditableField(box, doc, uiPaper, uiItem, fPhen);
 	// 结构：row > head(含按钮) + valWrap + editor(textarea + bar)
 	const row = box.children[0];
 	const head = row.children[0];
@@ -340,17 +323,16 @@ const FIELDS = ctx.__EDIT_FIELDS;
 	const bar = editor.querySelector(".zian-edit-bar");
 	const okBtn = bar.children[0];
 	ta.value = "手动补充的现象";
-	submitted = null;
+	storeWrites.length = 0;
 	okBtn.click();
 	// click 里的处理是 async，等一拍
 	await new Promise((res) => setTimeout(res, 0));
 	await new Promise((res) => setTimeout(res, 0));
-	check("保存按钮真的提交了 UPDATE",
-		!!submitted && /UPDATE papers SET manual_phenomena/.test(submitted.ops[0].sql),
-		JSON.stringify(submitted && submitted.ops.map((o) => o.sql)));
-	check("提交的是 textarea 里的新值",
-		submitted && submitted.ops[0].params.v === "手动补充的现象",
-		JSON.stringify(submitted && submitted.ops[0].params));
+	check("保存按钮真的写库了", storeWrites.length === 1, JSON.stringify(storeWrites));
+	check("写的是 textarea 里的新值、且只写这一个字段",
+		storeWrites.length === 1
+		&& JSON.stringify(storeWrites[0].patch) === JSON.stringify({ manualPhenomena: "手动补充的现象" }),
+		JSON.stringify(storeWrites[0]));
 	check("界面快照已更新", uiPaper.manualPhenomena === "手动补充的现象");
 
 	console.log("6) UI：人工值存在时提供「还原为 AI 值」入口");
@@ -363,19 +345,19 @@ const FIELDS = ctx.__EDIT_FIELDS;
 		manualSolutions: "",
 		methodSolutionsJson: "",
 	};
-	Z.renderEditableField(box2, doc, uiPaper2, null, fPhen);
+	Z.renderEditableField(box2, doc, uiPaper2, { key: "IJKL3456" }, fPhen);
 	const head2 = box2.children[0].children[0];
 	const labels = head2.children.map((s) => s.textContent);
 	check("标题标出「人工修订」", labels.some((t) => /人工修订/.test(t)), JSON.stringify(labels));
 	check("有「还原为 AI 值」", labels.some((t) => /还原/.test(t)), JSON.stringify(labels));
 	const revBtn = head2.children.find((s) => /还原/.test(s.textContent));
-	submitted = null;
+	storeWrites.length = 0;
 	revBtn.click();
 	await new Promise((res) => setTimeout(res, 0));
 	await new Promise((res) => setTimeout(res, 0));
 	check("还原 = 把人工列写成空串（保留 AI 值不动）",
-		!!submitted && submitted.ops[0].params.v === "" && /manual_phenomena/.test(submitted.ops[0].sql),
-		JSON.stringify(submitted && submitted.ops[0].params));
+		storeWrites.length === 1 && storeWrites[0].patch.manualPhenomena === "",
+		JSON.stringify(storeWrites));
 
 	console.log("7) UI：AI 抽取值以可读形式给参考，不让人直接编辑 JSON");
 	const box3 = makeNode("div");

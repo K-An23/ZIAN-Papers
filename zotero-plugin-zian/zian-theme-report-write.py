@@ -1,22 +1,24 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-把一个主题的调研报告写进 ZIAN 的 theme_analysis（走执行器，不直连写库）。
+把一个主题的调研报告 / 结构化统计写进**插件自有库**（zian-store 的 zian_themes 表）。
 
 用途：配合 skill `zian-theme-trends` —— agent **自己**读完素材、**自己**写出 markdown 报告，
-然后用这个脚本把报告投递给执行器落库。这个脚本**不做任何推理、不调用任何 LLM**。
+然后用这个脚本把报告落库。这个脚本**不做任何推理、不调用任何 LLM**。
 
-为什么要单独一个脚本：直接手写 outbox JSON 容易漏字段、也容易把插件正在用的 outbox 搞坏。
-这里统一处理编码、转义、字段与备份。
+为什么不再走 outbox / 执行器：解耦后插件只写自己的库
+（`<Zotero 数据目录>\\zian\\zian-store.sqlite`），不再往 arxiv.db 写主题。
+于是"投递"这件事退化成一次普通的 sqlite 写入，不需要常驻执行器。
+（历史做法是写 `<profile>\\zian-outbox.json` 交给 `zian-apply.py` —— 那两个东西已删除。）
 
 用法：
   python zian-theme-report-write.py --theme "在线策略蒸馏" --content-file report.md \
-      --paper-count 98 [--dry-run]
+      --paper-count 98 [--stats-file stats.md] [--dry-run]
 """
 
 import argparse
-import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -24,133 +26,208 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from zian_read import ZIAN  # noqa: E402
-
-PROFILE = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
-OUTBOX = os.path.join(PROFILE, "zian-outbox.json")
 
 
-def themes_in_db():
-    """库里实际出现过的主题名（用于校验拼写，避免写进去一个不存在的主题）。"""
-    from zian_read import open_zian
-    c = open_zian()
+def default_profile():
+    """Zotero profile 目录：优先环境里的真实路径，其次按 %APPDATA% 猜。"""
+    env = os.environ.get("ZOTERO_PROFILE")
+    if env and os.path.isdir(env):
+        return env
+    cand = os.path.join(os.environ.get("APPDATA", ""), "Zotero", "Zotero", "Profiles")
+    real = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
+    if os.path.isdir(real):
+        return real
+    if os.path.isdir(cand):
+        subs = [os.path.join(cand, d) for d in os.listdir(cand)]
+        subs = [d for d in subs if os.path.isdir(d) and os.path.exists(os.path.join(d, "prefs.js"))]
+        if subs:
+            return subs[0]
+    return real
+
+
+def data_dir(profile):
+    """从 prefs.js 里读 Zotero 的数据目录（extensions.zotero.dataDir）。"""
+    prefs = os.path.join(profile, "prefs.js")
+    try:
+        with open(prefs, "r", encoding="utf-8", errors="replace") as f:
+            txt = f.read()
+    except OSError:
+        return None
+    m = re.search(r'user_pref\("extensions\.zotero\.dataDir",\s*"((?:[^"\\]|\\.)*)"\)', txt)
+    if not m:
+        return None
+    # prefs.js 里的 Windows 路径是 JSON 转义过的
+    return m.group(1).replace("\\\\", "\\")
+
+
+def store_path(profile, override=None):
+    """插件自有库的位置。优先 --store，其次 Zotero 数据目录，最后按默认数据目录猜。"""
+    if override:
+        return override
+    dd = data_dir(profile)
+    cands = []
+    if dd:
+        cands.append(os.path.join(dd, "zian", "zian-store.sqlite"))
+    cands.append(os.path.join(os.path.expanduser("~"), "Zotero", "zian", "zian-store.sqlite"))
+    for c in cands:
+        if os.path.exists(c):
+            return c
+    return cands[0]
+
+
+def connect(path, tries=6):
+    """
+    打开插件库。Zotero 可能正持有写事务 → 老老实实重试，别报一个看不懂的错。
+    （库是普通 rollback journal 模式，多进程访问是安全的，只是要避让锁。）
+    """
+    last = None
+    for i in range(tries):
+        try:
+            con = sqlite3.connect(path, timeout=15)
+            con.execute("PRAGMA busy_timeout = 15000")
+            return con
+        except sqlite3.Error as e:
+            last = e
+            time.sleep(1.0 + i)
+    raise SystemExit("打不开插件库 %s：%s" % (path, last))
+
+
+def known_themes(con):
+    """库里出现过的主题名（主题表 ∪ 论文的 theme 字段）。"""
     s = set()
-    for r in c.execute("SELECT theme FROM papers "
-                       "WHERE theme IS NOT NULL AND TRIM(theme)<>''"):
-        for t in (r[0] or "").split("|"):
-            if t.strip():
+    try:
+        for (t,) in con.execute("SELECT theme FROM zian_themes"):
+            if t and t.strip():
                 s.add(t.strip())
-    c.close()
+    except sqlite3.Error:
+        pass
+    try:
+        for (t,) in con.execute("SELECT DISTINCT theme FROM zian_papers"):
+            for part in (t or "").split("|"):
+                if part.strip():
+                    s.add(part.strip())
+    except sqlite3.Error:
+        pass
     return s
+
+
+def read_text(path, what):
+    if not os.path.exists(path):
+        raise SystemExit("找不到%s文件：%s" % (what, path))
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--theme", required=True)
-    ap.add_argument("--content-file", required=True, help="markdown 报告文件（UTF-8）")
+    ap.add_argument("--content-file", help="markdown 调研报告（UTF-8）")
+    ap.add_argument("--stats-file", help="markdown 结构化统计块（UTF-8，可选）")
     ap.add_argument("--paper-count", type=int, default=0, help="报告基于多少篇精读论文")
+    ap.add_argument("--model", default="skill:zian-theme-trends", help="谁写的（留痕用）")
+    ap.add_argument("--store", help="插件库路径（默认从 Zotero prefs 里取数据目录）")
+    ap.add_argument("--profile", help="Zotero profile 目录")
+    ap.add_argument("--force", action="store_true", help="主题名不在库里时也照写")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    if not os.path.exists(args.content_file):
-        print("找不到报告文件：%s" % args.content_file)
-        return 2
-    with open(args.content_file, "r", encoding="utf-8") as f:
-        content = f.read()
-    if len(content.strip()) < 600:
-        print("报告太短（%d 字符），拒绝写入" % len(content.strip()))
-        return 3
-    # 思考过程泄漏的粗查（历史事故：22735 字符思考过程被当正文写进库）
-    head = content[:400]
-    for bad in ("我们需要", "用户要求", "让我来", "we need to"):
-        if bad in head:
-            print("报告开头疑似思考过程（含 %r），拒绝写入" % bad)
-            return 4
+    if not args.content_file and not args.stats_file:
+        raise SystemExit("至少给一个 --content-file 或 --stats-file")
 
-    # 主题名要真实存在（拼写错误会让报告永远显示不出来）
-    real = themes_in_db()
-    if args.theme not in real:
-        print("库里没有这个主题：%r" % args.theme)
-        cand = [t for t in real if args.theme.lower()[:6] in t.lower()]
-        if cand:
-            print("  你是不是想写：%s" % "、".join(cand[:5]))
+    content = read_text(args.content_file, "报告") if args.content_file else ""
+    stats = read_text(args.stats_file, "统计") if args.stats_file else ""
+
+    if content:
+        if len(content.strip()) < 600:
+            print("报告太短（%d 字符），拒绝写入" % len(content.strip()))
+            return 3
+        # 思考过程泄漏的粗查（历史事故：22735 字符思考过程被当正文写进库）
+        head = content[:400]
+        for bad in ("我们需要", "用户要求", "让我来", "we need to"):
+            if bad in head:
+                print("报告开头疑似思考过程（含 %r），拒绝写入" % bad)
+                return 4
+
+    profile = args.profile or default_profile()
+    path = store_path(profile, args.store)
+    print("插件库   : %s" % path)
+    if not os.path.exists(path):
+        print("\n库文件不存在。先启动一次 Zotero（插件会自动建库），再重跑本脚本。")
         return 5
 
-    # 确认表结构（paper_count 是后加的列，老库可能没有）
-    con = sqlite3.connect("file:%s?mode=ro" % ZIAN.replace("\\", "/"), uri=True, timeout=30)
-    tcols = [r[1] for r in con.execute("PRAGMA table_info(theme_analysis)")]
-    exists = con.execute("SELECT 1 FROM theme_analysis WHERE theme=?", (args.theme,)).fetchone()
-    con.close()
+    con = connect(path)
+    try:
+        cols = [r[1] for r in con.execute("PRAGMA table_info(zian_themes)")]
+        if not cols:
+            print("\n%s 里没有 zian_themes 表 —— 这不像插件自有库。" % path)
+            print("（插件启动时会自建；也可以先跑一次「ZIAN：从论文池导入全部条目」）")
+            return 6
+        missing = [c for c in ("analysis_md", "stats_md") if c not in cols]
+        if missing:
+            print("\n库的表结构比脚本旧（缺 %s）。升级插件并启动一次 Zotero 让它补上。" % missing)
+            return 7
 
-    now = datetime.now().isoformat(timespec="seconds")
-    if exists:
-        cols = ["analysis_content=?", "updated_at=?"]
-        vals = [content, now]
-        if "paper_count" in tcols:
-            cols.append("paper_count=?")
-            vals.append(args.paper_count)
-        sql = ("UPDATE theme_analysis SET %s WHERE theme=:t" % ",".join(cols))
-        params = {"t": args.theme}
-        # 位置参数与命名参数混用会报错，统一用命名参数
-        named = []
-        pmap = {}
-        for i, c in enumerate(cols):
-            key = "v%d" % i
-            named.append(c.replace("?", ":" + key))
-            pmap[key] = vals[i]
-        sql = "UPDATE theme_analysis SET %s WHERE theme=:t" % ",".join(named)
-        pmap["t"] = args.theme
-        params = pmap
-    else:
-        keys = ["theme", "analysis_content"]
-        pmap = {"t": args.theme, "c": content}
-        if "updated_at" in tcols:
-            keys.append("updated_at")
-            pmap["u"] = now
-        if "paper_count" in tcols:
-            keys.append("paper_count")
-            pmap["n"] = args.paper_count
-        sql = "INSERT INTO theme_analysis (%s) VALUES (%s)" % (
-            ",".join(keys), ",".join(":" + k for k in pmap.keys()))
-        params = pmap
+        real = known_themes(con)
+        if args.theme not in real:
+            print("\n注意：库里还没有主题 %r" % args.theme)
+            cand = [t for t in real if args.theme.lower()[:6] in t.lower()]
+            if cand:
+                print("  你是不是想写：%s" % "、".join(cand[:5]))
+            if not args.force:
+                print("  （确认要写就加 --force；或先跑「ZIAN：从论文池导入全部条目」）")
+                return 8
 
-    op = {"id": "skill-theme-report-%d" % int(time.time()), "sql": sql, "params": params,
-          "note": "%s 调研报告（skill 自产，%d 字符，基于 %d 篇精读）"
-                  % (args.theme, len(content), args.paper_count)}
-    payload = {
-        "ts": int(time.time() * 1000),
-        "dbPath": ZIAN,
-        "meta": {"kind": "themeReport", "by": "skill:zian-theme-trends",
-                 "theme": args.theme},
-        "ops": [op],
-    }
+        exists = con.execute("SELECT 1 FROM zian_themes WHERE theme=?", (args.theme,)).fetchone()
+        now = datetime.now().isoformat(timespec="seconds")
+        print("主题     : %s" % args.theme)
+        if content:
+            print("报告长度 : %d 字符" % len(content))
+        if stats:
+            print("统计长度 : %d 字符" % len(stats))
+        print("基于论文 : %d 篇" % args.paper_count)
+        print("动作     : %s" % ("覆盖已有" if exists else "新建"))
 
-    print("主题     : %s" % args.theme)
-    print("报告长度 : %d 字符" % len(content))
-    print("基于论文 : %d 篇" % args.paper_count)
-    print("表结构   : %s" % (tcols or "(不存在)"))
-    print("动作     : %s" % ("UPDATE（覆盖已有）" if exists else "INSERT（新建）"))
-    print("SQL      : %s" % sql)
-    if args.dry_run:
-        print("\n--dry-run：未写 outbox")
+        if args.dry_run:
+            print("\n--dry-run：未写库")
+            return 0
+
+        params = {
+            "theme": args.theme,
+            "now": now,
+            "model": args.model,
+        }
+        sets = ["analysis_md = COALESCE(:content, analysis_md)",
+                "stats_md = COALESCE(:stats, stats_md)",
+                "analysis_model = :model",
+                "analysis_at = COALESCE(:content_at, analysis_at)",
+                "stats_at = COALESCE(:stats_at, stats_at)",
+                "updated_at = :now"]
+        params["content"] = content or None
+        params["stats"] = stats or None
+        params["content_at"] = now if content else None
+        params["stats_at"] = now if stats else None
+        if args.paper_count:
+            sets.append("paper_count = :pc")
+            params["pc"] = args.paper_count
+        sets.append("source = :src")
+        params["src"] = args.model
+
+        sql = ("INSERT INTO zian_themes (theme, analysis_md, stats_md, analysis_model,"
+               " analysis_at, stats_at, source, updated_at, paper_count)"
+               " VALUES (:theme, :content, :stats, :model, :content_at, :stats_at, :src, :now, :pc)"
+               " ON CONFLICT(theme) DO UPDATE SET " + ", ".join(sets))
+        params.setdefault("pc", args.paper_count)
+        con.execute(sql, params)
+        con.commit()
+        row = con.execute(
+            "SELECT LENGTH(COALESCE(analysis_md,'')), LENGTH(COALESCE(stats_md,'')), updated_at"
+            " FROM zian_themes WHERE theme=?", (args.theme,)).fetchone()
+        print("\n已写入插件库：报告 %s 字符，统计 %s 字符，updated_at=%s"
+              % (row[0], row[1], row[2]))
+        print("在 Zotero 里打开「ZIAN：主题趋势分析…」即可看到（窗口里的「刷新」按钮重新读一次）。")
         return 0
-
-    # 备份插件在用的 outbox（它里面可能有插件的同步操作）
-    if os.path.exists(OUTBOX):
-        bak = OUTBOX + ".bak-%s" % datetime.now().strftime("%Y%m%d%H%M%S")
-        with open(OUTBOX, "rb") as a, open(bak, "wb") as b:
-            b.write(a.read())
-        print("已备份旧 outbox -> %s" % os.path.basename(bak))
-
-    tmp = OUTBOX + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, OUTBOX)
-    print("\n已写入 outbox：%s" % OUTBOX)
-    print("执行器（在跑的话）会立刻处理；也可手动：")
-    print("  & 'E:\\syn_anaconda\\envs\\zian-papers\\python.exe' %s"
-          % os.path.join(HERE, "zian-apply.py"))
-    return 0
+    finally:
+        con.close()
 
 
 if __name__ == "__main__":

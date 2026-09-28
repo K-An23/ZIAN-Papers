@@ -15,6 +15,9 @@ pref("extensions.zian.importTagThemes", true);
 pref("extensions.zian.pilotTheme", "");
 // 是否导入全部带主题的论文（true 优先于 pilotTheme；语义不依赖代码版本，避免"改了判断没换版本"卡住）
 pref("extensions.zian.allThemes", false);
-// 写 ZIAN 库的总开关。默认 false：写权威源数据必须用户显式打开。
-// 打开后仍有三道闸门：ZIAN 后端在跑就拒绝、本会话首次写入前自动备份、写前必须预览确认。
-pref("extensions.zian.writeEnabled", false);
+// 外部检索/总结要拉起的进程。dbPath 那个库（论文池）只读，插件自己的数据在
+// <Zotero 数据目录>\zian\zian-store.sqlite（见 chrome/content/zian-store.js）。
+pref("extensions.zian.pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
+pref("extensions.zian.cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
+// .py 脚本所在目录。插件以 XPI（zip）安装时根目录里没有脚本，所以这里显式配置。
+pref("extensions.zian.scriptDir", "E:\\ZIAN-Papers-system\\zotero-plugin-zian");
