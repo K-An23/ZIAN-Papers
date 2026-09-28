@@ -204,6 +204,17 @@ const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(
 **中转副本不是"最终那份"**：正式那份是 `importFromFile` 复制进 Zotero storage 的附件
 （永久保留、论文下可见），中转副本在附件确认存在后才删。
 
+#### cbc 的完整经验已沉淀到知识库
+
+本文件只留结论要点；**可复用的一手经验**（零额度自检三步、延迟与并行的实测数据、
+踩坑清单、探测脚本清单）写在知识库：
+
+```
+D:\ZIAN_KB\ZIAN的知识库\工具说明\cbc.md
+```
+
+改 cbc 相关代码之前先读它一遍，尤其是第六节「踩坑清单」与第四节「延迟」。
+
 #### 跑外部进程必须拿到 stderr 与真实退出码（v0.20.2 的教训）
 
 **不要用 `Zotero.Utilities.Internal.subprocess()` 当作主力** —— 它的实现（`xpcom/utilities_internal.js`）
