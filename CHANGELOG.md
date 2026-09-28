@@ -1,5 +1,53 @@
 # 变更记录
 
+## 2026-09-28: Zotero 插件 v0.18.0 —— 素材必须来自 PDF 全文（缺就下载并挂到条目下）+ 提示词可读 + skill 退役
+
+### 素材链改了：PDF 全文优先，**不再退回摘要**（用户要求）
+用户原话：「素材不应该流转到摘要，如果找不到对应 pdf，应该先根据对应的 pdf 链接下载 pdf，
+然后将下载好的 pdf 挂在 zotero 相应位置（使得对应论文下应该有对应的 pdf），再取对应的
+Pdf 全文再总结，下载好的 pdf 不必再删」。
+
+现在的顺序（`zian-agent.js` 的 `paperMaterial` / `ensurePdfAndText`）：
+
+| 顺序 | 做什么 | `meta.source` |
+|---|---|---|
+| ① | 条目下**已有 PDF** → 直接取 Zotero 抽的全文；**没索引过就先索引一次**（`Zotero.Fulltext.indexItems`） | `full_text` |
+| ② | 没有 PDF → 用 `pdf_url`（没有就用 arXiv id 拼 `https://arxiv.org/pdf/<id>`）**下载 PDF**，`Zotero.Attachments.importFromFile` **挂到该条目下**（进 Zotero storage，永久保留），再索引取全文 | `downloaded` |
+| ③ | 下载失败 → 退回后端本地全文缓存（仍是全文，只是这次没挂上 PDF） | `full_text_cache` |
+| ④ | 都没有 → **判失败**，并写明"不会退回用摘要" | — |
+
+配套细节：
+- **限流**：下载**串行 + 最小间隔 3 秒**（arXiv 的限流是全局的，4 个 worker 同时下会被一起挡）。
+- **不重复下载**：条目下已有 PDF 就绝不下载第二份。
+- **临时副本**：下载到 `<数据目录>\zian\zian-pdf\`，挂载成功后**先核对附件文件确实在别处**再删；
+  抽不出文字（扫描件）或挂载失败时**保留**，并把路径写进诊断 —— 用户要求"下载好的 pdf 不必再删"。
+- 覆盖率实测（自有库 1054 篇）：`pdf_url` 有 1041 篇（98.8%），`arxiv_id` 全都有。
+  两者都缺的（`agent-*` 那 13 篇）会**明确失败**而不是偷偷用摘要。
+
+### 提示词：现在可以直接打开读了
+- 新增两份**逐字镜像**：`prompts/runtime-summary-prompt.txt`（单篇八点总结）、
+  `prompts/runtime-theme-prompt.txt`（主题调研报告）。它们就是运行时那两条系统提示词
+  （模板插值已展开成八个真实标题），`agent_test.js` 第 10 节锁住"镜像 = 运行时常量"。
+- 想看**某一次实际发出去的内容**（含该篇论文的全文素材）：把偏好
+  `extensions.zian.keepPrompt` 设为 `true`，提示词临时文件就不再删除，
+  路径写在 `zian-diag.json` 的「提示词文件已保留」那一行。默认关（文件里有整篇论文正文）。
+
+### 两个 skill 退役（用户指示「两个 skill 都退役」）
+`zian-paper-summary` 与 `zian-theme-trends` 已从 `C:\Users\hp\.workbuddy\skills\` 和
+`D:\Personal_Skills\skills_dir\` **挪到 `D:\Personal_Skills\_retired\`**（前后逐文件 sha256
+一致，`_retired\README.md` 写清了为什么、以及想复活该怎么做）。
+
+原因是实测的：它们 SKILL.md 里引用的脚本**全部已不存在**（`zian-apply.py` 解耦时删，
+`zian-summarize.py` / `zian-theme-analysis.py` / `zian-theme-stats.py` 本次会话删，
+outbox 投递机制早已废弃），且写入目标已从论文池 `arxiv.db` 换成插件自有库
+`zian-store.sqlite` —— 照文档做必然失败。功能上已被插件按钮覆盖（同样不产生付费调用）。
+`AGENTS.md` 的相关资产一节已按现状重写，成本铁律与"不得擅自换执行通道"两条规则**原样保留**。
+
+### 测试
+`agent_test.js` 88 → 124 项：素材链六种情况（已有 PDF / 未索引 / arXiv 拼链接 /
+下载失败有缓存 / 扫描件 / 串行限流）、"有摘要没 PDF 时**绝不**用摘要"、
+提示词镜像一致性、keepPrompt 开关。
+
 ## 2026-09-28: Zotero 插件 v0.17.0 —— 主题趋势改成页签切换 + 删掉 5 个付费脚本
 
 ### 主题趋势：六块内容改成顶部页签（照原 ZIAN 前端的做法）

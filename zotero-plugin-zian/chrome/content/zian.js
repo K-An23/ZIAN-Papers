@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-28-fp4";
+const BUILD_TAG = "2026-09-28-fp5";
 
 var ZIAN = {
 	id: null,

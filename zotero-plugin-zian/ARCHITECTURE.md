@@ -110,6 +110,53 @@
 | 「重算统计」 | 同上 | **纯本地聚合，0 次模型调用** | 毫秒 |
 | 「复制报告 / 导出 Markdown」 | 同上 | 把统计块 + 报告导出（原来是趋势窗口的功能） | — |
 
+#### 素材从哪来：**必须是一篇 PDF 的全文**（v0.18.0 起）
+
+用户要求：「素材不应该流转到摘要，如果找不到对应 pdf，应该先根据对应的 pdf 链接下载 pdf，
+然后将下载好的 pdf 挂在 zotero 相应位置（使得对应论文下应该有对应的 pdf），再取对应的
+Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
+
+```
+① 条目下已有 PDF ──→ Zotero.Fulltext.getItemContent 取全文
+   （没索引过 → 先 Zotero.Fulltext.indexItems([att.id], {complete:true}) 抽一次）
+        │ 没有
+        ▼
+② pdf_url（或 arXiv id 拼 https://arxiv.org/pdf/<id>）
+   → Zotero.Attachments.downloadFile(url, 临时文件, {enforceFileType:true})
+   → Zotero.Attachments.importFromFile({parentItemID, file, contentType:"application/pdf"})
+     （这一份进 Zotero storage，**永久保留**：论文下就能看到这个 PDF）
+   → 索引、取全文                      meta.source = "downloaded"
+        │ 下载失败
+        ▼
+③ 后端本地全文缓存（<backend>/cache/pdf_text/<sha1(pdf_url)>.txt）  meta.source = "full_text_cache"
+        │ 都没有
+        ▼
+④ **判失败**（"不会退回用摘要"），把原因写清楚
+```
+
+四个必须记住的点（都有代价教训）：
+
+- **绝不用摘要兜底**：宁可失败也不写一份可信度不同的总结。"有摘要没 PDF"现在是明确的失败。
+- **下载要串行 + 至少 3 秒间隔**（`pdfMinGapMs`）：arXiv 的限流是**全局的**，
+  4 个 worker 同时下会被一起挡，反而更慢。
+- **已有 PDF 就不重复下载**；附件没索引时先索引，不下载。
+- **临时副本的删除要防御性检查**：先确认附件的文件路径与临时文件不同才删；
+  抽不出文字（扫描件）/ 挂载失败时**保留**并把路径写进诊断（用户："下载好的 pdf 不必再删"）。
+
+实测覆盖率（自有库 1054 篇）：`pdf_url` 1041 篇（98.8%）、`arxiv_id` 全部；两者都缺的
+13 篇（`agent-*` 那种非 arXiv 来源）会明确失败。
+
+#### 提示词在哪（用户问过，所以写死在这）
+
+| 用途 | 运行时常量 | 可直接读的镜像文件 |
+|---|---|---|
+| 单篇八点总结 + 结构化抽取 | `zian-agent.js` 的 `ZIAN_AGENT_SUMMARY_SYS` | `prompts/runtime-summary-prompt.txt` |
+| 主题调研报告 | `zian-agent.js` 的 `ZIAN_AGENT_THEME_SYS` | `prompts/runtime-theme-prompt.txt` |
+
+镜像是**逐字**的（模板插值已展开），`agent_test.js` 第 10 节锁住"镜像 = 运行时常量"。
+运行时在这段之后接素材。想看**某一次实际发出去的内容**：pref
+`extensions.zian.keepPrompt = true` → 临时文件保留，路径在 `zian-diag.json` 里。
+
 #### 怎么把长素材喂给 cbc（实测结论，别改回去）
 
 `.probe-omni/probe-cbc-*.py` 里三次实测：

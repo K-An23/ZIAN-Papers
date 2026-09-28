@@ -36,8 +36,9 @@
    错误写法：直接开始补，然后在报告末尾说"顺手补齐了"。
 
 3. **任何会花钱 / 批量 / 长时间的操作用前必须先说明并等确认**，内容包括：
-   - 用哪个服务商和模型（本项目的 LLM 需求**优先用 skill 让 agent 自己做**，
-     详见下一节；只有用户明确要求时才动用 `backend/runtime_settings.json` 里的 API）
+   - 用哪个服务商和模型（本项目的 LLM 需求**优先用不产生付费调用的通道**——
+     现在是插件里的按钮（走用户的 cbc）；只有用户明确要求时才动用
+     `backend/runtime_settings.json` 里的 API）
    - 预计调用次数、篇数、耗时、会写哪些表
    - 拿到明确同意后再执行
 
@@ -79,46 +80,35 @@
 2. **需要换方案时必须先问，并说明成本差异。**
    正确：「你说的方式我实现起来有 X 个限制，换成 Y 会更快但会产生 N 次付费调用，可以吗？」
    错误：直接换成 Y，事后在报告里提一句。
-3. **默认不做任何付费 API 调用。** 本项目的 LLM 相关需求**一律优先用 skill 让 agent 自己做**；
+3. **默认不做任何付费 API 调用。** 本项目的 LLM 相关需求**一律优先用不产生付费调用的通道**
+   （现在是插件里的按钮，走用户自己的 cbc）；
    只有在用户**明确要求**时才调用 `backend/runtime_settings.json` 里的 API。
 4. **调用付费 API 前必须报告**：服务商、模型、预计调用次数、预计耗时，拿到同意再动手。
 5. **做了付费调用要主动记账。** 在汇报里列出累计调用次数——那是用户的钱。
 
-### 相关资产（已落地，用它们而不是重造）
+### 相关资产（2026-09-28 起的状态）
 
-| 技能 | **实际生效位置（改这里）** | 作用 |
+⚠️ **两个 skill 已退役**（用户指示「两个 skill 都退役」）：`zian-paper-summary` 与
+`zian-theme-trends` 已从 `C:\Users\hp\.workbuddy\skills\` 与 `D:\Personal_Skills\skills_dir\`
+**挪到 `D:\Personal_Skills\_retired\`**（移动前后逐文件 sha256 一致，`_retired\README.md` 有说明）。
+
+退役原因（都是实测，不是推测）：SKILL.md 里引用的执行脚本**全部已不存在**
+（`zian-apply.py` 解耦时删、`zian-summarize.py` / `zian-theme-analysis.py` /
+`zian-theme-stats.py` 于 2026-09-28 删、outbox 投递机制早已废弃），且写入目标已经从
+论文池 `arxiv.db` 换成**插件自有库** `zian-store.sqlite`。照文档做必然失败。
+
+**现在 AI 产出的唯一路径是插件里的按钮**（走用户自己的 cbc，**不产生付费 API 调用**）：
+
+| 按钮 | 做什么 | 落点 |
 |---|---|---|
-| `zian-paper-summary` | `C:\Users\hp\.workbuddy\skills\zian-paper-summary\` | 八点总结 + 结构化抽取（**agent 自己做**） |
-| `zian-theme-trends` | `C:\Users\hp\.workbuddy\skills\zian-theme-trends\` | 主题调研报告 + 趋势（**agent 自己做**） |
+| 横栏「AI 总结」（下拉四项） | 八点总结 + 结构化抽取，可并行、可停止、逐篇落库 | 自有库 `zian_papers.summary` / `extraction_data` |
+| 主题视图「生成/重写调研报告（agent）」 | 该主题的调研报告（素材=该主题所有精读论文） | 自有库 `zian_themes.analysis` |
+| 主题视图「重算统计」/ 页签图表 | 主题结构化统计与年份趋势 | **纯本地聚合，0 次模型调用** |
 
-⚠️ **技能已不使用 junction**（用户 2026-09-27 明确：junction 不再使用，直接放到 agent 的
-skills 文件夹）。所以这两个技能现在是**两份独立副本**，改一份不会同步另一份：
-
-| 位置 | 角色 |
-|---|---|
-| `C:\Users\hp\.workbuddy\skills\<name>\` | **实际生效位置**（WorkBuddy 读这里）。**要改内容就改这里。** |
-| `D:\Personal_Skills\skills_dir\<name>\` | 中央仓库副本，作为归档与其它 agent 的分发源 |
-
-两边内容必须一致；改完用 sha256 比对确认（历史做法：
-`hashlib.sha256(open(p,'rb').read())` 逐文件比，别只看文件大小）。
-
-这两个 skill 里都写了"绝对不要调 LLM API"。
-
-⚠️ **2026-09-28 的状态更新（用户指示"插件的那 5 个脚本如果没有用就删掉"）**：
-`zian-summarize.py` / `zian-theme-analysis.py` / `zian-theme-stats.py` /
-`zian-extract-backfill.py` / `zian-fill-missing.py` **已删除**（它们都是直接调后端
-DeepSeek API 的付费脚本，插件一条都不再调用）。生产端现在只在插件里：
-八点总结 + 结构化抽取 = `chrome/content/zian-agent.js` 的 `summarizePaper`（走你的 cbc），
-主题报告 = `generateThemeReport`，主题统计 = `themeStats`（**纯本地聚合，0 次模型调用**）。
-
-⚠️ **同时发现 skill 的写入通道断了**：两个 skill 里都还写着走 `zian-apply.py` 落库，
-而那个脚本**也早已不在仓库里**（`Test-Path zotero-plugin-zian/zian-apply.py` = False）。
-也就是说 skill 目前"能读能写报告、但没法落库"。这条**没有擅自改** ——
-落库目标已经从"论文池 arxiv.db"换成"插件自有库 zian-store.sqlite"，
-要写哪个库、走哪个脚本，需要你拍板后再动 skill。
-
-**正常路径仍然是 skill**（agent 读原文 → 自己写 → 走写入通道落库）；
-`cbc` 那条路是插件里的按钮，两者都不产生付费 API 调用。
+提示词看哪里：`zotero-plugin-zian/prompts/runtime-summary-prompt.txt`（单篇）与
+`runtime-theme-prompt.txt`（主题报告）—— 这两份是运行时常量的**逐字镜像**，
+`agent_test.js` 第 10 节锁住一致性。想看"某一次实际发出去的内容"：把偏好
+`extensions.zian.keepPrompt` 设为 `true`，提示词临时文件就会保留，路径写在 `zian-diag.json`。
 
 ## 核心规则：功能改动必须提交 Git
 
