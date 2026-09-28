@@ -7,13 +7,17 @@
 # Why it must wait: Zotero holds the profile's extensions dir and its own prefs snapshot
 # while running, and it rewrites extensions.json on exit.
 #
+# SINGLE INSTANCE (2026-09-28): arming this script twice by mistake made two copies race
+# through wait -> build -> copy -> relaunch. The loser died with "used by another process"
+# and, worse, the interleaved relaunch left Zotero running the OLD code with the NEW xpi on
+# disk. So: a lock file now makes a second copy refuse to start.
+#
 # Pure ASCII on purpose: Windows PowerShell 5.1 parses a non-ASCII .ps1 as ANSI (GBK here)
 # and fails with syntax errors.
 
 param(
     [int]$TimeoutSec = 28800,
-    [switch]$NoRelaunch,
-    [switch]$CleanStalePrefs
+    [switch]$NoRelaunch
 )
 
 $ErrorActionPreference = 'Continue'
@@ -24,6 +28,34 @@ $srcXpi = Join-Path $here 'zian-papers.xpi'
 $dstXpi = Join-Path $profileRoot 'extensions\zian-papers@local.xpi'
 $extJson = Join-Path $profileRoot 'extensions.json'
 $status = Join-Path $here 'zian-install-status.json'
+$lock = Join-Path $here 'zian-install.lock'
+
+# ---- single instance guard ------------------------------------------------------
+# A lock file holding the owner PID. Stale locks (owner no longer running) are reclaimed,
+# so a previous crash cannot wedge future installs.
+if (Test-Path -LiteralPath $lock) {
+    $owner = 0
+    try { $owner = [int]([System.IO.File]::ReadAllText($lock)).Trim() } catch { $owner = 0 }
+    $aliveOwner = $false
+    if ($owner -gt 0) {
+        $aliveOwner = $null -ne (Get-Process -Id $owner -ErrorAction SilentlyContinue)
+    }
+    if ($aliveOwner) {
+        Write-Host "[install] REFUSING to start: another installer is already armed (pid $owner)."
+        Write-Host "[install] Wait for it, or delete $lock if you are sure it is gone."
+        exit 8
+    }
+    Write-Host "[install] reclaiming stale lock (owner pid $owner is gone)."
+}
+[System.IO.File]::WriteAllText($lock, "$PID")
+$lockHeld = $true
+function Release-Lock {
+    if ($script:lockHeld) {
+        try { Remove-Item -LiteralPath $lock -Force } catch { }
+        $script:lockHeld = $false
+    }
+}
+Write-Host "[install] lock acquired (pid $PID)."
 
 function Write-Status($obj) {
     $obj | ConvertTo-Json -Depth 5 | Set-Content -Path $status -Encoding UTF8
@@ -40,6 +72,7 @@ while (Zotero-Alive) {
     if ((Get-Date) -gt $deadline) {
         Write-Host "[install] timeout: Zotero still running, giving up."
         Write-Status @{ state = 'timeout'; at = (Get-Date).ToString('s') }
+        Release-Lock
         exit 3
     }
     Start-Sleep -Seconds 3
@@ -51,56 +84,19 @@ Start-Sleep -Seconds 6
 if (Zotero-Alive) {
     Write-Host "[install] Zotero came back; aborting to avoid a half-written profile."
     Write-Status @{ state = 'abort_relaunched'; at = (Get-Date).ToString('s') }
+    Release-Lock
     exit 4
 }
 
-# ---- optional: clean stale prefs ------------------------------------------------
-# Only when -CleanStalePrefs is passed. Default is still "never touch prefs.js":
-# the user's own settings must survive a plain deploy.
-# Why a list of keys instead of "delete everything under extensions.zian":
-#   the same prefix also carries live settings (dbPath / cbcExe / scopeCollectionName...).
-# Each key below has **no reader left in the code** (checked by scanning for `pref("<key>",`):
-#   autoSyncTheme, writeEnabled, onceReport, diagWrite   -> belonged to the deleted sync layer
-#   importTagThemes, pilotTheme, allThemes               -> belonged to the deleted bulk-import flow
-#   maxSummaryChars, showAbstractFallback                -> the panel no longer renders the summary
-#   onceImportFromPool                                   -> one-off migration, already done
-#   selftest, selftestProbe                              -> the old startup self-test probe
-# onceCreateFolders is NOT deleted but forced to false: it is a one-shot that never resets,
-# so it re-scans the theme folders on every single startup.
-if ($CleanStalePrefs) {
-    $prefsFile = Join-Path $profileRoot 'prefs.js'
-    if (Test-Path -LiteralPath $prefsFile) {
-        $prefBak = "$prefsFile.bak-cleanprefs"
-        if (-not (Test-Path -LiteralPath $prefBak)) {
-            Copy-Item -LiteralPath $prefsFile -Destination $prefBak -Force
-        }
-        $txt = [System.IO.File]::ReadAllText($prefsFile, [System.Text.Encoding]::UTF8)
-        $dead = @(
-            'autoSyncTheme', 'writeEnabled', 'onceReport', 'diagWrite',
-            'importTagThemes', 'pilotTheme', 'allThemes',
-            'maxSummaryChars', 'showAbstractFallback', 'onceImportFromPool',
-            'selftest', 'selftestProbe'
-        )
-        $removed = 0
-        foreach ($k in $dead) {
-            $pat = 'user_pref\("extensions\.zotero\.extensions\.zian\.' + $k + '",[^\r\n]*\);\r?\n?'
-            $before = $txt.Length
-            $txt = [regex]::Replace($txt, $pat, '')
-            if ($txt.Length -ne $before) { $removed++; Write-Host "[install] removed pref: $k" }
-        }
-        # onceCreateFolders -> false (keep the key, flip the value)
-        $patC = 'user_pref\("extensions\.zotero\.extensions\.zian\.onceCreateFolders",[^)]*\);'
-        if ([regex]::IsMatch($txt, $patC)) {
-            $txt = [regex]::Replace($txt, $patC,
-                'user_pref("extensions.zotero.extensions.zian.onceCreateFolders", false);')
-            Write-Host "[install] onceCreateFolders -> false"
-        }
-        [System.IO.File]::WriteAllText($prefsFile, $txt, (New-Object System.Text.UTF8Encoding($false)))
-        Write-Host "[install] prefs cleaned: $removed dead keys removed (backup: prefs.js.bak-cleanprefs)"
-    } else {
-        Write-Host "[install] prefs.js not found; skipping pref cleanup."
-    }
-}
+# ---- stale prefs: NOT done here any more ----------------------------------------
+# The 12 dead keys under extensions.zian.* used to be stripped from prefs.js by this script
+# (behind -CleanStalePrefs). That is gone: cleaning prefs.js needs Zotero fully exited, and
+# Zotero rewrites the whole file from its in-memory snapshot on exit, so a race with a second
+# installer silently restored every key.
+# The plugin now clears them itself at startup (ZIAN.STALE_PREFS + ZIAN.clearStalePrefs),
+# which needs no shutdown at all and cannot be undone by a later prefs.js write.
+# One-shot flags (onceCreateFolders / onceWriteNotes / onceRefreshNotes) likewise reset
+# themselves now (ZIAN.runOneShot).
 
 # ---- build ---------------------------------------------------------------------
 Write-Host "[install] building xpi..."
@@ -109,11 +105,13 @@ Write-Host $build
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[install] build failed (exit $LASTEXITCODE)."
     Write-Status @{ state = 'build_failed'; at = (Get-Date).ToString('s') }
+    Release-Lock
     exit 5
 }
 if (-not (Test-Path -LiteralPath $srcXpi)) {
     Write-Host "[install] build produced no xpi."
     Write-Status @{ state = 'build_missing'; at = (Get-Date).ToString('s') }
+    Release-Lock
     exit 5
 }
 
@@ -126,6 +124,7 @@ $h2 = (Get-FileHash -LiteralPath $dstXpi -Algorithm SHA256).Hash
 if ($h1 -ne $h2) {
     Write-Host "[install] FAILED: installed xpi hash mismatch."
     Write-Status @{ state = 'hash_mismatch'; at = (Get-Date).ToString('s') }
+    Release-Lock
     exit 6
 }
 
@@ -147,6 +146,7 @@ if ([regex]::IsMatch($j, $pattern)) {
     } else {
         Write-Host "[install] FAILED to update extensions.json version."
         Write-Status @{ state = 'extjson_failed'; at = (Get-Date).ToString('s') }
+        Release-Lock
         exit 7
     }
 }
@@ -155,6 +155,7 @@ Write-Status @{ state = 'installed'; version = $srcVer; at = (Get-Date).ToString
 
 if ($NoRelaunch) {
     Write-Host "[install] done. Not relaunching (per flag)."
+    Release-Lock
     exit 0
 }
 
@@ -167,4 +168,5 @@ if (Zotero-Alive) {
 } else {
     Write-Host "[install] warning: Zotero did not start; open it manually."
 }
+Release-Lock
 exit 0
