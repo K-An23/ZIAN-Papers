@@ -228,10 +228,37 @@
 
 `install-when-zotero-closes.ps1` 的流程是"等 Zotero 退出 → 构建 → 替换 XPI → 改
 `extensions.json` → 拉起 Zotero"，全程几十秒。**同一时刻只能有一个实例在跑**，
-否则会出现：磁盘上是新 XPI、`extensions.json` 也写着新版本，但被拉起的 Zotero
-加载到的仍是旧代码（2026-09-28 实际发生过，诊断文件里出现了一句只存在于旧版本的日志）。
+否则两个实例会抢 `prefs.js` 与状态文件，并造成"丢失更新"（实测：
+`onceCreateFolders` 被一个脚本改成 false、又被另一个脚本用早先读到的副本覆盖回去）。
 现在用锁文件 `zian-install.lock`（内容 = 持有者 PID）保证：第二个实例 `exit 8` 拒绝启动；
 持有者已消失的陈旧锁自动接管；所有退出分支都释放锁。
+
+### 0.5.10 为什么必须能证明"正在跑的是哪份字节"（v0.15.1）
+
+2026-09-28 花了一整轮排查一个假象：**磁盘上是新版，跑的是旧代码**。
+后来定位到两个独立的原因，两个都不是"版本号"能看出来的：
+
+| 现象 | 真正原因 | 判据 | 修法 |
+|---|---|---|---|
+| 诊断里出现一句磁盘上**任何文件都没有**的日志（`registerInfoRows：注册 3 行`） | Gecko 的**编译脚本缓存**：本地 profile 的 `startupCache\startupCache.8.little` 按 URL 缓存已编译脚本，XPI 换新后仍可能喂旧的给 `loadSubScript` | 干净单进程重启后仍复现；清掉该缓存再装即消失 | 安装脚本在 Zotero 关闭时清 `startupCache`（缓存，自动重建） |
+| 横栏按钮**从来没装上** | `bootstrap.js` 里裸写 `ZIANUI.install(...)`，而 `zian-ui.js` 的全局落在 `loadSubScript` 的目标对象 `ctx` 上 → `ReferenceError` | 诊断里没有一条 `ZIANUI` 日志；错误只写进会被 `flushDiag` 覆盖的那份记录 | 走 `ctx`（`ZIAN_UI`）；`zianLog()` 把 bootstrap 记录并进插件 `_diag`；`ui_test.js` 第 7 节做源码级断言 |
+
+由此定下三条**永久规则**：
+
+1. **`startup version=` 不等于"跑的是哪份代码"** —— 它来自 `extensions.json`，安装器改过就会变。
+   唯一的凭据是：让插件把自己 rootURI 下的脚本读回来、报出 UTF-8 字节数与哈希，
+   再与 XPI 里的真实内容对（`BUILD_TAG` + `ZIAN.codeFingerprint()`；
+   读 XPI 必须用 `Zotero.File.getResourceAsync` —— jar 路径里带 `@`，
+   同步 `getContents`/`pathToFile` 会 `NS_ERROR_FILE_UNRECOGNIZED_PATH`）。
+2. **bootstrap 的日志必须并进插件的 `_diag`**（`zianLog`）。bootstrap 与 zian.js
+   写的是同一个文件，而 `flushDiag` 只写自己的 `_diag` —— 直接用 `zianWriteDiag`
+   写的内容会被之后任意一次 flush 整段抹掉。这正是那次错误"看不见"的原因。
+3. **界面装配的第一行就要留痕**（`ZIANUI.install 进入`），并且**不要用
+   `typeof X !== "undefined"` 判存在**：对未声明标识符 `typeof` 不抛错、永远是 `"undefined"`，
+   会把整个安装静默跳过。同理，界面自检要报**真实尺寸**（0×0 = 用户看不到）。
+
+实机核对工具：`zian-verify-live.py`（21 项，覆盖"装的是什么/跑的是什么/界面装上没有/
+残留偏好键清掉没有"，不需要 Zotero 开着，也不信插件自己的说法）。
 
 ## 1. 三个决定性事实（实测，不是推测）
 

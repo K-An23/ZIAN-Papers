@@ -1,19 +1,89 @@
 # 变更记录
 
+## 2026-09-28: Zotero 插件 v0.15.1 —— 横栏按钮其实从来没装上（两个真 bug）
+
+前面几版一直在"修界面"，但**按钮从来没出现在 Zotero 里**：`bootstrap.js` 里那颗
+`ZIANUI.install(...)` 一直在抛异常，而异常被吞掉、只写进一份**随后会被覆盖**的记录里。
+这一版把它修好，并且补上了"证明自己在跑哪份代码"的手段。
+
+### bug 1（致命）：bootstrap 把 `ZIANUI` 当成了自己的全局变量
+
+`zian-ui.js` 里的 `var ZIANUI = {...}` 落在 `loadSubScript` 的目标对象 `ctx` 上，
+而 `bootstrap.js` 自己的作用域里根本没有这个名字。于是：
+
+- `ZIANUI.install(Zotero.ZIAN, win)` → **`ReferenceError: ZIANUI is not defined`**；
+- 异常被外层的 `try/catch` 吞掉，只 `lines.push("FTL inject failed: …")`；
+- 而那份 `lines` 是用 `zianWriteDiag` 写的，路径与 `zian.js` 的 `flushDiag()` 是**同一个文件**，
+  `flushDiag` 只写自己内存里的 `_diag` —— 所以**随后任意一次 flush（打开库、渲染面板、看门狗）
+  都会把 bootstrap 的报错整段抹掉**。诊断文件看起来"什么都没发生"。
+
+更隐蔽的是 `typeof ZIANUI !== "undefined"` 这种写法：对**未声明**的标识符 `typeof` 不抛错、
+永远返回 `"undefined"`，于是 `onMainWindowLoad` / `shutdown` 里的安装与卸载被**静默跳过**。
+
+修法：
+- 新增 `ZIAN_CTX` / `ZIAN_UI` 两个模块级变量，`startup` 里 `ZIAN_UI = ctx.ZIANUI`，
+  此后所有回调一律走 `ZIAN_UI`（`install` / `uninstall` 共 4 处）；禁用裸引用与 `typeof` 跳过写法。
+- 新增 `zianLog(lines)`：把 bootstrap 的启动记录**并进插件的 `_diag`** 再落盘，
+  两边共用一条时间线，谁也不会覆盖谁；安装失败还会额外写进插件诊断。
+- `ZIANUI.install` **第一行就记日志**：这样"压根没被调用"与"调用后失败"在诊断里能分辨。
+- `ui_test.js` 新增第 7 节，用源码级断言把上面这些钉死（裸引用、`typeof` 跳过、
+  必须经 `ctx` 取、必须走 `zianLog`、失败必须留痕）。
+
+### bug 2：Gecko 的编译脚本缓存（startupCache）在喂旧脚本
+
+排查过程中的硬证据：诊断文件里出现了一句
+`registerInfoRows：注册 3 行` —— 而这句话**磁盘上任何文件里都没有**
+（新版源码里 `registerInfoRows` 只剩一句注释，三个 XPI（当前/上一个/0.4.1 备份）里搜不到该字符串）。
+干净重启后仍然复现，所以不是"安装撞车映射到旧字节"（那个结论我写错过，已改）。
+
+真正的机制：Gecko 在**本地 profile** 里维护编译脚本缓存
+`%LOCALAPPDATA%\Zotero\Zotero\Profiles\<profile>\startupCache\startupCache.8.little`，
+它按 URL 缓存已编译的脚本；XPI 换新以后它仍可能继续拿旧的喂给 `loadSubScript`。
+它不清掉，就表现为"文件是新的、跑的是旧的"，而且**只比版本号完全看不出来**
+（`startup version=` 来自 extensions.json，安装器改过它就会变）。
+
+修法：
+- 安装脚本在 Zotero 关闭时顺带清掉 `startupCache`（它是缓存，下次启动自动重建）。
+- 新增**构建指纹**：`BUILD_TAG`（每次发版必须改）+ `codeFingerprint()`，
+  把 `typeof ZIANUI`、`STALE_PREFS` 条数、以及**通过自己的 rootURI 读回来的**
+  zian.js / zian-ui.js 的 UTF-8 字节数与滚动哈希写进诊断文件。
+  与 XPI 里的真实内容对比即可判定"执行的到底是不是这份字节"。
+  （第一次实现用 `Zotero.File.getContents` 直接失败：XPI 的 `jar:`
+  路径里带 `@`，必须走 `Zotero.File.getResourceAsync`。）
+- 新增 `zian-verify-live.py`：21 项独立核对（装的是什么 / 跑的是什么 / 界面装上没有 /
+  残留偏好键清掉没有），不依赖 Zotero 是否开着，也不信插件自己说的话。
+
+### 实机核对结果（v0.15.1，Zotero 17:46 启动）
+
+```
+代码指纹 tag=2026-09-28-fp2 ui=object(THEME_LIMIT=400) STALE_PREFS=12
+代码指纹文件 chrome/content/zian.js → 字符=139058 utf8=174162 hash=2113410316
+代码指纹文件 chrome/content/zian-ui.js → 字符=26577 utf8=32344 hash=2716787498
+ZIANUI.install 进入（win=chrome://zotero/content/zoteroPane.xhtml）
+ZIANUI.install：横栏 #zotero-items-toolbar 找到（子元素 13 个），spacer=有，已存在按钮=否
+ZIANUI：已创建 AI 总结按钮（下拉 4 项）／已创建主题趋势按钮／已创建进度条（默认隐藏）
+ZIANUI 界面自检：横栏子元素 18 个；zian-tb-summary=40x28@zotero-items-toolbar；
+                 zian-tb-theme=28x28@zotero-items-toolbar；进度条与主题视图 hidden
+[bootstrap] zian.js loaded; typeof ctx.ZIAN=object / 横栏按钮安装完成（主窗口 1 个）
+```
+
+`zian-verify-live.py` → **21/21 通过**（其中两条是"执行的就是 XPI 里的字节"的逐文件比对）。
+
 ## 2026-09-28: Zotero 插件 v0.14.0 —— 残留偏好键由插件自己清 + 安装脚本加锁
 
 起因是一次**真实的部署事故**，三个问题一次修掉。这版没有新增功能，全是"让它可靠"。
 
 ### 事故：装上了 0.13.0，跑的却是 0.12.0 的代码
-我看时机不巧、先后挂了**两个**安装看门狗（都是"等 Zotero 退出 → 构建 → 替换 XPI → 拉起"），
+我先后挂了**两个**安装看门狗（都是"等 Zotero 退出 → 构建 → 替换 XPI → 拉起"），
 它们同时醒来、同时构建、同时替换、同时拉起，互相抢 `prefs.js` 和状态文件：
 一个报 `prefs.js 被另一个进程占用`，另一个报状态文件写不进去，**两个都以 exit 1 收场**。
-结果磁盘上是新 XPI、`extensions.json` 也写着 0.13.0，但那个被拉起来的 Zotero
-加载到的仍是旧代码——诊断文件里出现了一句**只存在于 0.12.0 的日志**
-（`registerInfoRows：注册 3 行`，该字符串在 0.13.0 源码里出现 0 次），
-而 0.13.0 该有的界面日志一行都没有。
+磁盘上是新 XPI、`extensions.json` 也写着 0.13.0，但那个 Zotero 加载到的仍是旧代码。
 
-**结论：同一时刻只能有一个生效的安装器。** 现在脚本自己保证这件事：
+⚠️ **当时我把这件事当成了旧代码的原因 —— 那是错的**（真正原因是上面 v0.15.1 里的
+startupCache 脚本缓存：清掉缓存、重装之后，同样的"干净单进程重启"仍然复现过一次）。
+不过"两个安装器同时进场"本身确实是必须杜绝的，竞态也确实真发生了
+（`onceCreateFolders` 被其中一个脚本改成 false、另一个脚本又用自己早先读到的副本覆盖回去，
+12 个死键一个都没删掉，就是这个丢失更新造成的）。所以这条仍然保留：
 
 - `install-when-zotero-closes.ps1` 加了**锁文件**（`zian-install.lock`，内容是持有者 PID）：
   第二个实例直接 `exit 8` 拒绝启动，并提示锁的路径；持有者进程已消失的**陈旧锁会被自动接管**，
@@ -21,13 +91,15 @@
 
 ### 修掉：残留偏好键改由插件自己清
 - 以前是让安装脚本改 `prefs.js`（`-CleanStalePrefs`）。这条路有两个硬伤：
-  必须等 Zotero 完全退出；而 Zotero 退出时会**用内存快照把整个 `prefs.js` 重写一遍**，
+  必须等 Zotero 完全退出；而 Zotero 刷写 `prefs.js` 时会按它内存里的状态整份写回，
   于是那次撞车之后，12 个死键**一个都没被删掉**（`allThemes` / `importTagThemes` /
-  `selftest` 至今还在配置编辑器里）。
+  `selftest` 当时还在配置编辑器里）。
 - 现在改成插件启动时自己调 `Zotero.Prefs.clear()`（`ZIAN.STALE_PREFS` + `ZIAN.clearStalePrefs`）：
-  不用关 Zotero，清的是偏好服务里真正生效的那份，之后 Zotero 写回 `prefs.js` 时它们就不在了。
+  不用关 Zotero，清的是偏好服务里真正生效的那份。
   只清"用户确实设过值"的键，任何一环失败只记日志、绝不挡住启动。
 - 该开关与 `prefs.js` 那段清理逻辑**一并删掉**（没用的部分不留）。
+- 实测（v0.15.1）：`allThemes` / `importTagThemes` / `pilotTheme` / `selftest` 等
+  已从 `prefs.js` 里消失。
 
 ### 修掉：一次性开关跑完自复位
 `onceCreateFolders` 一直是 `true` 却从来没有代码复位它，于是**每次启动都会重扫一遍主题文件夹**；
@@ -38,8 +110,9 @@
 ### 顺带修掉
 - `manifest.json` 的 `description` 里被塞进了 0.13.0 的发布说明（安装列表里会显示一长串），
   恢复成一句话的功能描述。
-- 测试从 73 项加到 86 项，新增的一节锁住三件事：清单里的每个残留键**都没有读点**
-  （防止误删还在用的键）、清理**不动活着的设置**、一次性开关**先复位再执行**。
+- 测试从 73 项加到 86 项（decouple）与 71 项（ui），新增小节锁住：清单里的每个残留键
+  **都没有读点**（防止误删还在用的键）、清理**不动活着的设置**、一次性开关**先复位再执行**、
+  以及 bootstrap 的接线契约。
 
 
 ### 入口收口（一个功能只留一个）
