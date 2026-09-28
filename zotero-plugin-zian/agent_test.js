@@ -107,7 +107,7 @@ const IOUtilsStub = {
 const PDF_BODY = "这是一篇论文的完整正文内容，用于验证总结用的是 PDF 全文而不是摘要。".repeat(20);
 const pdfDownloads = [];      // {url, path}
 const pdfImports = [];        // {parentItemID, file, contentType}
-const pdfIndexCalls = [];     // 被索引过的附件 id
+const pdfGetFullTextCalls = []; // 调用过 PDFWorker.getFullText 的附件 id
 const pdfTexts = new Map();   // 附件 id -> 索引出来的全文
 const attachments = new Map();// 附件 id -> 附件对象
 let pdfDownloadFail = null;   // 设成字符串 = 让下载抛错
@@ -163,7 +163,7 @@ function installSha1Stub() {
 function resetPdfBoard() {
 	pdfDownloads.length = 0;
 	pdfImports.length = 0;
-	pdfIndexCalls.length = 0;
+	pdfGetFullTextCalls.length = 0;
 	pdfDownloadFail = null;
 }
 
@@ -183,16 +183,16 @@ const sandbox = {
 		DataDirectory: { dir: DATA_DIR },
 		DBConnection: StoreConn,
 		Prefs: { get: (k) => prefs[k.replace("extensions.zian.", "")], set: () => {} },
-		Fulltext: {
-			async getItemContent(id) {
+		// ⚠️ 只实现**核对过真实存在**的 API。
+		// Zotero 10 的 PDFWorker.getFullText(itemID, maxPages) 返回
+		// {text, extractedPages, totalPages}（见 omni.ja 的 xpcom/pdfWorker/manager.js）。
+		// 上一版这里桩的是 Zotero.Fulltext.getItemContent —— 那个方法**根本不存在**，
+		// 结果测试全绿、真机把所有 PDF 都误报成"扫描件"。
+		PDFWorker: {
+			async getFullText(id) {
+				pdfGetFullTextCalls.push(Number(id));
 				const t = pdfTexts.get(Number(id));
-				return t ? { text: t } : null;
-			},
-			async indexItems(ids) {
-				for (const id of (Array.isArray(ids) ? ids : [ids])) {
-					pdfIndexCalls.push(Number(id));
-					if (!pdfTexts.has(Number(id))) { pdfTexts.set(Number(id), PDF_BODY); }
-				}
+				return { text: t || "", extractedPages: t ? 3 : 0, totalPages: 3 };
 			},
 		},
 		Items: { get: (id) => attachments.get(Number(id)) || null },
@@ -212,6 +212,8 @@ const sandbox = {
 				const att = { id: id, libraryID: o.libraryID, isPDFAttachment: () => true,
 					async getFilePathAsync() { return stored; } };
 				attachments.set(id, att);
+				// 真实 PDF 一般有文字层：新导入的附件默认可抽出正文（扫描件用例会单独覆盖）
+				pdfTexts.set(att.id, PDF_BODY);
 				return att;
 			},
 		},
@@ -238,6 +240,8 @@ const zian = {
 	d: (m) => logs.push(String(m)),
 	joinPath: (dir, name) => String(dir).replace(/[\\/]+$/, "") + "\\" + name,
 	externalPath: (n) => path.join(PROFILE, n),
+	// 中间产物一律走 dataPath（= Zotero 数据目录下的 zian/，即 D 盘那份）
+	dataPath: (n) => path.join(DATA_DIR, "zian", n),
 	async fileExists(p) { return fs.existsSync(p); },
 	cbcExe: () => prefs.cbcExe || "C:\\Users\\hp\\.local\\bin\\cbc.cmd",
 	async runProcess(exe, args, timeoutMs) {
@@ -402,7 +406,9 @@ function goodSummary() {
 		check("素材走 --system-prompt-file", idx >= 0);
 		const sysFile = idx >= 0 ? lastCall.args[idx + 1] : "";
 		check("临时文件在调用时确实存在过、内容就是系统提示",
-			!!sysFile && sysFile.indexOf("zian-agent-tmp") >= 0, sysFile);
+			!!sysFile && String(sysFile).indexOf("tmp") >= 0, sysFile);
+		check("临时文件落在数据目录（D 盘），不在 C 盘 profile",
+			String(sysFile).indexOf(DATA_DIR) === 0 && String(sysFile).indexOf(PROFILE) !== 0, sysFile);
 		check("临时文件用完已删除（含全文，不能留在盘上）",
 			!!sysFile && !fs.existsSync(sysFile), sysFile);
 		check("命令行提示很短（不触发 2190 上限）",
@@ -450,8 +456,8 @@ function goodSummary() {
 		check("PDF 挂到了这篇论文条目下（用户要求论文下要有 PDF）",
 			pdfImports.length === 1 && pdfImports[0].parentItemID === it5.id,
 			JSON.stringify({ imported: pdfImports.map((x) => x.parentItemID), item: it5.id }));
-		check("挂上去的 PDF 被索引后才能取到全文", pdfIndexCalls.length >= 1,
-			JSON.stringify(pdfIndexCalls));
+		check("挂上去的 PDF 用 PDFWorker 抽了全文", pdfGetFullTextCalls.length >= 1,
+			JSON.stringify(pdfGetFullTextCalls));
 		eq(r.extract.metadata.length, 4, "抽取结果带回来了");
 		const row = await S.getPaper("KEYAAAA1");
 		check("八点总结写进库", row.summary.indexOf("## 1. 问题与场景定义") === 0);
@@ -531,14 +537,16 @@ function goodSummary() {
 			check("全文真的进了素材", mat.text.indexOf("完整正文内容") > 0, mat.text.slice(0, 120));
 		}
 
-		// ② 条目下有 PDF 但还没索引 → 让 Zotero 索引一次，再照样用全文
+		// ② 条目下有 PDF（此前从没索引过）→ 直接用 PDFWorker 抽全文
+		//    （**这就是原 bug 的场景**：老代码走索引读取，而那个方法不存在）
 		resetPdfBoard();
 		{
-			const att = mkPdfAttachment(9102, null);
+			const att = mkPdfAttachment(9103, PDF_BODY);
 			const it = itemFor("KEYEEEE5", { attachments: [att.id] });
 			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYEEEE5"));
-			eq(mat.source, "full_text", "未索引的附件先索引再用");
-			check("确实触发了索引", pdfIndexCalls.indexOf(9102) >= 0, JSON.stringify(pdfIndexCalls));
+			eq(mat.source, "full_text", "已有 PDF 直接抽全文（不需要索引）");
+			check("确实调用了 PDFWorker.getFullText",
+				pdfGetFullTextCalls.indexOf(9103) >= 0, JSON.stringify(pdfGetFullTextCalls));
 			eq(pdfDownloads.length, 0, "仍然不下载");
 		}
 
@@ -582,11 +590,13 @@ function goodSummary() {
 		resetPdfBoard();
 		await S.upsertPaper("KEYHHHH8", { title: "扫描件", id: "2501.00008", theme: "素材链" });
 		{
-			const realIndex = sandbox.Zotero.Fulltext.indexItems;
-			sandbox.Zotero.Fulltext.indexItems = async () => {};
+			// 模拟"扫描件"：PDF 拿到了，但抽不出文字层
+			const realGet = sandbox.Zotero.PDFWorker.getFullText;
+			sandbox.Zotero.PDFWorker.getFullText = async () => (
+				{ text: "", extractedPages: 0, totalPages: 9 });
 			const it = itemFor("KEYHHHH8");
 			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYHHHH8"));
-			sandbox.Zotero.Fulltext.indexItems = realIndex;
+			sandbox.Zotero.PDFWorker.getFullText = realGet;
 			eq(mat.text, "", "抽不出文字 → 判失败");
 			check("明确说是扫描件而不是悄悄编", /扫描件/.test(mat.reason || ""), mat.reason);
 			eq(pdfImports.length, 1, "但 PDF 仍然挂在条目下了");
@@ -784,7 +794,7 @@ function goodSummary() {
 	{
 		const fsMod = require("fs");
 		const pathMod = require("path");
-		const dir = pathMod.join(PROFILE, "zian-agent-tmp");
+		const dir = pathMod.join(DATA_DIR, "zian", "tmp");
 		const findPrompts = () => (fsMod.existsSync(dir)
 			? fsMod.readdirSync(dir).filter((n) => n.indexOf("kv") === 0) : []);
 
@@ -812,6 +822,68 @@ function goodSummary() {
 			fsMod.rmSync(pathMod.join(dir, left[0]), { force: true });
 		}
 		prefs.keepPrompt = false;
+	}
+
+
+	console.log("\n12) 依赖的 Zotero API：只能调用**核对过真实存在**的那些");
+	{
+		const fsMod = require("fs");
+		const pathMod = require("path");
+		const src = fsMod.readFileSync(
+			pathMod.join(__dirname, "chrome", "content", "zian-agent.js"), "utf8");
+		// 这一条就是 2026-09-28 的翻车原因：Zotero 10 没有 Fulltext.getItemContent，
+		// 而它被 try/catch 吞掉后统一报"可能是扫描件"，用户实测踩到 3 篇。
+		// 只看**代码**：注释里会解释这个历史坑，不能把注释也算进来
+		const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, "")
+			.split("\n").map((l) => l.replace(/(^|[^:])\/\/.*$/, "$1")).join("\n");
+		// 用带括号的形式匹配 = "真的把它当方法调用了"；
+		// API 自检那行只是把名字当**字符串**打印出来（故意展示"预期没有"），不算调用。
+		check("代码里不再**调用** Fulltext.getItemContent（Zotero 10 没有这个方法）",
+			codeOnly.indexOf("Fulltext.getItemContent(") < 0);
+		check("抽全文走 PDFWorker.getFullText（Zotero 自己索引时用的同一条路）",
+			src.indexOf("PDFWorker.getFullText") >= 0);
+		check("有 API 自检（启动时把「我在不在」写进诊断）",
+			/API 自检/.test(src) && /apiSelfCheck/.test(src));
+
+		// 缺 API 时必须说清是"接口不可用"，而不是伪装成"扫描件"
+		const realPW = sandbox.Zotero.PDFWorker;
+		delete sandbox.Zotero.PDFWorker;
+		const r = await A.pdfTextOf({ id: 999, isPDFAttachment: () => true });
+		sandbox.Zotero.PDFWorker = realPW;
+		check("PDFWorker 不可用时给出明确原因（不当成扫描件）",
+			/r.text === ""/.test("r.text === \"\"") && r.text === ""
+			&& /PDFWorker/.test(r.error || ""), JSON.stringify(r));
+
+		// PDFWorker 正常时能拿到文字与页数
+		const att = mkPdfAttachment(9201, PDF_BODY);
+		const got = await A.pdfTextOf(att);
+		check("正常路径返回全文", got.text.indexOf("完整正文内容") > 0, String(got.text).slice(0, 60));
+		eq(got.pages, 3, "页数带回来了（用于排查扫描件）");
+	}
+
+	console.log("\n13) 中间产物一律落在 D 盘数据目录（不写 C 盘 profile）");
+	{
+		const pathMod = require("path");
+		const agentSrc = require("fs").readFileSync(
+			pathMod.join(__dirname, "chrome", "content", "zian-agent.js"), "utf8");
+		const zianSrc = require("fs").readFileSync(
+			pathMod.join(__dirname, "chrome", "content", "zian.js"), "utf8");
+		check("下载副本走 dataPath（不是 externalPath/profile）",
+			/const dir = zian\.dataPath\("pdf"\)/.test(agentSrc)
+			&& agentSrc.indexOf('externalPath("zian-pdf")') < 0);
+		check("提示词临时文件也走 dataPath",
+			/const dir = zian\.dataPath\("tmp"\)/.test(agentSrc)
+			&& agentSrc.indexOf('externalPath("zian-agent-tmp")') < 0);
+		check("诊断文件与 arXiv 桥接文件也走 dataPath",
+			this === this && /dataPath\("zian-diag\.json"\)/.test(zianSrc)
+			&& /dataPath\("arxiv-request\.json"\)/.test(zianSrc)
+			&& /dataPath\("arxiv-result\.json"\)/.test(zianSrc));
+		// 真实行为：dataPath 解析到 Zotero 数据目录下 zian/ 子目录
+		const dp = zian.dataPath("pdf");
+		check("dataPath 落在数据目录的 zian 子目录里",
+			String(dp).indexOf(DATA_DIR) === 0 && String(dp).indexOf("zian") > 0, dp);
+		check("拿不到数据目录时才退回 profile（不会直接失效）",
+			/externalPath\(name\)/.test(zianSrc) && /拿不到 Zotero 数据目录/.test(zianSrc));
 	}
 
 	console.log("\n== 结果 ==");

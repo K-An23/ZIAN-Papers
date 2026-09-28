@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-28-fp5";
+const BUILD_TAG = "2026-09-28-fp6";
 
 var ZIAN = {
 	id: null,
@@ -286,6 +286,17 @@ var ZIAN = {
 
 		// 构建指纹：证明"正在跑的是哪份代码"，见 BUILD_TAG 的注释。
 		this.codeFingerprint();
+
+		// 依赖的 Zotero API 到底在不在（一行写进诊断）。见 apiSelfCheck 的注释：
+		// 上一版就是依赖了一个**不存在的方法**，静默失败后把所有 PDF 误报成"扫描件"。
+		try {
+			if (this.agent && this.agent.apiSelfCheck) {
+				this.agent.apiSelfCheck(this);
+			}
+		}
+		catch (e) {
+			this.d("API 自检失败: " + ((e && e.message) ? e.message : e));
+		}
 
 		// 三个一次性开关。**统一走 runOneShot：跑之前先把自己置回 false**，
 		// 这样"任务失败"或"跑一半被打断"最多只影响这一次，绝不会每次启动都重跑。
@@ -517,9 +528,8 @@ var ZIAN = {
 
 	flushDiag() {
 		try {
-			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
-			const sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
-			const path = dir + sep + "zian-diag.json";
+			// 诊断文件也放数据目录（D 盘），不再写 C 盘 profile —— 见 dataPath() 的说明。
+			const path = this.dataPath("zian-diag.json");
 			const data = JSON.stringify({ ts: Date.now(), lines: this._diag }, null, 2) + "\n";
 			// 优先用 Zotero.File（不依赖 IOUtils 全局）
 			try {
@@ -4101,6 +4111,33 @@ var ZIAN = {
 		}
 	},
 
+	/**
+	 * 插件自己的数据目录：**统一放在 Zotero 数据目录下**，不放 C 盘 profile。
+	 *
+	 * 为什么（2026-09-28 用户要求）：「下载副本或者任何的中间产物不要存到C盘，
+	 * 存在D盘的一个区域即可」。之前 zian-pdf / zian-agent-tmp / 桥接 json / 诊断文件
+	 * 都写在 profile（= C:\Users\hp\AppData\Roaming\...），一次批量总结能往 C 盘写几百 MB。
+	 *
+	 * 现在全部落在 `<Zotero 数据目录>/zian/`（本机 = `D:\zotero_data\zian`）——
+	 * 与插件自有库 `zian-store.sqlite` 同一处，用户找东西只有一个地方。
+	 * 拿不到数据目录时退回 profile（宁可临时写到 C 盘，也不能让功能直接失效），并如实记日志。
+	 */
+	dataPath(name) {
+		let base = "";
+		try {
+			base = (Zotero.DataDirectory && Zotero.DataDirectory.dir) || "";
+		}
+		catch (e) {
+			base = "";
+		}
+		if (base) {
+			return this.joinPath(this.joinPath(base, "zian"), name);
+		}
+		this.d("拿不到 Zotero 数据目录，临时退回 profile：" + name);
+		return this.externalPath(name);
+	},
+
+	/** profile 目录下的文件（只留给"插件脚本/后端桥接"这类历史路径用，业务中间产物走 dataPath） */
 	externalPath(name) {
 		try {
 			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
@@ -4195,10 +4232,10 @@ var ZIAN = {
 	 * 返回结果对象；失败时给的是**能读懂的原因**，不是"超时"。
 	 */
 	async runArxivOnce(action, payload, timeoutMs) {
-		const reqPath = this.externalPath("zian-arxiv-request.json");
-		const resPath = this.externalPath("zian-arxiv-result.json");
+		const reqPath = this.dataPath("arxiv-request.json");
+		const resPath = this.dataPath("arxiv-result.json");
 		if (!reqPath || !resPath) {
-			return { ok: false, error: "拿不到 profile 目录" };
+			return { ok: false, error: "拿不到插件数据目录" };
 		}
 		const ts = Date.now();
 		const body = Object.assign({ ts: ts, action: action }, payload || {});

@@ -491,7 +491,7 @@ var ZIANAgent = {
 			return { text: "", reason: "库里没有 pdf_url，也不是可识别的 arXiv id" };
 		}
 		// 下载到插件自己的目录（这一份只是中转；正式那份会进 Zotero storage）
-		const dir = zian.externalPath("zian-pdf");
+		const dir = zian.dataPath("pdf");   // 不放 C 盘 profile：见 zian.dataPath
 		try {
 			await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
 		}
@@ -530,8 +530,9 @@ var ZIANAgent = {
 		}
 		zian.d("[agent] PDF 已挂到条目 " + item.key + " 下（附件 #" + att.id + "）");
 
-		// 抽全文：先让 Zotero 索引这个 PDF，再读索引内容
-		let text = await this.indexedText(att);
+		// 抽全文：直接用 PDF worker（Zotero 自己索引时用的同一条路）
+		const got = await this.pdfTextOf(att);
+		const text = got.text || "";
 		let note = "";
 		if (text) {
 			// 只删下载用的临时副本；先确认附件那份文件确实在别处（防御性检查，绝不误删）
@@ -549,34 +550,44 @@ var ZIANAgent = {
 			}
 		}
 		else {
-			note = "PDF 已挂在条目下，但抽不出文字（可能是扫描件）；下载副本留在 " + tmp;
+			// 如实报真正的原因（别再一律说"扫描件"——第一次就是这么误报的）
+			note = "PDF 已挂在条目下，但没能抽出文字（" + (got.error || "未知原因")
+				+ "）；下载副本留在 " + tmp;
 		}
 		return { text: text, source: text ? "downloaded" : "none",
 			url: url, attachmentID: att.id, note: note };
 	},
 
-	/** 读某个附件的索引全文；没有索引就先索引一次（Zotero 自己抽的文字） */
-	async indexedText(att) {
-		try {
-			if (!att || !Zotero.Fulltext) {
-				return "";
+	/**
+	 * 启动时把"我依赖的 Zotero API 到底在不在"记进诊断文件。
+	 *
+	 * 为什么值得占一行：2026-09-28 的翻车就是因为依赖了一个**不存在的方法**
+	 * （Zotero.Fulltext.getItemContent），而它在 try/catch 里静默失败、测试又用桩把它实现了，
+	 * 结果真机上所有 PDF 都被误报成"扫描件"。自检一行就能在启动日志里当场看见。
+	 */
+	apiSelfCheck(zian) {
+		const has = (obj, path) => {
+			try {
+				const parts = path.split(".");
+				let cur = Zotero;
+				for (const p of parts) {
+					cur = cur && cur[p];
+				}
+				return typeof cur === "function" ? "有" : "**没有**";
 			}
-			let content = await Zotero.Fulltext.getItemContent(att.id);
-			let text = (content && content.text) ? String(content.text) : "";
-			if (text.trim()) {
-				return text;
+			catch (e) {
+				return "**取不到**";
 			}
-			// 刚挂上的 PDF 还没索引 → 让 Zotero 抽一次（这一步是本地 PDF 解析，不联网）
-			if (typeof Zotero.Fulltext.indexItems === "function") {
-				await Zotero.Fulltext.indexItems([att.id], { complete: true, ignoreErrors: true });
-				content = await Zotero.Fulltext.getItemContent(att.id);
-				text = (content && content.text) ? String(content.text) : "";
-			}
-			return text;
-		}
-		catch (e) {
-			return "";
-		}
+		};
+		const list = [
+			"PDFWorker.getFullText", "Attachments.downloadFile", "Attachments.importFromFile",
+			"Items.get", "Fulltext.indexItems",
+		];
+		const parts = list.map((p) => p + "=" + has(Zotero, p));
+		// Fulltext.getItemContent 是**已知不存在**的（就是它把上一版坑了）：出现才算异常
+		parts.push("Fulltext.getItemContent=" + has(Zotero, "Fulltext.getItemContent") + "(预期'没有')");
+		zian.d("[agent] Zotero API 自检：" + parts.join("，"));
+		return parts.join("，");
 	},
 
 	emsg(e) {
@@ -594,21 +605,53 @@ var ZIANAgent = {
 		return String(raw).slice(0, 200);
 	},
 
-	/** Zotero 自己抽的 PDF 全文（条目下挂了 PDF 附件时）；没索引过就先索引一次 */
-	async zoteroFullText(item) {
+	/**
+	 * 取某个 PDF 附件的全文。
+	 *
+	 * ⚠️⚠️ 2026-09-28 的真实事故（用户实际踩到，报"可能是扫描件"）：
+	 * 这里原来调的是 `Zotero.Fulltext.getItemContent(att.id)`，而
+	 * **Zotero 10 根本没有这个方法**（`Zotero.Fulltext` 的公开 API 只有
+	 * indexItems / canSearchContent / findTextInItems / getPages / setItemContent 等，
+	 * 没有 getItemContent —— 见 omni.ja 的 xpcom/fulltext.js）。于是每次调用都抛
+	 * TypeError，被 try/catch 吞掉 → 所有"下载成功"的论文都被误判成"抽不出文字（可能是扫描件）"。
+	 * 更糟的是**当时的测试用桩实现了这个不存在的方法**，所以测试全绿而真机全挂。
+	 * 教训：桩件只能实现**已经核对过真实存在**的 API。
+	 *
+	 * 现在用 Zotero 自己索引时用的那条路：
+	 *   `Zotero.PDFWorker.getFullText(itemID, maxPages)` → `{text, extractedPages, totalPages}`
+	 * （manager.js 的 pdf.getFulltext，本地解析 PDF，不联网）
+	 */
+	async pdfTextOf(att) {
+		if (!att || !att.id) {
+			return { text: "", error: "没有可用的 PDF 附件" };
+		}
 		try {
-			if (!item || !Zotero.Fulltext || typeof Zotero.Fulltext.getItemContent !== "function") {
-				return "";
+			if (!Zotero.PDFWorker || typeof Zotero.PDFWorker.getFullText !== "function") {
+				return { text: "", error: "Zotero.PDFWorker.getFullText 不可用（Zotero 版本不支持）" };
 			}
-			const att = this.pdfAttachmentOf(item);
-			if (!att) {
-				return "";
+			const r = await Zotero.PDFWorker.getFullText(att.id, null);
+			const text = (r && r.text) ? String(r.text) : "";
+			if (!text.trim()) {
+				return { text: "", error: "PDF 里没有文字层（抽到 "
+					+ ((r && r.extractedPages) || 0) + "/" + ((r && r.totalPages) || "?")
+					+ " 页）—— 可能是扫描件" };
 			}
-			return await this.indexedText(att);
+			return { text: text, pages: (r && r.totalPages) || 0,
+				extractedPages: (r && r.extractedPages) || 0 };
 		}
 		catch (e) {
+			return { text: "", error: "抽全文失败：" + this.emsg(e) };
+		}
+	},
+
+	/** Zotero 自己抽的 PDF 全文（条目下挂了 PDF 附件时） */
+	async zoteroFullText(item) {
+		const att = this.pdfAttachmentOf(item);
+		if (!att) {
 			return "";
 		}
+		const r = await this.pdfTextOf(att);
+		return r.text || "";
 	},
 
 	/**
@@ -829,7 +872,7 @@ var ZIANAgent = {
 		if (!(await zian.fileExists(cbc))) {
 			return { ok: false, error: "找不到 cbc：" + cbc + "（可在设置里改「AI 通道」）" };
 		}
-		const dir = zian.externalPath("zian-agent-tmp");
+		const dir = zian.dataPath("tmp");   // 提示词临时文件也放数据目录（D 盘）
 		let sysFile = null;
 		try {
 			await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
