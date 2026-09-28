@@ -129,11 +129,79 @@ var ZIANUI = {
 				+ (view ? "（主题视图 id=" + view.id + "，父容器="
 					+ (view.parentNode ? (view.parentNode.id || view.parentNode.tagName) : "?")
 					+ "，默认 hidden=" + view.hasAttribute("hidden") + "）" : "（主题视图未创建！）"));
+			// 装完稍等再量一次尺寸：刚插入时窗口可能还没完成布局，量出来是 0 会误判。
+			// 这一步的目标只有一个 —— 把"插进去了"和"看得见"分开。见 logGeometry 的说明。
+			try {
+				setTimeout(() => this.logGeometry(zian, win), 3000);
+			}
+			catch (e) {}
 			return true;
 		}
 		catch (e) {
 			zian.d("ZIANUI.install 失败: " + ((e && e.message) ? e.message : e));
 			return false;
+		}
+	},
+
+	/**
+	 * 界面自检：量一次真实几何尺寸并写进诊断文件。
+	 *
+	 * 为什么非要有这个：**"插进 DOM"与"用户看得见"是两件事**。
+	 * 元素插对了但宽高是 0（被 `hidden`、被样式吃掉、父容器没布局）在日志里
+	 * 和成功一模一样，而我拿不到截图 —— 只能靠尺寸说话：
+	 *   · 20x24 这种数字 = 真的渲染出来了
+	 *   · 0x0 = 插进去了但看不见（要修）
+	 * 所以每次启动都量一次，一行字就能区分这两种情况。
+	 *
+	 * 注意：进度条与主题视图**默认就是隐藏的**（按设计），它们量出 0x0 是正常的，
+	 * 所以只有"本该可见"的两个按钮会进告警。
+	 */
+	logGeometry(zian, win) {
+		try {
+			const doc = win.document;
+			const parts = [];
+			const bad = [];
+			// 应该始终可见的
+			const mustSee = ["zian-tb-summary", "zian-tb-theme"];
+			// 默认隐藏的（量到 0x0 属正常，只记录不告警）
+			const mayHide = ["zian-tb-progress-box", "zian-theme-view"];
+			for (const id of mustSee.concat(mayHide)) {
+				const el = doc.getElementById(id);
+				if (!el) {
+					parts.push(id + "=缺失");
+					if (mustSee.indexOf(id) >= 0) {
+						bad.push(id + "=缺失");
+					}
+					continue;
+				}
+				let w = -1;
+				let h = -1;
+				try {
+					const r = el.getBoundingClientRect();
+					w = Math.round(r.width);
+					h = Math.round(r.height);
+				}
+				catch (e) {}
+				const parent = el.parentNode
+					? (el.parentNode.id || el.parentNode.localName || el.parentNode.tagName || "?")
+					: "无父节点";
+				const hidden = el.hasAttribute("hidden") ? "(hidden)" : "";
+				parts.push(id + "=" + w + "x" + h + "@" + parent + hidden);
+				if (mustSee.indexOf(id) >= 0 && (w <= 0 || h <= 0)) {
+					bad.push(id + "=" + w + "x" + h);
+				}
+			}
+			const bar = doc.getElementById("zotero-items-toolbar");
+			zian.d("ZIANUI 界面自检：横栏子元素 " + (bar ? bar.children.length : "?") + " 个；"
+				+ parts.join("；"));
+			if (bad.length) {
+				zian.d("ZIANUI 界面自检：**本该可见的元素尺寸为 0 或缺失**（用户很可能看不到按钮）："
+					+ bad.join("、"));
+			}
+			zian.flushDiag();
+		}
+		catch (e) {
+			zian.d("ZIANUI 界面自检失败: " + ((e && e.message) ? e.message : e));
 		}
 	},
 

@@ -90,6 +90,20 @@ function makeEl(tag) {
 		},
 		addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); },
 		dispatch(t) { for (const fn of (this.listeners[t] || [])) { fn({}); } },
+		// 真 DOM 的 localName 是小写标签名（界面自检里用来报"插在哪个父元素下"）
+		get localName() { return String(this.tagName).toLowerCase(); },
+		// 尺寸可控：默认 26x24（像个按钮），测试要模拟"插进去但宽高为 0"时改 _rect。
+		// hidden 元素在真 DOM 里量出来就是 0x0（不参与布局），桩件也必须这样，
+		// 否则"默认隐藏的进度条/主题视图"会被量成 26x24，自检结论就没意义了。
+		getBoundingClientRect() {
+			if (this._rect) {
+				return { width: this._rect.width, height: this._rect.height };
+			}
+			if (this.hasAttribute("hidden")) {
+				return { width: 0, height: 0 };
+			}
+			return { width: 26, height: 24 };
+		},
 		querySelector(sel) { return this._find(sel); },
 		// 断言用：把一棵子树里的文字全收集起来（真 DOM 里没有这个方法，仅测试桩需要）
 		_findAll(pred, out) {
@@ -538,6 +552,36 @@ const zian = {
 		check("状态行说明这是本地聚合、没调模型",
 			/本地聚合/.test(doc4.getElementById("zian-theme-status").getAttribute("value")),
 			doc4.getElementById("zian-theme-status").getAttribute("value"));
+	}
+
+	console.log("\n10) 界面自检：把\"插进去了\"和\"看得见\"分开");
+	{
+		const { d, w } = mkWin();
+		logs.length = 0;
+		UI.logGeometry(zian, w);
+		const line = logs.find((l) => l.indexOf("ZIANUI 界面自检：横栏子元素") >= 0);
+		check("自检写出一行几何信息", !!line, JSON.stringify(logs));
+		check("两个按钮都量出了非零尺寸（26x24）",
+			/zian-tb-summary=26x24@zotero-items-toolbar/.test(line || "")
+			&& /zian-tb-theme=26x24@zotero-items-toolbar/.test(line || ""), String(line).slice(0, 200));
+		check("默认隐藏的进度条与主题视图标注为 hidden",
+			/progress-box=0x0@zotero-items-toolbar\(hidden\)/.test(line || "")
+			&& /zian-theme-view=0x0@zotero-items-pane-container\(hidden\)/.test(line || ""),
+			String(line).slice(0, 300));
+		check("都插在横栏里（父元素 id 正确）",
+			(line || "").indexOf("@zotero-items-toolbar") >= 0);
+		check("尺寸正常时**不**报警",
+			!logs.some((l) => l.indexOf("本该可见的元素尺寸为 0") >= 0), JSON.stringify(logs));
+
+		// 模拟"插进去了但看不见"：把主题趋势按钮的尺寸改成 0
+		const b = d.getElementById("zian-tb-theme");
+		b._rect = { width: 0, height: 0 };
+		logs.length = 0;
+		UI.logGeometry(zian, w);
+		check("元素尺寸为 0 时**明确报警**（这是我看不到截图时的唯一线索）",
+			logs.some((l) => l.indexOf("本该可见的元素尺寸为 0") >= 0 && l.indexOf("zian-tb-theme=0x0") >= 0),
+			JSON.stringify(logs));
+		b._rect = { width: 26, height: 24 };
 	}
 
 	console.log("\n6) 卸载把插进去的东西都拆掉");
