@@ -1,5 +1,55 @@
 # 变更记录
 
+## 2026-09-28: Zotero 插件 v0.20.2 —— 修「cbc 秒退、输出为空」+ 零额度通道自检
+
+用户第二次实测的失败样例：「共 3 篇，成功 0，失败 3，耗时 0.0 分钟」，
+每篇都是「cbc 退出码 0，输出为空」。诊断文件显示：素材已经正常（提示 30820 / 23258 / 61022 字符，
+说明 PDF 全文抽取这一环已经修好），但 cmd.exe 在 **36 毫秒**内就退出了。
+
+### 真因：又是"接口契约没核对"——`Internal.subprocess` 只回 stdout
+`zian.runProcess` 原来用 `Zotero.Utilities.Internal.subprocess()`，而它
+（`omni.ja` 的 `xpcom/utilities_internal.js`）实现是：
+
+```js
+let result = "";
+while (str = await proc.stdout.readString()) { result += str; }
+return result;            // ← 只有 stdout 一个字符串
+```
+
+它**不返回退出码、也不给 stderr**。而我在 `runProcess` 里把 `code` **写死成 0**
+（`then((out) => ({ code: 0, out: ... }))`）—— 所以那句"退出码 0"是假的；
+cbc.cmd 真正写在 stderr 上的报错被整段丢弃，只剩"输出为空"这种没法排查的信息。
+
+### 改法
+1. `runProcess` 直接用 Gecko 的 `Subprocess.sys.mjs`：显式开 `stdout`/`stderr` 两个管道、
+   `stdin: "ignore"`，**并发读完两个管道**（只读一个会因缓冲区写满而死锁），
+   并读回**真实 exitCode**。老接口只保留为兜底，且兜底时必须**如实说明**
+   「拿不到 stderr 与退出码」，不再假装成功。
+2. 失败时把**全部线索**写进诊断：真实退出码 + stderr（前 400 字符）+ 脱敏后的命令行。
+3. cbc 参数里 `--tools ""` 改成 `--tools=`：语义等价，但**不留空 argv 元素**
+   （Gecko 拼 Windows 命令行时对空参数的处理没保证 —— 秒退那事它也有嫌疑）。实测可解析。
+4. **新增零额度通道自检** `ZIAN.testCbcChannel()`，三步全都不调用模型：
+   | 步骤 | 检查什么 |
+   |---|---|
+   | ① `cbc --version` | 能不能启动、能不能收到 stdout、退出码是不是真的 |
+   | ② 故意给一个不存在的参数 | 失败路径**看不看得见**（应当非零退出且 stderr 有话说） |
+   | ③ `cbc --help`（12.8 KB） | 大输出会不会被截断（和一次真实总结的量级相当） |
+   入口有两个：偏好 `extensions.zian.onceTestCbc=true`（启动时跑一次，跑完自复位），
+   以及工具菜单「ZIAN：状态概况」对话框里的那段。真机实测结果：
+   ```
+   [cbc 自检 1/2] 退出码=0，stdout="2.158.0"，stderr=(空)
+   [cbc 自检 2/2] 故意用错参数 → 退出码=1，stderr="error: unknown option '--this-flag-does-not-exist'"
+   [cbc 自检 3/3] --help 输出 12816 字符（退出码 0）
+   [cbc 自检] 结论：通道正常（能启动、能收 stdout、失败也看得见），耗时 5s
+   ```
+
+### 测试
+`decouple_test.js` 86 → 99 项：新增"子进程契约"一节 —— 成功路径三样都要有、
+`stdout` 为空时**仍要拿到 stderr**、非零退出码如实返回、兜底路径不假装成功、
+自检三步的判定（含"失败信息收不到"要判为通道异常）。
+
+**已经失败的那 3 篇不用重新下载**：PDF 已挂在条目下，重跑走"已有 PDF → 抽全文"这条路。
+
 ## 2026-09-28: Zotero 插件 v0.19.0 —— 修「抽不出 PDF 文字」的真因 + 中间产物全部搬到 D 盘
 
 ### 真因：调了一个**不存在的 Zotero API**（用户实测踩到 3 篇）

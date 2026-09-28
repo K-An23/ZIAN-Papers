@@ -204,7 +204,51 @@ const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(
 **中转副本不是"最终那份"**：正式那份是 `importFromFile` 复制进 Zotero storage 的附件
 （永久保留、论文下可见），中转副本在附件确认存在后才删。
 
+#### 跑外部进程必须拿到 stderr 与真实退出码（v0.20.2 的教训）
+
+**不要用 `Zotero.Utilities.Internal.subprocess()` 当作主力** —— 它的实现（`xpcom/utilities_internal.js`）
+只把 stdout 拼成字符串返回：
+
+```js
+let result = "";
+while (str = await proc.stdout.readString()) { result += str; }
+return result;      // 没有退出码、没有 stderr
+```
+
+2026-09-28 的第二次翻车就是它：`runProcess` 把 `code` **写死成 0**，
+cbc.cmd 写在 stderr 上的真话被丢掉，用户看到的只有「cbc 退出码 0，输出为空」+ 36 毫秒返回，
+完全没法排查。现在的实现（`ZIAN.runProcess` → `_runProcessReal`）：
+
+```js
+const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+const proc = await Subprocess.call({ command: exe, arguments: args,
+                                     stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+// ⚠️ 两个管道必须**并发**读：只读一个，另一个写满缓冲区就死锁（--help 有 12.8 KB）
+await Promise.all([drain(proc.stdout, ...), drain(proc.stderr, ...)]);
+const { exitCode } = await proc.wait();
+```
+
+四条永久规则：
+1. **退出码必须是子进程真实给的**，绝不硬编码；拿不到就返回 -1 并说明。
+2. **stderr 必须捕获**，失败时连同命令行一起写进诊断。
+3. **兜底路径要如实降级**（"拿不到 stderr 与退出码"），不许假装成功。
+4. **别给子进程留空 argv 元素**：`--tools ""` 改成 `--tools=`（语义等价，实测可解析）。
+
+#### 零额度通道自检：`ZIAN.testCbcChannel()`（v0.20.2）
+
+"cbc 通不通"以前只能花额度去试。现在有三步**不调用模型**的检查（启动时可用
+pref `extensions.zian.onceTestCbc=true` 跑一次，也可以从「状态概况」对话框里看）：
+
+| 步骤 | 命令 | 检查什么 |
+|---|---|---|
+| ① | `cbc --version` | 能启动 / 能收 stdout / 退出码是真的 |
+| ② | `cbc -p --this-flag-does-not-exist x` | **失败路径看不看得见**（应非零退出 + stderr 有原因） |
+| ③ | `cbc --help`（12.8 KB） | 大输出会不会被截断（量级与一次真实总结相当） |
+
+真机实测全部通过（见 CHANGELOG v0.20.2）。**以后改这条链路，先跑自检再花额度。**
+
 #### 怎么把长素材喂给 cbc（实测结论，别改回去）
+
 
 `.probe-omni/probe-cbc-*.py` 里三次实测：
 
