@@ -70,6 +70,14 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			lines.push("PathUtils unavailable");
 		}
 
+		// 插件自有库（zian-store）必须**先**加载：zian.js 的展示/编辑/笔记
+		// 全部改成读写这个库，加载顺序反了的话首次渲染会取不到 ZIANStore。
+		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian-store.js", ctx);
+		lines.push("zian-store.js loaded; typeof ctx.ZIANStore=" + (typeof ctx.ZIANStore));
+		if (!ctx.ZIANStore) {
+			throw new Error("zian-store.js 未导出 ZIANStore 对象");
+		}
+
 		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian.js", ctx);
 		lines.push("zian.js loaded; typeof ctx.ZIAN=" + (typeof ctx.ZIAN));
 		if (!ctx.ZIAN) {
@@ -125,6 +133,14 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 		}
 		catch (_) {}
 	}
+
+	// 关掉自有库连接（不 await：shutdown 是同步契约，连接也会随进程结束释放）
+	try {
+		if (typeof ZIANStore !== "undefined" && ZIANStore && ZIANStore.close) {
+			ZIANStore.close();
+		}
+	}
+	catch (e) {}
 
 	try {
 		if (chromeHandle) {
