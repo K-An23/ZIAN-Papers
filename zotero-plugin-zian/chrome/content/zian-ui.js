@@ -451,6 +451,48 @@ var ZIANUI = {
 
 	/* ------------------------------------------------------------ 主题趋势视图 */
 
+	/**
+	 * 面板的位置与手感：**照 Zotero Graph View（zoterostyle）的做法** —— 这不是猜的，
+	 * 是从本机装的 `zoterostyle@polygon.org.xpi` 里读出来的（`chrome/content/scripts/zoterostyle.js`
+	 * 的 `createContainer()`）：
+	 *
+	 *   · 挂在论文列表**下方**（它是 `mainNode.append(container)`，mainNode = `#item-tree-main`）；
+	 *     我们挂在 `#zotero-items-pane-container` 的**末尾** —— 位置一样在列表下面，
+	 *     但比挂在动态生成的 `#item-tree-main` 稳（那个节点会被虚拟表格重建，可能把面板一起清掉）。
+	 *     论文列表是 `flex="1"`，会自动让出高度。
+	 *   · 顶部一条**可拖拽的 resizer**（`cursor: ns-resize`），高度存 pref，下次打开还在；
+	 *   · 拖动时**先把内容藏起来**再改高度 —— 每帧重排整块内容会明显卡顿
+	 *     （Graph View 的做法是拖动期间 `frame.style.display = "none"`）。
+	 *
+	 * 另外，面板里**只显示当前主题**。以前是"左边一列 26 个主题的清单 + 右边详情"，
+	 * 有两个问题：每次渲染都要把全部主题读一遍（这是"不丝滑"的主因），
+	 * 而且不是用户要的东西 —— 用户原话：「主题趋势以及数据集统计应该是在当前的主题下，
+	 * 而不是展示所有」。现在作用域跟「AI 总结」完全一致：**当前打开的文件夹（或其子树）**。
+	 */
+
+	MIN_H: 140,
+	MAX_H: 900,
+	DEF_H: 300,
+	/** 每个统计组最多列出多少项（其余折叠成一行说明） */
+	TOP_N: 12,
+	/** 年份趋势最多显示多少年 */
+	YEAR_N: 14,
+
+	/** 面板高度：优先用上次拖拽存下的 pref */
+	panelHeight() {
+		let h = 0;
+		try {
+			h = parseInt(Zotero.Prefs.get("extensions.zian.panelHeight"), 10) || 0;
+		}
+		catch (e) {
+			h = 0;
+		}
+		if (!h) {
+			return this.DEF_H;
+		}
+		return Math.max(this.MIN_H, Math.min(this.MAX_H, h));
+	},
+
 	ensureThemeView(zian, win) {
 		const doc = win.document;
 		if (doc.getElementById("zian-theme-view")) {
@@ -463,22 +505,51 @@ var ZIANUI = {
 				+ " itemsPane=" + (itemsPane ? "有" : "无") + "），跳过");
 			return null;
 		}
+
 		const view = doc.createXULElement("vbox");
 		view.id = "zian-theme-view";
 		view.setAttribute("hidden", "true");
-		// 固定高度：显示时论文列表（flex=1）自动让出空间，隐藏时完全不影响布局
-		view.style.height = "320px";
-		view.style.minHeight = "140px";
-		view.style.borderBottom = "1px solid rgba(128,128,128,0.35)";
+		view.style.height = this.panelHeight() + "px";
+		view.style.minHeight = this.MIN_H + "px";
+		view.style.borderTop = "1px solid rgba(128,128,128,0.35)";
+
+		// 拖拽条：视觉上是 1 条细线，热区 6px（1px 太难抓，Graph View 也是 1px）
+		const rz = doc.createXULElement("hbox");
+		rz.id = "zian-theme-resizer";
+		rz.setAttribute("align", "center");
+		rz.setAttribute("pack", "center");
+		rz.style.height = "6px";
+		rz.style.cursor = "ns-resize";
+		const rzLine = doc.createXULElement("hbox");
+		rzLine.style.width = "46px";
+		rzLine.style.height = "2px";
+		rzLine.style.borderRadius = "2px";
+		rzLine.style.background = "rgba(128,128,128,0.45)";
+		rzLine.style.transition = "background .18s linear";
+		rz.appendChild(rzLine);
+		rz.addEventListener("mousedown", (ev) => this.startResize(zian, win, ev));
+		rz.addEventListener("mouseover", () => { rzLine.style.background = "rgba(90,150,220,0.95)"; });
+		rz.addEventListener("mouseout", () => { rzLine.style.background = "rgba(128,128,128,0.45)"; });
 
 		const bar = doc.createXULElement("hbox");
 		bar.setAttribute("align", "center");
-		bar.style.padding = "4px 8px";
-		bar.style.borderBottom = "1px solid rgba(128,128,128,0.25)";
+		bar.style.padding = "2px 8px 4px";
+		bar.style.minHeight = "0";
 		const title = doc.createXULElement("label");
 		title.id = "zian-theme-title";
-		title.setAttribute("value", "ZIAN 主题趋势");
+		title.setAttribute("value", "主题趋势");
 		title.style.fontWeight = "600";
+		// 主题选择器：**只在当前区域解析出多个主题时才显示**（例如停在 ZIAN-Papers 根上）。
+		// 用 toolbarbutton+menupopup（与横栏那个「AI 总结」下拉同一套，实测可用），
+		// 不用 XUL menulist（新版 Gecko 对它支持不稳）。
+		const picker = doc.createXULElement("toolbarbutton");
+		picker.id = "zian-theme-picker";
+		picker.setAttribute("type", "menu");
+		picker.setAttribute("wantdropmarker", "true");
+		picker.setAttribute("label", "主题");
+		picker.setAttribute("hidden", "true");
+		picker.className = "zotero-tb-button";
+		picker.style.maxWidth = "260px";
 		const spacer = doc.createXULElement("spacer");
 		spacer.setAttribute("flex", "1");
 		const mkBtn = (id, label, fn) => {
@@ -497,7 +568,7 @@ var ZIANUI = {
 		};
 		const bGen = mkBtn("zian-theme-gen", "生成/重写调研报告（agent）",
 			() => this.generateReport(zian, win));
-		const bStats = mkBtn("zian-theme-stats", "重算数据集统计",
+		const bStats = mkBtn("zian-theme-stats", "重算统计",
 			() => this.recomputeStats(zian, win));
 		const bCopy = mkBtn("zian-theme-copy", "复制报告", () => this.copyReport(zian, win));
 		const bExport = mkBtn("zian-theme-export", "导出 Markdown",
@@ -507,45 +578,83 @@ var ZIANUI = {
 		status.id = "zian-theme-status";
 		status.style.fontSize = "11px";
 		status.style.opacity = "0.75";
-		for (const el of [title, spacer, status, bStats, bCopy, bExport, bGen, bClose]) {
+		status.style.marginRight = "6px";
+		for (const el of [title, picker, spacer, status, bStats, bCopy, bExport, bGen, bClose]) {
 			bar.appendChild(el);
 		}
 
-		const body = doc.createXULElement("hbox");
+		const body = doc.createXULElement("vbox");
+		body.id = "zian-theme-body";
 		body.setAttribute("flex", "1");
+		body.style.overflow = "auto";
+		body.style.padding = "2px 10px 10px";
 		body.style.minHeight = "0";
-		const left = doc.createXULElement("vbox");
-		left.id = "zian-theme-list";
-		left.style.width = "230px";
-		left.style.overflow = "auto";
-		left.style.borderRight = "1px solid rgba(128,128,128,0.25)";
-		const right = doc.createXULElement("vbox");
-		right.id = "zian-theme-body";
-		right.setAttribute("flex", "1");
-		right.style.overflow = "auto";
-		right.style.padding = "6px 10px";
-		body.appendChild(left);
-		body.appendChild(right);
 
+		view.appendChild(rz);
 		view.appendChild(bar);
 		view.appendChild(body);
-		container.insertBefore(view, itemsPane);
+		// 追加到容器末尾 = 论文列表**下方**（用户：展示要在最下面，像 Graph View）
+		container.appendChild(view);
+		zian.d("ZIANUI：主题视图已挂到论文列表下方（父容器=" + (container.id || container.tagName)
+			+ "，高度=" + view.style.height + "）");
 		return view;
+	},
+
+	/** 拖拽改高度：拖动期间藏内容（避免每帧重排），松手存 pref */
+	startResize(zian, win, ev) {
+		const doc = win.document;
+		const view = doc.getElementById("zian-theme-view");
+		const body = doc.getElementById("zian-theme-body");
+		if (!view) {
+			return;
+		}
+		try {
+			ev.preventDefault();
+		}
+		catch (e) {}
+		const startY = ev.clientY;
+		const rect = view.getBoundingClientRect ? view.getBoundingClientRect() : { height: 0 };
+		const startH = rect && rect.height ? rect.height : this.panelHeight();
+		if (body) {
+			body.style.visibility = "hidden";
+		}
+		const move = (e) => {
+			const h = Math.round(Math.max(this.MIN_H,
+				Math.min(this.MAX_H, startH + (startY - e.clientY))));
+			view.style.height = h + "px";
+		};
+		const up = () => {
+			try {
+				doc.removeEventListener("mousemove", move, true);
+				doc.removeEventListener("mouseup", up, true);
+			}
+			catch (e) {}
+			if (body) {
+				body.style.visibility = "";
+			}
+			try {
+				Zotero.Prefs.set("extensions.zian.panelHeight",
+					parseInt(view.style.height, 10) || this.DEF_H);
+			}
+			catch (e) {}
+			try {
+				zian.d("主题视图高度已保存：" + view.style.height);
+			}
+			catch (e) {}
+		};
+		doc.addEventListener("mousemove", move, true);
+		doc.addEventListener("mouseup", up, true);
 	},
 
 	async toggleThemeView(zian, win, force) {
 		const view = this.ensureThemeView(zian, win);
 		if (!view) {
-			zian.alert(win, "无法在论文区上方创建主题视图（Zotero 的 DOM 结构与预期不同）。");
+			zian.alert(win, "无法在论文列表下方创建主题视图（Zotero 的 DOM 结构与预期不同）。");
 			return;
 		}
 		const show = (force === undefined) ? view.hasAttribute("hidden") : !!force;
 		if (show) {
 			view.removeAttribute("hidden");
-			try {
-				view.focus();
-			}
-			catch (e) {}
 			await this.renderThemeView(zian, win);
 		}
 		else {
@@ -553,135 +662,405 @@ var ZIANUI = {
 		}
 	},
 
-	/** 渲染左侧主题清单 + 右侧内容（默认选第一个主题） */
-	async renderThemeView(zian, win) {
+	/** 清空一个节点（面板每次重渲染都从零开始，避免残留旧内容） */
+	clearNode(el) {
+		while (el && el.firstChild) {
+			el.removeChild(el.firstChild);
+		}
+	},
+
+	/**
+	 * **当前主题作用域**：与「AI 总结」的规则一致 —— 当前打开的文件夹（含子树）。
+	 *
+	 * 依次尝试：
+	 *   1. 当前选中的集合（必须在 ZIAN-Papers 作用域内）：
+	 *      · 它本身是叶子文件夹 → 就是它（`A/B/C` → `A·B·C`）
+	 *      · 它是中间层 → 取子树里所有叶子主题
+	 *   2. 没选中集合 → 用当前列表中选中条目所属的主题
+	 *   3. 都没有 → 整个作用域里的主题（此时面板会显示选择器，仍是一次只看一个主题）
+	 * 返回 { themes, source, area }
+	 */
+	async themeScopeFor(zian) {
+		const ZP = Zotero.getActiveZoteroPane ? Zotero.getActiveZoteroPane() : null;
+		const root = zian.resolveScope();
+		const idx = await zian.refreshCollectionIndex();
+		const allowed = root && idx ? zian.scopeIDs(root) : null;
+		const rootName = root ? String(root.name) : "";
+
+		const leavesUnder = (cid) => {
+			const out = [];
+			const stack = [cid];
+			let guard = 0;
+			while (stack.length && guard++ < 5000) {
+				const cur = stack.pop();
+				const kids = idx.children.get(cur) || [];
+				if (!kids.length) {
+					const chain = zian.chainOf(cur, idx) || [];
+					const names = (rootName && String(chain[0]) === rootName) ? chain.slice(1) : chain;
+					if (names.length) {
+						out.push(names.join("·"));
+					}
+					continue;
+				}
+				for (const k of kids) {
+					stack.push(k);
+				}
+			}
+			return Array.from(new Set(out)).sort((a, b) => String(a).localeCompare(String(b), "zh"));
+		};
+
+		// 1) 当前选中的集合
+		let col = null;
+		try {
+			col = (ZP && ZP.getSelectedCollection) ? ZP.getSelectedCollection() : null;
+		}
+		catch (e) {
+			col = null;
+		}
+		if (col && col.id && allowed && idx && allowed.has(col.id)) {
+			const chain = zian.chainOf(col.id, idx) || [];
+			const names = (rootName && String(chain[0]) === rootName) ? chain.slice(1) : chain;
+			const area = names.length ? names.join("/") : rootName;
+			const kids = (idx.children.get(col.id) || []);
+			if (!kids.length && names.length) {
+				return { themes: [names.join("·")], source: "当前文件夹", area: area };
+			}
+			const leaves = leavesUnder(col.id);
+			if (leaves.length) {
+				return { themes: leaves, source: "当前文件夹子树", area: area || rootName };
+			}
+		}
+
+		// 2) 当前选中条目所属的主题
+		let themes = [];
+		try {
+			const sel = (ZP && ZP.getSelectedItems) ? (ZP.getSelectedItems() || []) : [];
+			for (const it of sel) {
+				if (!it || !it.isRegularItem || !it.isRegularItem()) {
+					continue;
+				}
+				for (const t of zian.computeThemes(it)) {
+					themes.push(t);
+				}
+			}
+			themes = Array.from(new Set(themes)).sort((a, b) => String(a).localeCompare(String(b), "zh"));
+		}
+		catch (e) {
+			themes = [];
+		}
+		if (themes.length) {
+			return { themes: themes, source: "当前选中条目", area: "" };
+		}
+
+		// 3) 整个作用域（面板会显示主题选择器；仍然一次只看一个主题的统计）
+		const all = root && allowed ? leavesUnder(root.id) : [];
+		return { themes: all, source: "整个作用域", area: rootName };
+	},
+
+	/** 主题选择器（只在候选多于一个时显示） */
+	setThemeChoices(zian, win, themes, current) {
 		const doc = win.document;
-		const list = doc.getElementById("zian-theme-list");
-		const body = doc.getElementById("zian-theme-body");
-		if (!list || !body) {
+		const p = doc.getElementById("zian-theme-picker");
+		if (!p) {
 			return;
 		}
-		const clear = (el) => {
-			while (el.firstChild) {
-				el.removeChild(el.firstChild);
+		while (p.firstChild) {
+			p.removeChild(p.firstChild);
+		}
+		const pop = doc.createXULElement("menupopup");
+		for (const t of themes) {
+			const mi = doc.createXULElement("menuitem");
+			mi.setAttribute("label", t);
+			mi.setAttribute("type", "radio");
+			if (t === current) {
+				mi.setAttribute("checked", "true");
 			}
-		};
-		clear(list);
-		clear(body);
+			mi.addEventListener("command", () => {
+				this._selected = t;
+				this.setThemeChoices(zian, win, themes, t);
+				const tt = doc.getElementById("zian-theme-title");
+				if (tt) {
+					tt.setAttribute("value", "主题趋势 · " + t);
+				}
+				this.renderThemeDetail(zian, win, t);
+			});
+			pop.appendChild(mi);
+		}
+		p.appendChild(pop);
+		p.setAttribute("label", "主题："
+			+ String(current || "").slice(0, 24));
+		if (themes.length > 1) {
+			p.removeAttribute("hidden");
+		}
+		else {
+			p.setAttribute("hidden", "true");
+		}
+	},
+
+	async renderThemeView(zian, win) {
+		const doc = win.document;
+		const body = doc.getElementById("zian-theme-body");
+		if (!body) {
+			return;
+		}
+		this.clearNode(body);
+		const title = doc.getElementById("zian-theme-title");
 		if (!zian.storeReady()) {
 			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
 				"插件自有库不可用。"));
 			return;
 		}
-		let rows = [];
-		let counts = new Map();
+		let ctx = null;
 		try {
-			const themes = await zian.store.themes();
-			counts = await zian.store.countByTheme();
-			rows = themes.map((t) => ({
-				theme: t.theme,
-				analysis: t.analysis || "",
-				stats: t.stats || "",
-				statsAt: t.statsAt || "",
-				paperCount: t.paperCount || 0,
-				keywords: zian.parseKeywords(t.keywords),
-			}));
-			const have = new Set(rows.map((r) => r.theme));
-			for (const [theme, n] of counts) {
-				if (!have.has(theme)) {
-					rows.push({ theme: theme, analysis: "", stats: "", paperCount: n, keywords: [] });
-				}
+			ctx = await this.themeScopeFor(zian);
+		}
+		catch (e) {
+			zian.d("themeScopeFor 失败: " + ((e && e.message) ? e.message : e));
+		}
+		const themes = (ctx && ctx.themes) || [];
+		if (!themes.length) {
+			if (title) {
+				title.setAttribute("value", "主题趋势");
 			}
-			rows.sort((a, b) => String(a.theme).localeCompare(String(b.theme), "zh"));
+			this.setThemeChoices(zian, win, [], "");
+			body.appendChild(this.html(doc, "div",
+				"font-size:12px;opacity:0.8;line-height:1.7;",
+				"当前区域里没有识别到主题。\n"
+				+ "主题 = ZIAN-Papers 下**叶子文件夹**的路径（例如 ZIAN-Papers/DPO/免参考与margin"
+				+ " → `免参考与margin`）。请在上面点开某个主题文件夹，"
+				+ "或者选中该主题下的一篇论文再点「主题趋势」。"));
+			return;
+		}
+		this._choices = themes;
+		const current = (this._selected && themes.indexOf(this._selected) >= 0)
+			? this._selected : themes[0];
+		this._selected = current;
+		this.setThemeChoices(zian, win, themes, current);
+		if (title) {
+			title.setAttribute("value", "主题趋势 · " + current);
+		}
+		zian.d("主题视图：作用域=" + ((ctx && ctx.source) || "?")
+			+ (ctx && ctx.area ? "（" + ctx.area + "）" : "")
+			+ "，候选主题 " + themes.length + " 个，当前显示「" + current + "」");
+		await this.renderThemeDetail(zian, win, current);
+		return ctx;
+	},
+
+	/** 只读当前主题 -> 详情图表（本地聚合，0 次模型调用） */
+	async renderThemeDetail(zian, win, theme) {
+		const doc = win.document;
+		const body = doc.getElementById("zian-theme-body");
+		if (!body) {
+			return;
+		}
+		this.clearNode(body);
+		this._selected = theme;
+		let rows = [];
+		let meta = null;
+		try {
+			rows = await zian.store.papersByTheme(theme);
+			meta = await zian.store.getTheme(theme);
 		}
 		catch (e) {
 			body.appendChild(this.html(doc, "div", "font-size:12px;color:#c60;",
 				"读主题失败：" + ((e && e.message) ? e.message : e)));
 			return;
 		}
-		if (!rows.length) {
-			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
-				"自有库里还没有主题数据。"));
-			return;
-		}
-		this._rows = rows.slice(0, this.THEME_LIMIT);
-		let selected = this._selected && this._rows.some((r) => r.theme === this._selected)
-			? this._selected : this._rows[0].theme;
-		for (const r of this._rows) {
-			const item = this.html(doc, "div",
-				"padding:4px 8px;cursor:pointer;font-size:12px;display:flex;gap:6px;"
-				+ "justify-content:space-between;"
-				+ (r.theme === selected ? "background:rgba(60,120,200,0.18);font-weight:600;" : ""),
-				null);
-			item.appendChild(this.html(doc, "span", "word-break:break-word;", r.theme));
-			const n = counts.has(r.theme) ? counts.get(r.theme) : r.paperCount;
-			item.appendChild(this.html(doc, "span", "opacity:0.6;font-size:11px;flex:none;",
-				nt(r.analysis) + " · " + n + " 篇"));
-			item.addEventListener("click", () => {
-				this._selected = r.theme;
-				this.renderThemeView(zian, win);
-			});
-			list.appendChild(item);
-		}
-		this._selected = selected;
-		this.renderThemeDetail(zian, win, selected);
-		return rows;
+		this._meta = meta || null;
 
-		function nt(s) {
-			return s ? Math.round(String(s).length / 1000) + "k" : "无报告";
+		let stats = null;
+		if (zian.agent && zian.agent.themeStats) {
+			try {
+				stats = await zian.agent.themeStats(zian, theme, rows);
+			}
+			catch (e) {
+				zian.d("themeStats 失败（图表退化为空）: " + ((e && e.message) ? e.message : e));
+			}
+		}
+
+		// ① 概览
+		const report = (meta && meta.analysis) ? String(meta.analysis) : "";
+		const nPapers = rows.length;
+		const nSum = stats ? stats.withSummary : 0;
+		const nExt = stats ? stats.withExtract : 0;
+		const years = this.yearCounts(rows);
+		const span = years.length ? (years[0][0] + "–" + years[years.length - 1][0]) : "无年份";
+		body.appendChild(this.html(doc, "div",
+			"font-size:12px;opacity:0.85;margin:4px 0 8px;",
+			"论文 " + nPapers + " 篇 · 有八点精读 " + nSum + " 篇 · 有结构化抽取 " + nExt
+			+ " 篇 · 年份 " + span
+			+ (meta && meta.statsAt
+				? " · 统计生成于 " + String(meta.statsAt).slice(0, 19).replace("T", " ") : "")));
+
+		// ② 年份趋势（从左到右 = 从早到晚）
+		if (years.length) {
+			body.appendChild(this.sectionTitle(doc, "年份趋势（每年论文数）"));
+			body.appendChild(this.yearChart(zian, win, years));
+		}
+
+		// ③ 四组条形统计（数据来自每篇论文的 AI 结构化抽取，这里是本地聚合）
+		const groups = [
+			["experimental_model", "实验模型"],
+			["baseline_method", "对比方法"],
+			["evaluation_metric", "评估指标"],
+			["dataset", "数据集"],
+		];
+		const counts = (stats && stats.counts) || null;
+		let anyGroup = false;
+		const forExport = [];
+		for (const [key, label] of groups) {
+			const arr = counts && counts[key]
+				? Array.from(counts[key].values()).sort((a, b) => b.n - a.n
+					|| String(a.name).localeCompare(String(b.name))) : [];
+			if (arr.length) {
+				anyGroup = true;
+			}
+			forExport.push([label, arr]);
+			body.appendChild(this.sectionTitle(doc, label + "（" + arr.length + " 个不同项）"));
+			body.appendChild(this.barGroup(zian, win, arr));
+		}
+		// 缓存这一份，导出/复制直接用（不再为导出重算一遍）
+		this._detail = {
+			theme: theme,
+			papers: nPapers,
+			withSummary: nSum,
+			withExtract: nExt,
+			span: years.length ? (years[0][0] + "–" + years[years.length - 1][0]) : "",
+			years: years,
+			groups: forExport,
+			report: report,
+		};
+		if (!anyGroup) {
+			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
+				"这个主题下还没有结构化抽取结果 —— 先对它的论文做「AI 总结」"
+				+ "（八点总结与结构化抽取是同一次调用产出的）。"));
+		}
+
+		// ④ 调研报告
+		body.appendChild(this.sectionTitle(doc, "调研报告"));
+		if (report.trim()) {
+			body.appendChild(this.mdBox(doc, report));
+		}
+		else {
+			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
+				"这个主题还没有调研报告 —— 点右上「生成/重写调研报告（agent）」"
+				+ "（走你自己的 cbc 额度，素材是该主题下所有精读过的论文）。"));
 		}
 	},
 
-	/** 右侧：选中主题的数据集统计 + 调研报告 */
-	renderThemeDetail(zian, win, theme) {
+	sectionTitle(doc, text) {
+		return this.html(doc, "div",
+			"font-size:11px;font-weight:600;opacity:0.75;margin:10px 0 4px;"
+			+ "border-bottom:1px solid rgba(128,128,128,0.22);padding-bottom:2px;", text);
+	},
+
+	/** 每年论文数（升序数组 [[year, n], ...]） */
+	yearCounts(rows) {
+		const m = new Map();
+		for (const r of rows || []) {
+			const y = String((r && r.year) || "").trim().slice(0, 4);
+			if (!/^\d{4}$/.test(y)) {
+				continue;
+			}
+			m.set(y, (m.get(y) || 0) + 1);
+		}
+		return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+	},
+
+	/**
+	 * 年份柱状图。柱子从 0 长到目标高度（下一帧再设真值，触发 CSS transition）——
+	 * 这是"丝滑"的来源，纯 CSS，不用任何库。
+	 */
+	yearChart(zian, win, years) {
 		const doc = win.document;
-		const body = doc.getElementById("zian-theme-body");
-		const title = doc.getElementById("zian-theme-title");
-		if (!body) {
-			return;
+		const use = years.slice(-this.YEAR_N);
+		const max = Math.max(1, ...use.map((e) => e[1]));
+		const H = 74;
+		const wrap = this.html(doc, "div",
+			"display:flex;align-items:flex-end;gap:4px;min-height:" + (H + 22)
+			+ "px;padding:0 2px;", null);
+		const later = [];
+		for (const [y, n] of use) {
+			const col = this.html(doc, "div",
+				"flex:1;min-width:16px;display:flex;flex-direction:column;"
+				+ "justify-content:flex-end;align-items:center;height:" + (H + 18) + "px;", null);
+			const num = this.html(doc, "div",
+				"font-size:10px;opacity:0.7;line-height:1.1;transition:opacity .3s linear;"
+				+ "opacity:0;", String(n));
+			const bar = this.html(doc, "div",
+				"width:72%;height:0;border-radius:3px 3px 0 0;"
+				+ "background:linear-gradient(180deg,rgba(64,132,224,0.92),rgba(64,132,224,0.45));"
+				+ "transition:height .38s cubic-bezier(.2,.7,.3,1);", null);
+			bar.setAttribute("title", y + " 年 " + n + " 篇");
+			const lab = this.html(doc, "div", "font-size:10px;opacity:0.6;line-height:1.2;", y);
+			col.appendChild(num);
+			col.appendChild(bar);
+			col.appendChild(lab);
+			wrap.appendChild(col);
+			later.push([bar, Math.max(2, Math.round(n / max * H)), num]);
 		}
-		while (body.firstChild) {
-			body.removeChild(body.firstChild);
+		const t = (win.setTimeout || setTimeout);
+		try {
+			t(() => {
+				for (const [bar, h, num] of later) {
+					bar.style.height = h + "px";
+					num.style.opacity = "1";
+				}
+			}, 20);
 		}
-		const row = (this._rows || []).find((r) => r.theme === theme);
-		if (title) {
-			title.setAttribute("value", "ZIAN 主题趋势 · " + theme);
+		catch (e) {}
+		return wrap;
+	},
+
+	/** 一组横向条形：名称 + 篇数 + 按最大值归一化的条 */
+	barGroup(zian, win, arr) {
+		const doc = win.document;
+		if (!arr.length) {
+			return this.html(doc, "div", "font-size:11px;opacity:0.6;padding:2px 0;",
+				"暂无数据");
 		}
-		if (!row) {
-			body.appendChild(this.html(doc, "div", "", "（没有这个主题）"));
-			return;
+		const use = arr.slice(0, this.TOP_N);
+		const max = Math.max(1, ...use.map((x) => x.n));
+		const wrap = this.html(doc, "div", "display:flex;flex-direction:column;gap:3px;", null);
+		const later = [];
+		for (const it of use) {
+			const row = this.html(doc, "div",
+				"display:flex;align-items:center;gap:6px;font-size:11px;", null);
+			const name = this.html(doc, "div",
+				"flex:0 0 42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+				+ "opacity:0.9;", it.name);
+			name.setAttribute("title", it.name + " — " + it.n + " 篇");
+			const track = this.html(doc, "div",
+				"flex:1;height:12px;border-radius:6px;background:rgba(128,128,128,0.16);"
+				+ "overflow:hidden;", null);
+			const fill = this.html(doc, "div",
+				"height:100%;width:0;border-radius:6px;"
+				+ "background:linear-gradient(90deg,rgba(64,132,224,0.85),rgba(120,180,240,0.7));"
+				+ "transition:width .42s cubic-bezier(.2,.7,.3,1);", null);
+			track.appendChild(fill);
+			const num = this.html(doc, "div",
+				"flex:0 0 42px;text-align:right;opacity:0.7;font-variant-numeric:tabular-nums;",
+				it.n + " 篇");
+			row.appendChild(name);
+			row.appendChild(track);
+			row.appendChild(num);
+			wrap.appendChild(row);
+			later.push([fill, Math.max(3, Math.round(it.n / max * 100))]);
 		}
-		if (row.keywords && row.keywords.length) {
-			body.appendChild(this.html(doc, "div", "font-size:11px;opacity:0.7;margin-bottom:4px;",
-				"关键词：" + row.keywords.join("、")));
+		if (arr.length > use.length) {
+			wrap.appendChild(this.html(doc, "div", "font-size:10px;opacity:0.6;",
+				"…另有 " + (arr.length - use.length) + " 个未列出"));
 		}
-		const hasStats = !!(row.stats || "").trim();
-		const hasReport = !!(row.analysis || "").trim();
-		if (hasStats) {
-			const box = this.html(doc, "div",
-				"border:1px solid rgba(128,128,128,0.4);border-radius:5px;padding:4px 10px 8px;"
-				+ "margin-bottom:10px;background:rgba(128,128,128,0.06);font-size:12px;", null);
-			box.appendChild(this.html(doc, "div", "font-size:11px;opacity:0.7;margin:4px 0;",
-				"结构化统计" + (row.statsAt ? "（生成于 "
-					+ String(row.statsAt).slice(0, 19).replace("T", " ") + "）" : "")));
-			box.appendChild(this.mdBox(doc, row.stats));
-			body.appendChild(box);
+		const t = (win.setTimeout || setTimeout);
+		try {
+			t(() => {
+				for (const [fill, w] of later) {
+					fill.style.width = w + "%";
+				}
+			}, 20);
 		}
-		if (hasReport) {
-			body.appendChild(this.mdBox(doc, row.analysis));
-		}
-		// 三种"缺内容"的情况都要说清楚，否则用户看到空荡荡的右半边只能猜
-		// （已删除的趋势窗口里有这句提示，搬到横栏视图时漏过一次，被 ui_test 抓住）
-		if (!hasStats && !hasReport) {
-			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
-				"这个主题还没有调研报告与统计。可以点上面的「生成/重写调研报告（agent）」"
-				+ "（走 cbc 额度），或先给这个主题下的论文做 AI 总结。"));
-		}
-		else if (!hasReport) {
-			body.appendChild(this.html(doc, "div", "font-size:11px;opacity:0.7;margin-top:6px;",
-				"（这个主题还没有调研报告，只有上面的结构化统计 —— 可以点上面的"
-				+ "「生成/重写调研报告（agent）」补一份）"));
-		}
+		catch (e) {}
+		return wrap;
 	},
 
 	/** markdown → HTML（复用 zian.js 的渲染器，避免两套实现走样） */
@@ -730,7 +1109,7 @@ var ZIANUI = {
 	async generateReport(zian, win) {
 		const theme = this._selected;
 		if (!theme) {
-			zian.alert(win, "先在左边选一个主题。");
+			zian.alert(win, "先点开一个主题文件夹（或选中该主题下的论文），再点「主题趋势」。");
 			return;
 		}
 		if (!zian.agent) {
@@ -776,24 +1155,46 @@ var ZIANUI = {
 	 *
 	 * 这两件事原来只有"主题趋势窗口"里有（那个窗口已按用户要求撤掉 —— 主题部分不该放 tools，
 	 * 而且窗口与横栏视图是同一份内容的两条入口）。能力搬到这里，入口只剩一个。
-	 * 导出的是**统计块 + 报告正文**拼起来的完整 markdown（比只导出报告更实用），
-	 * 没有报告时只导出统计块，并在状态行如实说明导出了什么。
+	 *
+	 * 现在的导出内容是**面板上真实看到的那份**：概览 + 年份趋势表 + 四组统计表 + 调研报告，
+	 * 全部由 `renderThemeDetail` 缓存下来的 `this._detail` 生成 —— 之前是从"主题清单"里取
+	 * `stats`/`analysis` 两段文本，而清单已经按用户要求撤掉了（一次只看当前主题）。
 	 */
 	currentMarkdown() {
-		const row = (this._rows || []).find((r) => r.theme === this._selected);
-		if (!row) {
+		const d = this._detail;
+		if (!d || !d.theme) {
 			return null;
 		}
-		const parts = ["# " + row.theme, ""];
-		if ((row.stats || "").trim()) {
-			parts.push("## 结构化统计", "", String(row.stats).trim(), "");
+		const parts = ["# " + d.theme, ""];
+		parts.push("论文 " + d.papers + " 篇 · 有八点精读 " + d.withSummary + " 篇 · 有结构化抽取 "
+			+ d.withExtract + " 篇" + (d.span ? " · 年份 " + d.span : ""), "");
+		if (d.years && d.years.length) {
+			parts.push("## 年份趋势", "", "| 年份 | 论文数 |", "|---|---|");
+			for (const [y, n] of d.years) {
+				parts.push("| " + y + " | " + n + " |");
+			}
+			parts.push("");
 		}
-		if ((row.analysis || "").trim()) {
-			parts.push(String(row.analysis).trim(), "");
+		let groups = 0;
+		for (const [label, arr] of (d.groups || [])) {
+			if (!arr.length) {
+				continue;
+			}
+			groups++;
+			parts.push("## " + label + "（" + arr.length + " 个不同项）", "",
+				"| 名称 | 论文数 |", "|---|---|");
+			for (const it of arr.slice(0, 40)) {
+				parts.push("| " + String(it.name).replace(/\|/g, "\\|") + " | " + it.n + " |");
+			}
+			parts.push("");
+		}
+		if ((d.report || "").trim()) {
+			parts.push("## 调研报告", "", String(d.report).trim(), "");
 		}
 		const md = parts.join("\n").trim();
-		return { theme: row.theme, md: md,
-			what: ((row.stats || "").trim() ? "统计" : "") + ((row.analysis || "").trim() ? "报告" : "") };
+		const what = (d.years && d.years.length) || groups ? "统计" : "";
+		return { theme: d.theme, md: md,
+			what: what + ((d.report || "").trim() ? "报告" : "") };
 	},
 
 	copyReport(zian, win) {
@@ -835,7 +1236,7 @@ var ZIANUI = {
 	async recomputeStats(zian, win) {
 		const theme = this._selected;
 		if (!theme) {
-			zian.alert(win, "先在左边选一个主题。");
+			zian.alert(win, "先点开一个主题文件夹（或选中该主题下的论文），再点「主题趋势」。");
 			return;
 		}
 		this.setThemeStatus(zian, win, "正在重算统计…");

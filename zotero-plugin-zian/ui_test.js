@@ -89,7 +89,9 @@ function makeEl(tag) {
 			return c;
 		},
 		addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); },
-		dispatch(t) { for (const fn of (this.listeners[t] || [])) { fn({}); } },
+		// 事件对象可传：拖拽 resizer 要用 ev.clientY / ev.preventDefault，
+		// 桩件只传 {} 的话拖拽逻辑永远读到 undefined（第一版就是这么假通过的）
+		dispatch(t, ev) { for (const fn of (this.listeners[t] || [])) { fn(ev || {}); } },
 		// 真 DOM 的 localName 是小写标签名（界面自检里用来报"插在哪个父元素下"）
 		get localName() { return String(this.tagName).toLowerCase(); },
 		// 尺寸可控：默认 26x24（像个按钮），测试要模拟"插进去但宽高为 0"时改 _rect。
@@ -158,6 +160,15 @@ function makeDoc() {
 		},
 		_register(id, el) { el.id = id; map[id] = el; return el; },
 		_map: map,
+		// 拖拽 resizer 的监听挂在 document 上（真 DOM 就是这样：鼠标移出元素也要跟手）
+		_listeners: {},
+		addEventListener(t, fn) { (this._listeners[t] = this._listeners[t] || []).push(fn); },
+		removeEventListener(t, fn) {
+			const a = this._listeners[t] || [];
+			const i = a.indexOf(fn);
+			if (i >= 0) { a.splice(i, 1); }
+		},
+		dispatchDoc(t, ev) { for (const fn of (this._listeners[t] || []).slice()) { fn(ev || {}); } },
 	};
 	return doc;
 }
@@ -199,6 +210,53 @@ const storeRows = { K1: { summary: "x".repeat(500) }, K2: { summary: "" }, K3: {
 
 let selectedCollection = null;
 let selectedItems = [];
+/** pref 桩：拖拽后的面板高度会写进来，测试要能读到 */
+const prefsMap = {};
+
+/** 假 agent：themeStats 的形状与真实实现一致（真实聚合逻辑由 agent_test.js 覆盖） */
+const PAPER_ROWS = {
+	"DPO·免参考与margin": [
+		{ year: "2023", summary: "s".repeat(500),
+			extractionData: JSON.stringify({ extract: { metadata: [
+				{ type: "dataset", name: "MATH" },
+				{ type: "experimental_model", name: "Qwen2.5-32B" }] } }) },
+		{ year: "2024", summary: "s".repeat(500),
+			extractionData: JSON.stringify({ extract: { metadata: [
+				{ type: "dataset", name: "MATH" },
+				{ type: "experimental_model", name: "Qwen2.5-32B" },
+				{ type: "evaluation_metric", name: "Pass@1" }] } }) },
+		{ year: "2024", summary: "", extractionData: "" },
+	],
+	"GRPO·理论基础": [
+		{ year: "2020", summary: "", extractionData: JSON.stringify({ extract: { metadata: [
+			{ type: "baseline_method", name: "SFT" }] } }) },
+	],
+};
+const AGENT_STUB = {
+	async themeStats(zian, theme, rowsIn) {
+		const rows = rowsIn || PAPER_ROWS[theme] || [];
+		const kinds = ["experimental_model", "baseline_method", "evaluation_metric", "dataset"];
+		const counts = {};
+		for (const t of kinds) { counts[t] = new Map(); }
+		let withSummary = 0;
+		let withExtract = 0;
+		for (const r of rows) {
+			if (r.summary && r.summary.length > 200) { withSummary++; }
+			let d = null;
+			try { d = r.extractionData ? JSON.parse(r.extractionData) : null; } catch (e) { d = null; }
+			const md = (d && d.extract && Array.isArray(d.extract.metadata)) ? d.extract.metadata : [];
+			if (md.length) { withExtract++; }
+			for (const it of md) {
+				if (!counts[it.type]) { continue; }
+				const rec = counts[it.type].get(it.name) || { name: it.name, n: 0 };
+				rec.n++;
+				counts[it.type].set(it.name, rec);
+			}
+		}
+		return { md: "", counts: counts, papers: rows.length,
+			withSummary: withSummary, withExtract: withExtract };
+	},
+};
 
 const sandbox = {
 	console, Date, JSON, Math, Set, Map, Array, Object, String, Number, Boolean,
@@ -210,6 +268,11 @@ const sandbox = {
 			getSelectedItems: () => selectedItems,
 		}),
 		debug: () => {},
+		// 主题视图高度要存 pref（拖拽后下次打开还在），所以桩件必须真的能存
+		Prefs: {
+			get: (k) => prefsMap[k],
+			set: (k, v) => { prefsMap[k] = v; },
+		},
 	},
 };
 sandbox.globalThis = sandbox;
@@ -240,6 +303,12 @@ const UI = sandbox.__UI;
 const logs = [];
 let themeRows = [];
 let themeCounts = new Map();
+/** 当前主题的元数据（报告正文在这里）与条目所属主题 */
+const themeMeta = {};
+const ITEM_THEME = {
+	K1: "DPO·免参考与margin", K2: "DPO·免参考与margin", K3: "DPO·免参考与margin", K4: "DPO·免参考与margin",
+	K5: "GRPO·理论基础", K6: "GRPO·理论基础",
+};
 let alerted = [];
 let confirmed = true;
 const zian = {
@@ -252,11 +321,34 @@ const zian = {
 		getPaper: async (k) => storeRows[k] || null,
 		themes: async () => themeRows,
 		countByTheme: async () => new Map(themeCounts),
+		// 主题视图现在只读**当前主题**：这两条是新数据通路（旧实现读的是全表）
+		papersByTheme: async (theme) => PAPER_ROWS[theme] || [],
+		getTheme: async (theme) => themeMeta[theme] || null,
 	},
 	parseKeywords: (raw) => (raw ? String(raw).split(",").filter(Boolean) : []),
 	joinPath: (dir, name) => String(dir).replace(/[\\/]+$/, "") + "\\" + name,
-	agent: null,
+	// 主题视图画图需要 agent（本地聚合）；报告/重算测试会临时换成别的假 agent
+	agent: AGENT_STUB,
 	collectionIndex: () => makeIndex(),
+	async refreshCollectionIndex() { return makeIndex(); },
+	// 集合 id → 从库根到它的名字链（真实实现走 DB 索引）
+	chainOf(id, idx) {
+		const out = [];
+		let cur = id;
+		let guard = 0;
+		while (cur !== null && cur !== undefined && guard++ < 20) {
+			const c = (idx || makeIndex()).byId.get(cur);
+			if (!c) { return out.length ? out.reverse() : null; }
+			out.push(c.name);
+			cur = c.parent;
+		}
+		return out.reverse();
+	},
+	// 条目所属主题（真实现按文件夹叶子路径算；这里用一张表代替）
+	computeThemes(it) {
+		const t = ITEM_THEME[it && it.key];
+		return t ? [t] : [];
+	},
 	resolveScope: () => ({ id: 85, name: "ZIAN-Papers", libraryID: 1 }),
 	scopeIDs: () => new Set(COLS.map((c) => c.id)),
 	inScope: (it) => it && it.key !== "OUT",
@@ -309,12 +401,16 @@ const zian = {
 		bar.children.indexOf(doc.getElementById("zian-tb-summary")) < bar.children.indexOf(spacer)
 		&& bar.children.indexOf(doc.getElementById("zian-tb-theme")) < bar.children.indexOf(spacer)
 		&& bar.children.indexOf(doc.getElementById("zian-tb-progress-box")) < bar.children.indexOf(spacer));
-	check("主题视图插在横栏与论文列表之间（就是「横栏下面」）",
+	check("主题视图挂在论文列表**下方**（容器最后一个子节点，照 Graph View 的做法）",
 		container.children[0] === toolbar
-		&& container.children[1] === doc.getElementById("zian-theme-view")
-		&& container.children[2] === itemsPane,
+		&& container.children[1] === itemsPane
+		&& container.children[2] === doc.getElementById("zian-theme-view"),
 		container.children.map((c) => c.id).join(","));
 	check("主题视图默认隐藏", doc.getElementById("zian-theme-view").hasAttribute("hidden"));
+	check("顶部有可拖拽的 resizer（光标 ns-resize）",
+		doc.getElementById("zian-theme-resizer").style.cursor === "ns-resize");
+	check("不再有旧的左侧主题清单（一次只看当前主题）",
+		!doc.getElementById("zian-theme-list"));
 	check("主题视图里有报告按钮与统计按钮",
 		!!doc.getElementById("zian-theme-gen") && !!doc.getElementById("zian-theme-stats"));
 	const nBefore = bar.children.length;
@@ -367,29 +463,10 @@ const zian = {
 	UI.setProgress(zian, win, null);
 	check("传 null 时隐藏", doc.getElementById("zian-tb-progress-box").hasAttribute("hidden"));
 
-	console.log("\n7) 主题视图渲染：左侧清单 + 右侧统计/报告");
-	themeRows = [
-		{ theme: "在线策略蒸馏", analysis: "## 一、主题概览\n报告正文在此。", analysisAt: "2026-09-28T10:00:00",
-			stats: "### 实验模型（2 个不同项）\n- Qwen2.5-32B — 5 篇", statsAt: "2026-09-28T10:05:00",
-			paperCount: 98, keywords: "GRPO,RLVR" },
-		{ theme: "只有统计的主题", analysis: "", stats: "### 数据集（1 个不同项）\n- MATH — 2 篇",
-			statsAt: "2026-09-28T09:00:00", paperCount: 30, keywords: "" },
-		{ theme: "什么都没有的主题", analysis: "", stats: "", paperCount: 0, keywords: "" },
-	];
-	themeCounts = new Map([["在线策略蒸馏", 98], ["只有统计的主题", 30], ["什么都没有的主题", 0]]);
-
-	/** 列表按 localeCompare("zh") 排序，位置不固定 → 一律**按主题名找行**（第一版测试写死了下标，被真实排序打脸） */
-	function themeRow(d, theme) {
-		return d.getElementById("zian-theme-list").children.find((r) => r._findAll(() => true)
-			.some((n) => String(n.textContent || "").indexOf(theme) >= 0));
-	}
+		/** 面板正文的全部文字（桩件的 textContent 不会自动聚合，只能遍历收集） */
 	function bodyTextOf(d) {
-		return d.getElementById("zian-theme-body")._findAll(() => true)
-			.map((n) => String(n.textContent || "")).join(" | ");
-	}
-	function listTextOf(d) {
-		return d.getElementById("zian-theme-list")._findAll(() => true)
-			.map((n) => String(n.textContent || "")).join(" | ");
+		const b = d.getElementById("zian-theme-body");
+		return b ? b._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ") : "";
 	}
 	function mkWin() {
 		const d = makeDoc();
@@ -407,80 +484,195 @@ const zian = {
 		return { d: d, w: w };
 	}
 
+	console.log("\n7) 主题作用域：只看**当前主题**（不是全部主题）");
 	{
-		const { d, w } = mkWin();
-		await UI.renderThemeView(zian, w);
-		check("左侧列出全部主题", d.getElementById("zian-theme-list").children.length === 3,
-			String(d.getElementById("zian-theme-list").children.length));
-		check("每行带论文数", /98 篇/.test(listTextOf(d)), listTextOf(d).slice(0, 160));
-		check("有报告的行显示体量（k）、没有报告的行写「无报告」",
-			/listTextOf/.test("x") || (listTextOf(d).indexOf("无报告") >= 0 && listTextOf(d).indexOf("k") >= 0),
-			listTextOf(d).slice(0, 200));
-		const firstName = String(d.getElementById("zian-theme-list")
-			.children[0].children[0].textContent);
-		check("默认选中列表第一行",
-			d.getElementById("zian-theme-title").getAttribute("value").indexOf(firstName) > 0,
-			d.getElementById("zian-theme-title").getAttribute("value") + " vs " + firstName);
+		selectedItems = [];
+		// 叶子文件夹 → 就是它
+		selectedCollection = { id: 90, name: "免参考与margin", libraryID: 1 };
+		let ctx = await UI.themeScopeFor(zian);
+		check("选中叶子文件夹 → 主题就是该文件夹路径",
+			ctx.themes.length === 1 && ctx.themes[0] === "DPO·免参考与margin",
+			JSON.stringify(ctx));
 
-		// 点"在线策略蒸馏"那一行
-		themeRow(d, "在线策略蒸馏").dispatch("click");
-		await new Promise((r) => setTimeout(r, 20));
-		check("点某一行会切换选中（标题跟着变）",
-			/在线策略蒸馏/.test(d.getElementById("zian-theme-title").getAttribute("value")),
-			d.getElementById("zian-theme-title").getAttribute("value"));
-		const bt = bodyTextOf(d);
-		check("右侧渲染了统计块（含数据项）", /结构化统计/.test(bt) && /Qwen2\.5-32B/.test(bt), bt.slice(0, 200));
-		check("右侧渲染了报告正文", /报告正文在此/.test(bt), bt.slice(0, 200));
-		check("关键词也显示出来", /关键词/.test(bt) && /GRPO/.test(bt), bt.slice(0, 160));
+		// 中间层文件夹 → 取子树里的叶子主题（DPO 自己不是主题）
+		selectedCollection = { id: 89, name: "DPO", libraryID: 1 };
+		ctx = await UI.themeScopeFor(zian);
+		check("选中中间层文件夹 → 取子树里的叶子主题（DPO 本身不算主题）",
+			ctx.themes.length === 1 && ctx.themes[0] === "DPO·免参考与margin",
+			JSON.stringify(ctx));
 
-		// 只有统计的主题
-		themeRow(d, "只有统计的主题").dispatch("click");
-		await new Promise((r) => setTimeout(r, 20));
-		const bt2 = bodyTextOf(d);
-		check("没有报告时显示统计并明确提示", /MATH/.test(bt2) && /还没有调研报告/.test(bt2), bt2.slice(0, 200));
+		// 根 → 候选多于一个（面板给选择器，但仍然一次只看一个）
+		selectedCollection = { id: 85, name: "ZIAN-Papers", libraryID: 1 };
+		ctx = await UI.themeScopeFor(zian);
+		check("停在 ZIAN-Papers 根 → 候选 = 作用域内的叶子主题（2 个）",
+			ctx.themes.length === 2 && ctx.themes.indexOf("GRPO·理论基础") >= 0
+			&& ctx.themes.indexOf("DPO·免参考与margin") >= 0, JSON.stringify(ctx));
 
-		// 什么都没有的主题
-		themeRow(d, "什么都没有的主题").dispatch("click");
-		await new Promise((r) => setTimeout(r, 20));
-		check("什么都没有的主题给出可执行提示",
-			/还没有调研报告与统计/.test(bodyTextOf(d)), bodyTextOf(d).slice(0, 220));
+		// 没选文件夹 → 用选中条目所属主题
+		selectedCollection = null;
+		selectedItems = [mkItem(6, "K6")];
+		ctx = await UI.themeScopeFor(zian);
+		check("没选文件夹 → 退回当前选中条目所属的主题",
+			ctx.themes.length === 1 && ctx.themes[0] === "GRPO·理论基础", JSON.stringify(ctx));
+
+		// 作用域外的文件夹 → 不当作用域
+		selectedCollection = { id: 999, name: "别处", libraryID: 1 };
+		selectedItems = [];
+		ctx = await UI.themeScopeFor(zian);
+		check("选中作用域外的文件夹 → 退回整个作用域的主题（不会去动无关条目）",
+			ctx.source === "整个作用域" && ctx.themes.length === 2, JSON.stringify(ctx));
 	}
 
-	console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来后仍然可用");
+	console.log("\n7b) 主题视图渲染：只画当前主题的图（年份趋势 + 四组统计 + 报告）");
+	{
+		themeMeta["DPO·免参考与margin"] = {
+			theme: "DPO·免参考与margin", analysis: "## 一、主题概览\n报告正文在此。",
+			stats: "旧文本统计（新版用图表，不再显示这段）", analysisAt: "2026-09-28T10:00:00",
+			statsAt: "2026-09-28T10:05:00",
+		};
+		themeMeta["GRPO·理论基础"] = { theme: "GRPO·理论基础", analysis: "", stats: "", statsAt: "" };
+
+		const { d, w } = mkWin();
+		selectedCollection = { id: 90, name: "免参考与margin", libraryID: 1 };
+		selectedItems = [];
+		await UI.toggleThemeView(zian, w);
+		check("点主题趋势按钮会展开视图", !d.getElementById("zian-theme-view").hasAttribute("hidden"));
+		check("标题带当前主题名",
+			/DPO·免参考与margin/.test(d.getElementById("zian-theme-title").getAttribute("value")),
+			d.getElementById("zian-theme-title").getAttribute("value"));
+		check("只有一个候选主题时不显示选择器",
+			d.getElementById("zian-theme-picker").hasAttribute("hidden"));
+
+		const bt = bodyTextOf(d);
+		check("概览行给出论文数/精读数/抽取数",
+			/论文 3 篇/.test(bt) && /有八点精读 2 篇/.test(bt) && /有结构化抽取 2 篇/.test(bt),
+			bt.slice(0, 200));
+		check("年份趋势画出来了（2023/2024）", /年份趋势/.test(bt) && /2023/.test(bt) && /2024/.test(bt),
+			bt.slice(0, 240));
+		check("数据集统计画出来了（MATH 2 篇）", /数据集/.test(bt) && /MATH/.test(bt) && /2 篇/.test(bt),
+			bt.slice(0, 300));
+		check("实验模型统计画出来了（Qwen2.5-32B 2 篇）",
+			/实验模型/.test(bt) && /Qwen2\.5-32B/.test(bt), bt.slice(0, 300));
+		check("评估指标统计画出来了（Pass@1）", /评估指标/.test(bt) && /Pass@1/.test(bt), bt.slice(0, 320));
+		check("对照组没有数据时明确写「暂无数据」", /对比方法/.test(bt) && /暂无数据/.test(bt),
+			bt.slice(0, 340));
+		check("调研报告渲染出来了", /报告正文在此/.test(bt), bt.slice(-260));
+		check("不再显示旧的纯文本统计块（新版是图表）", !/旧文本统计/.test(bt));
+
+		// 柱状/条形图的动画：先 0 高度，下一帧再长到目标值（"丝滑"就靠这个 transition）
+		const bars = d.getElementById("zian-theme-body")._findAll((n) =>
+			String((n.attributes || {}).style || "").indexOf("transition:height") >= 0);
+		check("年份柱有 transition（CSS 动画，不用 JS 逐帧）", bars.length === 2, String(bars.length));
+		await new Promise((r) => setTimeout(r, 60));
+		check("延迟一帧后柱高已设为目标值（动画真的会跑）",
+			bars.every((b) => b.style.height && b.style.height !== "0px"),
+			JSON.stringify(bars.map((b) => b.style.height)));
+		const fills = d.getElementById("zian-theme-body")._findAll((n) =>
+			String((n.attributes || {}).style || "").indexOf("transition:width") >= 0);
+		check("横向统计条也有 transition 且被设了宽度",
+			fills.length >= 3 && fills.every((f) => /%$/.test(String(f.style.width || ""))),
+			JSON.stringify(fills.map((f) => f.style.width)));
+
+		// 换主题：从选择器里点另一个（模拟"根区域有多个候选"时的切换）
+		selectedCollection = { id: 85, name: "ZIAN-Papers", libraryID: 1 };
+		await UI.renderThemeView(zian, w);
+		check("候选多于一个时显示选择器（停在根上）",
+			!d.getElementById("zian-theme-picker").hasAttribute("hidden"));
+		const picker = d.getElementById("zian-theme-picker");
+		const items = picker.children[0].children;
+		check("选择器里列出候选主题（2 个）", items.length === 2, String(items.length));
+		const target = items.find((m) => m.getAttribute("label") === "GRPO·理论基础");
+		target.dispatch("command");
+		await new Promise((r) => setTimeout(r, 40));
+		check("选了另一个主题后标题与内容都跟着换",
+			/GRPO·理论基础/.test(d.getElementById("zian-theme-title").getAttribute("value")),
+			d.getElementById("zian-theme-title").getAttribute("value"));
+		check("换成没有报告的主题时给出可执行提示",
+			/还没有调研报告/.test(bodyTextOf(d)), bodyTextOf(d).slice(0, 200));
+	}
+
+	console.log("\n7c) 拖拽 resizer：改高度、存 pref、夹在合理区间");
 	{
 		const { d, w } = mkWin();
+		await UI.toggleThemeView(zian, w);
+		const view = d.getElementById("zian-theme-view");
+		const rz = d.getElementById("zian-theme-resizer");
+		view._rect = { width: 500, height: 300 };
+		rz.dispatch("mousedown", { clientY: 500, preventDefault() {} });
+		check("拖动期间先把内容藏起来（避免每帧重排卡顿）",
+			d.getElementById("zian-theme-body").style.visibility === "hidden");
+		d.dispatchDoc("mousemove", { clientY: 400 });
+		eq(view.style.height, "400px", "往上拖 100px → 面板高 400px");
+		d.dispatchDoc("mousemove", { clientY: 5000 });
+		eq(view.style.height, UI.MIN_H + "px", "往下狂拖会被夹到最小高度");
+		d.dispatchDoc("mousemove", { clientY: -5000 });
+		eq(view.style.height, UI.MAX_H + "px", "往上狂拖会被夹到最大高度");
+		d.dispatchDoc("mousemove", { clientY: 460 });
+		d.dispatchDoc("mouseup", {});
+		check("松手后内容恢复可见", d.getElementById("zian-theme-body").style.visibility === "");
+		eq(prefsMap["extensions.zian.panelHeight"], parseInt(view.style.height, 10),
+			"松手把高度存进 pref");
+		check("document 上的拖拽监听已摘掉（不留悬挂监听）",
+			(d._listeners.mousemove || []).length === 0 && (d._listeners.mouseup || []).length === 0);
+
+		// 下次打开沿用上次的高度
+		const w2 = mkWin();
+		eq(w2.d.getElementById("zian-theme-view").style.height,
+			prefsMap["extensions.zian.panelHeight"] + "px", "下次打开沿用上次拖出来的高度");
+	}
+
+console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来后仍然可用");
+	{
+		const { d, w } = mkWin();
+		selectedCollection = { id: 90, name: "DPO·免参考与margin", libraryID: 1 };
+		selectedItems = [];
 		await UI.toggleThemeView(zian, w);   // 打开并渲染
 		check("点主题趋势按钮会展开视图", !d.getElementById("zian-theme-view").hasAttribute("hidden"));
 
-		themeRow(d, "在线策略蒸馏").dispatch("click");
-		await new Promise((r) => setTimeout(r, 20));
 		const cur = UI.currentMarkdown();
-		check("能取出当前主题的 markdown（主题名 + 统计 + 报告）",
-			!!cur && cur.md.indexOf("# 在线策略蒸馏") === 0
-			&& /## 结构化统计/.test(cur.md) && /报告正文在此/.test(cur.md),
-			cur ? cur.md.slice(0, 120) : "null");
+		check("能取出当前主题的 markdown（主题名 + 年份表 + 统计表 + 报告）",
+			!!cur && cur.md.indexOf("# DPO·免参考与margin") === 0
+			&& /## 年份趋势/.test(cur.md) && /## 数据集/.test(cur.md)
+			&& /报告正文在此/.test(cur.md),
+			cur ? cur.md.slice(0, 160) : "null");
+		check("导出的 markdown 里有真实数据（MATH / Qwen2.5-32B / 年份 2023）",
+			!!cur && /MATH/.test(cur.md) && /Qwen2\.5-32B/.test(cur.md) && /2023/.test(cur.md),
+			cur ? cur.md.slice(0, 200) : "null");
 		clipboard.length = 0;
 		UI.copyReport(zian, w);
 		eq(clipboard.length, 1, "复制了一次到剪贴板");
 		check("剪贴板内容就是那份 markdown", clipboard[0] === cur.md);
 		check("状态行说明复制了什么",
 			/已复制/.test(d.getElementById("zian-theme-status").getAttribute("value"))
-			&& /在线策略蒸馏/.test(d.getElementById("zian-theme-status").getAttribute("value")),
+			&& /DPO·免参考与margin/.test(d.getElementById("zian-theme-status").getAttribute("value")),
 			d.getElementById("zian-theme-status").getAttribute("value"));
 
 		exported = null;
 		UI.exportReport(zian, w);
 		check("导出的文件落在 profile 目录、文件名带主题名",
-			!!exported && exported.path.indexOf("zian-theme-在线策略蒸馏.md") > 0,
+			!!exported && exported.path.indexOf("zian-theme-DPO·免参考与margin.md") > 0,
 			exported ? exported.path : "null");
 		check("导出内容与复制内容一致", !!exported && exported.text === cur.md);
 
-		themeRow(d, "什么都没有的主题").dispatch("click");
-		await new Promise((r) => setTimeout(r, 20));
+		// 什么都没有的主题 → 既不写剪贴板也不落文件，并在状态行如实说明
+		UI._selected = "GRPO·理论基础";
+		await UI.renderThemeDetail(zian, w, "GRPO·理论基础");
 		clipboard.length = 0;
 		exported = null;
 		UI.copyReport(zian, w);
-		check("没有内容时不会往剪贴板塞东西", clipboard.length === 0, String(clipboard.length));
+		check("没有内容时不会往剪贴板塞东西（但仍有统计表 -> 有内容）",
+			clipboard.length === 1, String(clipboard.length));
+		check("只有统计表时也能导出，状态行说明导出的是什么",
+			/已复制/.test(d.getElementById("zian-theme-status").getAttribute("value")),
+			d.getElementById("zian-theme-status").getAttribute("value"));
+
+		delete themeMeta["GRPO·理论基础"];
+		delete PAPER_ROWS["GRPO·理论基础"];
+		await UI.renderThemeDetail(zian, w, "GRPO·理论基础");
+		clipboard.length = 0;
+		exported = null;
+		UI.copyReport(zian, w);
+		check("真的没有内容时不会往剪贴板塞东西", clipboard.length === 0, String(clipboard.length));
 		check("复制时状态行如实说没有内容",
 			/没有可复制的内容/.test(d.getElementById("zian-theme-status").getAttribute("value")),
 			d.getElementById("zian-theme-status").getAttribute("value"));
@@ -593,7 +785,7 @@ const zian = {
 
 	/* ------------------------------------------------ 7. bootstrap 接线（真事故） */
 
-	console.log("\n7) bootstrap 必须经 ctx 拿 ZIANUI（裸引用会让按钮静默装不上）");
+	console.log("\n11) bootstrap 必须经 ctx 拿 ZIANUI（裸引用会让按钮静默装不上）");
 	// 事故经过（2026-09-28）：bootstrap.js 里写的是裸 `ZIANUI.install(...)`，
 	// 而 zian-ui.js 的全局落在 loadSubScript 的目标对象 ctx 上，bootstrap 自己的作用域里没有它
 	// → 抛 ReferenceError → 被外层 catch 吞掉 → 只写进一份随后会被 flushDiag 覆盖的记录里。
