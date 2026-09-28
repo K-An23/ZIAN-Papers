@@ -309,6 +309,11 @@ const ctx = {
 		Prefs: {
 			get: (k) => prefs[k.replace("extensions.zian.", "")],
 			set: (k, v) => { prefs[k.replace("extensions.zian.", "")] = v; },
+			// 真 Zotero 的这两个都会自动补 `extensions.zotero.` 前缀（xpcom/prefs.js），
+			// 桩件同样只留下 `extensions.zian.` 之后的那一段作为键。
+			prefHasUserValue: (k) => Object.prototype.hasOwnProperty.call(
+				prefs, k.replace("extensions.zian.", "")),
+			clear: (k) => { delete prefs[k.replace("extensions.zian.", "")]; },
 		},
 		File: {
 			pathToFile: (p) => ({ exists: () => fs.existsSync(p), path: p }),
@@ -327,7 +332,8 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(
 	STORE_SRC + "\n;globalThis.__S = ZIANStore;\n"
-	+ ZIAN_SRC + "\n;globalThis.__Z = ZIAN;\n;globalThis.__EF = EDIT_FIELDS;\n",
+	+ ZIAN_SRC + "\n;globalThis.__Z = ZIAN;\n;globalThis.__EF = EDIT_FIELDS;\n"
+	+ ";globalThis.__STALE = STALE_PREFS;\n",
 	ctx, { filename: "zian-bundle.js" });
 
 const S = ctx.__S;
@@ -683,6 +689,60 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 	check("笔记里有结构化统计标题", !!html && /结构化统计/.test(html));
 	check("数据集 MATH 写进笔记", !!html && html.indexOf("MATH") >= 0);
 	check("主题那一行写的是文件夹路径", !!html && html.indexOf("免参考与margin") >= 0);
+
+	/* ------------------------------------------------------------ 11. 残留偏好键 */
+
+	console.log("\n11) 残留偏好键由插件自己清（不再依赖关 Zotero 改 prefs.js）");
+	const stale = ctx.__STALE;
+	check("zian.js 导出了残留键清单", Array.isArray(stale) && stale.length >= 12,
+		JSON.stringify(stale && stale.length));
+	// 1) 清单里的每个键都必须**没有读者**：源码里不许再出现 pref("<key>" / setPref("<key>"
+	//    （否则就是"把还在用的键当垃圾删了"，比留着更糟）
+	const alive = stale.filter((k) =>
+		ZIAN_SRC.indexOf('pref("' + k + '"') >= 0 || ZIAN_SRC.indexOf("pref('" + k + "'") >= 0);
+	check("清单里的键在 zian.js 里都没有读点", alive.length === 0, JSON.stringify(alive));
+	// 2) 反向：真正在用的一次性开关**不许**进这张清单（进了就等于把待办的活吞掉）
+	const oneShots = ["onceCreateFolders", "onceWriteNotes", "onceRefreshNotes"];
+	check("在用的一次性开关不在残留清单里",
+		oneShots.every((k) => stale.indexOf(k) < 0),
+		JSON.stringify(stale.filter((k) => oneShots.indexOf(k) >= 0)));
+	// 3) 清理行为：只清用户设过值的残留键，活着的键一个都不许动
+	prefs["allThemes"] = false;          // 残留（旧批量导入流程）
+	prefs["selftestProbe"] = true;       // 残留（旧启动自检）
+	prefs["cbcExe"] = "C:\\x\\cbc.cmd";  // 活着的设置，绝不能被清
+	prefs["scopeCollectionName"] = "ZIAN-Papers";
+	const cleared = Z.clearStalePrefs();
+	check("清理结果里含两条残留键",
+		cleared.indexOf("allThemes") >= 0 && cleared.indexOf("selftestProbe") >= 0,
+		JSON.stringify(cleared));
+	check("残留键真的从偏好里消失了",
+		!Object.prototype.hasOwnProperty.call(prefs, "allThemes")
+		&& !Object.prototype.hasOwnProperty.call(prefs, "selftestProbe"));
+	check("活着的设置原样保留",
+		prefs.cbcExe === "C:\\x\\cbc.cmd" && prefs.scopeCollectionName === "ZIAN-Papers",
+		JSON.stringify({ cbcExe: prefs.cbcExe, scope: prefs.scopeCollectionName }));
+	check("没设过值的残留键不算被清（避免无谓调用）",
+		cleared.indexOf("pilotTheme") < 0, JSON.stringify(cleared));
+	check("清理返回值就是被清掉的键名，没有多余项",
+		cleared.every((k) => stale.indexOf(k) >= 0), JSON.stringify(cleared));
+
+	// 4) 一次性开关：**先复位再执行**（跑失败/被打断也绝不再跑第二遍）
+	console.log("\n11b) 一次性开关跑完自复位");
+	prefs["onceCreateFolders"] = true;
+	let ran = 0;
+	const ranNow = Z.runOneShot("onceCreateFolders", 0, "测试任务", async () => { ran++; });
+	check("开关为 true 时返回 true（说明认领了这个任务）", ranNow === true);
+	check("认领时立刻把 pref 复位成 false（不是等任务跑完）",
+		prefs["onceCreateFolders"] === false, String(prefs["onceCreateFolders"]));
+	const ranAgain = Z.runOneShot("onceCreateFolders", 0, "测试任务", async () => { ran++; });
+	check("第二次调用不再认领（同一启动不会重复跑）", ranAgain === false);
+	check("任务体没有在复位阶段被执行", ran === 0, String(ran));
+	// 5) 真 Zotero 的 pref 前缀契约：clear / prefHasUserValue 都自动补 `extensions.zotero.`
+	//    （xpcom/prefs.js 的 this.clear = pref => rootBranch.clearUserPref(PREF_BRANCH + pref)），
+	//    所以代码里写 "extensions.zian.x" 是对的。这里锁住"用偏好 API 清、不自己改文件"。
+	check("用 Zotero.Prefs.clear 清键（不自己改 prefs.js）",
+		/Zotero\.Prefs\.clear\(/.test(ZIAN_SRC)
+		&& !/readFileSync\(.*prefs\.js|WriteAllText\(.*prefs\.js/.test(ZIAN_SRC));
 
 	/* ------------------------------------------------------------ 汇总 */
 

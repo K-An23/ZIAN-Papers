@@ -100,6 +100,41 @@ const EDIT_FIELDS = [
 	{ key: "manualSolutions", col: "manual_solutions", label: "方法 / 方案", kind: "solution", aiKey: "methodSolutionsJson", editable: true },
 ];
 
+/**
+ * **已经没有任何代码读**的偏好键，插件启动时自己清掉。
+ *
+ * 为什么要有这份清单、又为什么要插件自己清（2026-09-28 的教训）：
+ * 这些键属于已经删掉的功能（旧的同步层、按主题批量导入、面板上的总结文本块、
+ * 一次性的库迁移、旧的启动自检）。留着它们在「配置编辑器」里可见，
+ * 会让人以为改了有用 —— 所以必须删。
+ *
+ * 一开始的做法是让**安装脚本**改 prefs.js。但那条路要求 Zotero 完全退出，
+ * 而 Zotero 退出时会用内存里的快照把整个 prefs.js 重写一遍；
+ * 实测两个安装脚本撞在一起时，12 个死键**一个都没删掉**。
+ * 改成插件在启动时用 Zotero.Prefs.clear() 清：不用关 Zotero，
+ * 清的是偏好服务里真正生效的那份，之后 Zotero 自己写回 prefs.js 时它们就不在了。
+ *
+ * 注意：`Zotero.Prefs.clear("extensions.zian.x")` 内部补 `extensions.zotero.` 前缀，
+ * 实际清的是 `extensions.zotero.extensions.zian.x` —— 和 prefs.js 里见到的一致
+ * （见 zotero/xpcom/prefs.js 的 `this.clear`：`ZOTERO_CONFIG.PREF_BRANCH + pref`）。
+ */
+const STALE_PREFS = [
+	// 旧同步层（整套已删）
+	"autoSyncTheme", "writeEnabled", "onceReport", "diagWrite",
+	// 旧的"按主题批量导入论文"流程（已删）
+	"importTagThemes", "pilotTheme", "allThemes",
+	// 面板不再渲染 AI 总结文本块之后就没用了
+	"maxSummaryChars", "showAbstractFallback",
+	// 一次性库迁移，早已做完
+	"onceImportFromPool",
+	// 旧的启动自检探针
+	"selftest", "selftestProbe",
+];
+// 注：`onceWriteNotes` / `onceRefreshNotes` / `onceCreateFolders` **不在**上面这份清单里 ——
+// 它们是**还被代码读**的一次性开关。毛病不是"键没用"，而是"跑完忘了复位、于是每次启动都重跑"。
+// 修法是让它们各自跑完把自己置回 false（见 runOneShot），而不是在这里删键
+// （在这里删会把用户还没跑成的那一次一起吞掉）。
+
 var ZIAN = {
 	id: null,
 	version: null,
@@ -226,65 +261,92 @@ var ZIAN = {
 		// 所以这里只负责"让它早一点开始打开"，以及把状态落到诊断文件里。
 		this.openStore();
 
-		// 一次性动作：pref `extensions.zian.onceCreateFolders` = true 时，
-		// 启动后按自有库里的主题清单补齐缺失的文件夹。
-		// 存在意义：像 `LLM前的遗忘学习` 这种主题可能还没有文件夹，
-		// 而我没有 GUI 通道，只能让插件在启动时自己跑一次。
-		if (this.pref("onceCreateFolders", false) === true) {
-			setTimeout(async () => {
-				try {
-					this.d("一次性任务：补齐缺失主题文件夹");
-					await this.createMissingThemeFolders(null);
-				}
-				catch (e) {
-					this.d("一次性补齐文件夹失败: " + ((e && e.message) ? e.message : e));
-				}
-				this.flushDiag();
-			}, 20000);
+		// 残留偏好键：插件自己清（不再依赖"关掉 Zotero 让安装脚本改 prefs.js"）。
+		// 详见 STALE_PREFS 的注释 —— 2026-09-28 两个安装脚本撞车，12 个死键一个都没删掉。
+		const cleared = this.clearStalePrefs();
+		if (cleared.length) {
+			this.d("已清理残留偏好键: " + cleared.join(", "));
 		}
 
+		// 三个一次性开关。**统一走 runOneShot：跑之前先把自己置回 false**，
+		// 这样"任务失败"或"跑一半被打断"最多只影响这一次，绝不会每次启动都重跑。
+		// （`onceWriteNotes` 就吃过这个亏：从来没有代码复位它，于是每次启动都白扫 1054 篇。）
+		//
 		// 注：这里曾经有一段 `onceImportFromPool` 一次性批量导入（把旧库的 1054 篇搬进自有库）。
 		// 那件事已经做完（zian-store-migrate.py，已逐项核对），用户也明确不要长期设置项，
 		// 所以整段删掉。日常新论文由 findPaper 的懒导入处理。
 
-		// 一次性动作：pref `extensions.zian.onceWriteNotes` = true 时，
-		// 给"ZIAN 有 AI 总结但论文下还没有 ZIAN 笔记"的条目批量补写笔记。
-		//
-		// 为什么需要：笔记是在**面板渲染**（点开某篇论文）时才生成的，批量导入时并没有
-		// "逐篇打开"，所以实测 1054 篇镜像里只有 61 篇有笔记，402 篇有总结的论文里 394 篇缺笔记。
-		// 这里做一次补齐；之后新点开的论文仍会按原逻辑自动生成。
-		if (this.pref("onceWriteNotes", false) === true) {
-			setTimeout(() => this.bulkWriteMissingNotes(), 25000);
-		}
+		// 1) 补齐缺失的主题文件夹（像 `LLM前的遗忘学习` 这种主题可能还没文件夹，
+		//    而我没有 GUI 通道，只能让插件在启动时自己跑一次）。
+		this.runOneShot("onceCreateFolders", 20000, "补齐缺失主题文件夹",
+			() => this.createMissingThemeFolders(null));
 
-		// 一次性动作：pref `extensions.zian.onceRefreshNotes` = true 时，
-		// **把已有的笔记全部按当前版面重写一遍**（overwrite 模式）。
-		//
-		// 为什么需要：`onceWriteNotes` 是"补缺失的笔记"，命中已有笔记就 skip。
-		// 所以改了笔记版面之后，1054 条旧笔记一条都不会更新（实测：0.10.4 启动后
-		// 日志是"新写 0，跳过 1054"，库里仍是旧版面）。刷新必须显式用 overwrite。
-		//
-		// ⚠️ 跑完**自动复位该 pref**：这是从"这类 flag 要外部脚本关掉、于是长期为 true"
-		// 的旧毛病里学的教训（`onceWriteNotes` 就一直没被复位，每次启动都白跑一遍）。
-		if (this.pref("onceRefreshNotes", false) === true) {
-			setTimeout(async () => {
-				try {
-					this.d("一次性任务：刷新全部笔记版面");
-					try {
-						this.setPref("onceRefreshNotes", false);
-						this.d("已自动复位 onceRefreshNotes（避免每次启动都重跑）");
-					}
-					catch (e) {
-						this.d("复位 onceRefreshNotes 失败（下次启动会再跑一次）: " + e);
-					}
-					await this.bulkWriteMissingNotes({ overwrite: true });
-				}
-				catch (e) {
-					this.d("刷新笔记失败: " + ((e && e.message) ? e.message : e));
-				}
-				this.flushDiag();
-			}, 30000);
+		// 2) 给"有 AI 总结但论文下还没有 ZIAN 笔记"的条目批量补写笔记。
+		//    笔记原本只在**面板渲染**（点开某篇论文）时生成，所以没点开过的条目会缺笔记。
+		this.runOneShot("onceWriteNotes", 25000, "补写缺失笔记",
+			() => this.bulkWriteMissingNotes());
+
+		// 3) **把已有笔记全部按当前版面重写一遍**（overwrite）。
+		//    为什么需要：2) 是"补缺失的"，命中已有笔记就 skip —— 所以改了笔记版面之后，
+		//    1054 条旧笔记一条都不会更新（实测 0.10.4 启动后日志是"新写 0，跳过 1054"）。
+		this.runOneShot("onceRefreshNotes", 30000, "刷新全部笔记版面",
+			() => this.bulkWriteMissingNotes({ overwrite: true }));
+	},
+
+	/**
+	 * 跑一个"一次性开关"：先复位 pref，再执行任务。
+	 *
+	 * 顺序很要紧：**先复位再执行**。若反过来（像最早的 onceRefreshNotes 那样跑在末尾），
+	 * 任务抛错或 Zotero 在此期间被关掉，pref 就留在 true，下次启动又跑一遍。
+	 * 复位失败也只是"会再跑一次"，不影响本次执行。
+	 */
+	runOneShot(key, delayMs, label, fn) {
+		if (this.pref(key, false) !== true) {
+			return false;
 		}
+		// 立刻复位：此刻之后无论发生什么，这次启动都是最后一次。
+		if (this.setPref(key, false)) {
+			this.d("一次性任务已复位 " + key + "（不再每次启动重跑）");
+		}
+		else {
+			this.d("复位 " + key + " 失败（下次启动会再跑一次）");
+		}
+		setTimeout(async () => {
+			try {
+				this.d("一次性任务：" + label);
+				await fn();
+			}
+			catch (e) {
+				this.d("一次性任务失败（" + label + "）: " + ((e && e.message) ? e.message : e));
+			}
+			this.flushDiag();
+		}, delayMs);
+		return true;
+	},
+
+	/**
+	 * 清掉 STALE_PREFS 里那些**已经没有任何代码读**的偏好键。
+	 * 返回真正被清掉的键名数组（只清"用户确实设过值"的，避免无谓调用）。
+	 * 任何一环失败都只记录、不抛 —— 清理失败绝不能挡住插件启动。
+	 */
+	clearStalePrefs() {
+		const done = [];
+		for (const key of STALE_PREFS) {
+			try {
+				const full = "extensions.zian." + key;
+				// prefHasUserValue 同样会自动补 `extensions.zotero.` 前缀。
+				if (typeof Zotero.Prefs.prefHasUserValue === "function"
+					&& !Zotero.Prefs.prefHasUserValue(full)) {
+					continue;
+				}
+				Zotero.Prefs.clear(full);
+				done.push(key);
+			}
+			catch (e) {
+				this.d("清理残留偏好键失败（" + key + "）: " + ((e && e.message) ? e.message : e));
+			}
+		}
+		return done;
 	},
 
 	/**
