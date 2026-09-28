@@ -2542,47 +2542,184 @@ var ZIAN = {
 			.replace(/&amp;/g, "&");
 	},
 
-	/* 行内 Markdown：先转义再补标签，避免注入 */
+	/**
+	 * 行内 Markdown：先转义再补标签，避免注入。
+	 *
+	 * 反引号（`` `code` ``）必须先处理：ZIAN 的八点总结里大量用反引号标模型名/数据集名
+	 * （如 `` `EleutherAI/gpt-j-6B` ``）。旧版这里只做 **bold** / *italic*，
+	 * 反引号原样留在笔记里很难看，且里面的下划线会被后面的 * 规则误伤
+	 * （`gpt_j_6B` 这种名字会变成斜体）。
+	 */
 	inlineMD(s) {
 		return this.escapeHTML(s)
+			.replace(/`([^`]+)`/g, "<code>$1</code>")
 			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
 			.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
 	},
 
 	/**
 	 * 把 ZIAN 的总结文本（含 ## / ** 等 Markdown 痕迹）转成笔记可用的 HTML。
-	 * 只做最小转换：# 标题、- 列表、** 加粗、* 斜体，其余按段落处理。
+	 *
+	 * ## 为什么要按缩进分层（这段是修一个真实 bug 后重写的）
+	 *
+	 * 旧实现是一行行 `raw.trim()` 处理，三个问题叠在一起，让笔记出现"一堆 -"、层级全丢：
+	 *   1. **`trim()` 把缩进吃掉了** → `  - 子项` 与 `- 父项` 长得一样，全变成同级 `<li>`；
+	 *   2. **正则只有 `[-*+]`，不认编号** → `  1. 有效移除…` 匹配不上，降级成 `<p>1. …</p>`；
+	 *   3. **没有"续行"概念** → 一个列表项里的第二行会变成独立的新项。
+	 *
+	 * ## 为什么是"先建树、再递归渲染"而不是流式吐标签
+	 *
+	 * 我先按"边扫边吐 `<ul>/<li>`"改了五版**都不对**，逐个原因：
+	 *   1. `stack[-1]` 是 undefined → 和 type 比较永不相等 → 无限循环把堆撑爆
+	 *   2. 同级收尾时 `</li>` 多发一层
+	 *   3. 无条件的"容器不存在就开" → 每个同级项都重开 `<ul>`，产出 `<ul>…</ul><ul>…</ul>`
+	 *   4. 发完 `<li>x</li>` 就立刻闭合 → 下钻时子列表跑到父项**外面**
+	 *
+	 * 根因是流式写法要同时维护"深度 / 列表类型 / 哪个 `<li>` 还开着"三件状态。
+	 * 改成先按缩进建树、再递归渲染，**嵌套关系由数据结构保证**，开闭时序问题就不存在了。
+	 * 算法先在 `.probe-omni/repl-list-algo.js` 里用 5 个用例（含三层嵌套）推演通过才回填。
 	 */
 	mdToHTML(text, maxChars) {
 		let t = String(text == null ? "" : text);
 		if (maxChars && t.length > maxChars) {
 			t = t.slice(0, maxChars) + "\n…（已截断，完整内容见 ZIAN）";
 		}
-		const out = [];
+		// 缩进宽度：2 空格算一级（ZIAN 的总结实际就是 2 空格缩进）
+		const IND = 2;
+		const depthOf = (s) => {
+			let n = 0;
+			for (const ch of s) {
+				if (ch === " ") {
+					n += 1;
+				}
+				else if (ch === "\t") {
+					n += IND;
+				}
+				else {
+					break;
+				}
+			}
+			return Math.floor(n / IND);
+		};
+		const itemRe = /^\s*(?:([-*+])\s+(.*)|\d+[.)]\s+(.*))\s*$/;
+
+		// 第一遍：把正文切成"块"（列表块 与 其它块，按出现顺序）
+		const blocks = [];
+		let curList = null;
+		let lastItem = null;   // 用于把续行并进同一个列表项
+		const flushList = () => {
+			if (curList && curList.length) {
+				blocks.push({ kind: "list", items: curList });
+			}
+			curList = null;
+			lastItem = null;
+		};
+
 		for (const raw of t.split(/\r?\n/)) {
-			const line = raw.trim();
-			if (!line) {
-				continue;
+			const line = raw.replace(/\s+$/, "");
+			if (!line.trim()) {
+				continue;   // 空行只作分隔，不输出
 			}
 			// 整行就是公式：原样交给 renderMath，不套 <p>（pre.math 是块级，不能待在 p 里）
-			if (/^(\$\$|\\\[)/.test(line)) {
-				out.push(this.escapeHTML(line));
+			if (/^(\$\$|\\\[)/.test(line.trim())) {
+				flushList();
+				blocks.push({ kind: "raw", html: this.escapeHTML(line.trim()) });
 				continue;
 			}
-			let m = /^(#{1,6})\s+(.*)$/.exec(line);
+			const m = itemRe.exec(line);
 			if (m) {
-				const lv = Math.min(m[1].length + 1, 6);
-				out.push("<h" + lv + ">" + this.inlineMD(m[2]) + "</h" + lv + ">");
+				// 这一行本身是列表项 → 直接收进当前列表（不再走"续行"分支）。
+				// ⚠️ 早先把"缩进更深"一律当续行，结果父项后面的子列表项
+				// （`  - Checkpoint`）被并进父项文本，整个子列表消失（踩过）
+				if (!curList) {
+					curList = [];
+				}
+				const it = {
+					depth: depthOf(line),
+					type: m[1] ? "ul" : "ol",
+					text: (m[2] != null ? m[2] : m[3]) || "",
+				};
+				curList.push(it);
+				lastItem = it;
 				continue;
 			}
-			m = /^[-*+]\s+(.*)$/.exec(line);
-			if (m) {
-				out.push("<li>" + this.inlineMD(m[1]) + "</li>");
+			// 不是列表项、但缩进比当前项更深 → 这是"续行"，并进同一项
+			if (lastItem && depthOf(line) > lastItem.depth) {
+				lastItem.text += "\n" + line.trim();
 				continue;
 			}
-			out.push("<p>" + this.inlineMD(line) + "</p>");
+			// 列表后面紧跟的非列表行：**必须缩进更深**才算续行。
+			// ⚠️ 不能无条件吞——无缩进的标题/段落会被并进上一个列表项（踩过）。
+			// 真实数据里列表项的续行都是缩进的（如 `  第一步先做 A；`）。
+			if (lastItem && curList && curList.length && depthOf(line) > lastItem.depth) {
+				lastItem.text += "\n" + line.trim();
+				continue;
+			}
+			flushList();
+			const h = /^(#{1,6})\s+(.*)$/.exec(line.trim());
+			if (h) {
+				const lv = Math.min(h[1].length + 1, 6);
+				blocks.push({ kind: "raw",
+					html: "<h" + lv + ">" + this.inlineMD(h[2]) + "</h" + lv + ">" });
+				continue;
+			}
+			if (/^>\s?/.test(line.trim())) {
+				blocks.push({ kind: "raw",
+					html: "<blockquote>" + this.inlineMD(line.trim().replace(/^>\s?/, ""))
+						+ "</blockquote>" });
+				continue;
+			}
+			blocks.push({ kind: "raw", html: "<p>" + this.inlineMD(line.trim()) + "</p>" });
 		}
-		return out.join("").replace(/(?:<li>[\s\S]*?<\/li>)+/g, (s) => "<ul>" + s + "</ul>");
+		flushList();
+
+		// 第二遍：列表块走树渲染，其它块原样拼
+		const out = [];
+		for (const b of blocks) {
+			out.push(b.kind === "raw" ? b.html : this.__renderListTree(this.__buildListTree(b.items)));
+		}
+		return out.join("");
+	},
+
+	/** 按缩进深度把列表项建成树：同深度成兄弟，更深的是上一个项的子女 */
+	__buildListTree(items) {
+		const roots = [];
+		const chain = [];   // chain[i] = 当前深度 i 上的节点
+		for (const it of items) {
+			const node = { text: it.text, type: it.type, children: [] };
+			const parent = it.depth > 0 ? chain[it.depth - 1] : null;
+			if (parent) {
+				parent.children.push(node);
+			}
+			else {
+				// depth===0，或缩进跳级且找不到父项：当顶层处理，别丢内容
+				roots.push(node);
+			}
+			chain[it.depth] = node;
+			chain.length = it.depth + 1;
+		}
+		return roots;
+	},
+
+	/** 递归渲染列表树；同一个父节点下连续同类型的项归进一个容器 */
+	__renderListTree(nodes) {
+		let html = "";
+		let i = 0;
+		while (i < nodes.length) {
+			const t = nodes[i].type;
+			html += "<" + t + ">";
+			while (i < nodes.length && nodes[i].type === t) {
+				const n = nodes[i];
+				// 项内换行保留为 <br/>，否则 HTML 会把换行折叠成空格
+				const body = this.inlineMD(n.text).replace(/\n+/g, "<br/>");
+				html += "<li>" + body
+					+ (n.children.length ? this.__renderListTree(n.children) : "")
+					+ "</li>";
+				i += 1;
+			}
+			html += "</" + t + ">";
+		}
+		return html;
 	},
 
 	/**
