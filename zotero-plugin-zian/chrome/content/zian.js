@@ -2615,15 +2615,46 @@ var ZIAN = {
 			lastItem = null;
 		};
 
+		// 块级公式可能跨多行：ZIAN 的总结里就是
+		//     \[
+		//     A_{\pi_{\mathrm{old}}}(q,o)=\frac{r-p}{\sqrt{p(1-p)}},
+		//     \]
+		// 旧实现只认"整行就是 $$ 或 \[ "，跨行的公式会被**逐行拆成多个 <p>**，
+		// 公式彻底报废（实测库里 2503.06639 这种以公式为主的理论论文受害最重）。
+		const startsBlockMath = (s) => /^(\$\$|\\\[)/.test(s);
+		const closesBlockMath = (s) => /\\\]\s*$|\$\$\s*$/.test(s) && s.length >= 4;
+		let inMath = false;
+		let mathBuf = [];
+
 		for (const raw of t.split(/\r?\n/)) {
 			const line = raw.replace(/\s+$/, "");
+			if (inMath) {
+				// 累积到出现收尾符为止，整体作为一个公式块送进 renderMath
+				mathBuf.push(line);
+				if (/\\\]|\$\$\s*$/.test(line)) {
+					inMath = false;
+					blocks.push({
+						kind: "raw",
+						html: this.escapeHTML(mathBuf.join("\n")),
+					});
+					mathBuf = [];
+				}
+				continue;
+			}
 			if (!line.trim()) {
 				continue;   // 空行只作分隔，不输出
 			}
-			// 整行就是公式：原样交给 renderMath，不套 <p>（pre.math 是块级，不能待在 p 里）
-			if (/^(\$\$|\\\[)/.test(line.trim())) {
+			if (startsBlockMath(line.trim())) {
 				flushList();
-				blocks.push({ kind: "raw", html: this.escapeHTML(line.trim()) });
+				mathBuf = [line.trim()];
+				// 收尾符不在同一行 → 进入累积模式
+				if (!/\\\]|\$\$\s*$/.test(line.trim()) || line.trim().length < 4) {
+					inMath = true;
+				}
+				else {
+					blocks.push({ kind: "raw", html: this.escapeHTML(line.trim()) });
+					mathBuf = [];
+				}
 				continue;
 			}
 			const m = itemRe.exec(line);

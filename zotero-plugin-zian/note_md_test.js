@@ -132,6 +132,34 @@ const md5 = "以下审阅笔记严格依据论文原文信息整理，未引入�
 const h5 = Z.mdToHTML(md5);
 check("裸段落 → <p>", /^<p>/.test(h5.trim()), h5);
 
+/* ---- 用例 6：多行块级公式不能被拆成多个 <p> ---- */
+// 这是读预览文件时发现的真 bug：ZIAN 的总结里大量用
+//     \[
+//     A_{...}=\frac{...}{...},
+//     \]
+// 这种跨行公式，而旧实现只认"整行就是 $$ 或 \["，
+// 于是公式被逐行拆成 <p>\[</p><p>A=</p><p>\frac…</p><p>\]</p>，彻底报废。
+console.log("\n6) 多行块级公式必须整体成块");
+const md6 = [
+	"论文的 whitened advantage 为：",
+	"",
+	"\\[",
+	"A_{\\pi_{\\mathrm{old}}}(q,o)=",
+	"\\frac{r(q,o)-p(q)}{\\sqrt{p(q)(1-p(q))}},",
+	"\\]",
+	"",
+	"等价于上面的形式。",
+].join("\n");
+const h6 = Z.mdToHTML(md6);
+check("\\[ 没有被单独包成 <p>", !/<p>\\\[<\/p>/.test(h6), h6.slice(0, 260));
+check("\\frac 那行没有被单独包成 <p>", !/<p>[^<]*\\frac/.test(h6), h6.slice(0, 260));
+check("公式内容仍在输出里（没被吞掉）", /frac/.test(h6) && /mathrm\{old\}/.test(h6), h6.slice(0, 260));
+check("公式收尾符也在", /\\\]/.test(h6), h6.slice(-120));
+check("前后文字各自成段",
+	/<p>论文的 whitened advantage 为：<\/p>/.test(h6) && /<p>等价于上面的形式。<\/p>/.test(h6),
+	h6);
+check("公式块数 = 1（没被拆成多块）", (h6.match(/\\\[/g) || []).length === 1, h6);
+
 console.log("");
 if (fails.length) {
 	console.log("失败 " + fails.length + " 项：" + fails.join("；"));
