@@ -165,8 +165,8 @@ var ZianTrends = {
 			side.replaceChildren();
 			if (!this.rows.length) {
 				status.textContent = "自有库里还没有主题数据。\n"
-					+ "先跑一次「ZIAN：从论文池导入全部条目」，再用菜单里的"
-					+ "「ZIAN：导入主题调研报告」把旧报告搬进来。";
+					+ "要么库是空的（跑一次 zian-store-migrate.py --apply 从旧库搬一次），"
+					+ "要么论文还没打开过（打开论文会自动导入该篇）。";
 				return;
 			}
 			for (const r of this.rows) {

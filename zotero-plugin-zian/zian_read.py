@@ -38,7 +38,7 @@ def _free_bytes(path):
         return None
 
 
-def _cleanup_stale_tmp():
+def _cleanup_stale_tmp(path=ZIAN):
     """清掉上次进程留下的快照目录。
 
     **这是必需的**：每次 open_zian 都要建一个临时目录放硬链接 + WAL 副本。
@@ -46,10 +46,13 @@ def _cleanup_stale_tmp():
     上千个目录项），而且 Windows 上删掉链接前该目录一直存在。
     所以每次打开前先扫一遍旧的：**只删 1 小时前的**，避免误删并发运行的另一个进程
     正在用的快照。
+
+    参数化 path 之后才扫得到"库所在卷"的临时目录 —— 只扫 E: 的话，
+    读另一个卷上的库（例如 D: 上的 zotero.sqlite）留下的快照永远不会被清理。
     """
     import glob
     cutoff = time.time() - 3600
-    db_vol = os.path.splitdrive(os.path.abspath(ZIAN))[0] or "C:"
+    db_vol = os.path.splitdrive(os.path.abspath(path))[0] or "C:"
     roots = [os.path.join(db_vol + os.sep, "_zian_ro_tmp"), tempfile.gettempdir()]
     for root in roots:
         if not os.path.isdir(root):
@@ -125,7 +128,7 @@ def open_zian(path=ZIAN, verbose=False):
 
     # 打开前先清理陈旧的快照目录，避免越堆越多
     try:
-        _cleanup_stale_tmp()
+        _cleanup_stale_tmp(path)
     except Exception:
         pass
 

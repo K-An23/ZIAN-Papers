@@ -207,9 +207,11 @@ function textOf(id) {
 	THEMES = [];
 	COUNTS = new Map();
 	await T.load(false);
-	check("状态行说明要先导入数据",
-		/从论文池导入全部条目/.test(textOf("status")) && /导入主题调研报告/.test(textOf("status")),
+	check("状态行说明要怎么把数据弄进来（指向一次性迁移脚本，而不是已撤掉的菜单项）",
+		/zian-store-migrate\.py/.test(textOf("status")) && /打开论文/.test(textOf("status")),
 		textOf("status"));
+	check("不再引用已经撤掉的菜单项名",
+		!/从论文池导入全部条目|导入主题调研报告/.test(textOf("status")), textOf("status"));
 
 	console.log("\n6) 自有库不可用时如实报错");
 	freshDoc();

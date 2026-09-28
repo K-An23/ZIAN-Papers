@@ -226,32 +226,9 @@ var ZIAN = {
 			}, 20000);
 		}
 
-		// 一次性动作：pref `extensions.zian.onceImportFromPool` = true 时，
-		// 把作用域内所有条目**从论文池导入自有库**（题录/摘要/八点总结/抽取数据），
-		// 主题按所在文件夹路径重算。跑完自动复位该 pref。
-		//
-		// 为什么需要：自有库是新建的，而用户已有的 1054 篇数据都在论文池里。
-		// 逐条懒导入（打开哪篇导哪篇）对"看某篇论文"够用，但批量统计与趋势
-		// 需要全量在场，所以留一个一次性全量导入入口。
-		if (this.pref("onceImportFromPool", false) === true) {
-			setTimeout(async () => {
-				try {
-					this.d("一次性任务：从论文池批量导入自有库");
-					try {
-						this.setPref("onceImportFromPool", false);
-						this.d("已自动复位 onceImportFromPool");
-					}
-					catch (e) {
-						this.d("复位 onceImportFromPool 失败: " + e);
-					}
-					await this.importAllFromPool();
-				}
-				catch (e) {
-					this.d("批量导入失败: " + ((e && e.message) ? e.message : e));
-				}
-				this.flushDiag();
-			}, 15000);
-		}
+		// 注：这里曾经有一段 `onceImportFromPool` 一次性批量导入（把旧库的 1054 篇搬进自有库）。
+		// 那件事已经做完（zian-store-migrate.py，已逐项核对），用户也明确不要长期设置项，
+		// 所以整段删掉。日常新论文由 findPaper 的懒导入处理。
 
 		// 一次性动作：pref `extensions.zian.onceWriteNotes` = true 时，
 		// 给"ZIAN 有 AI 总结但论文下还没有 ZIAN 笔记"的条目批量补写笔记。
@@ -1239,6 +1216,11 @@ var ZIAN = {
 
 	/**
 	 * 把作用域内的条目**全部**从论文池导入自有库（批量"迁移"）。
+	 *
+	 * ⚠️ 当前**没有 UI 入口**，这是刻意的：它是一次性动作（首次迁移/换机恢复），
+	 * 用户明确说过不要为它留设置或按钮。真要再搬一次就跑
+	 * `python zian-store-migrate.py --apply`（那份脚本更快、还能逐项核对），
+	 * 或者从控制台调这个方法。日常新论文由 findPaper 的懒导入负责。
 	 *
 	 * 逐条已有则只补空字段（overwrite=false）：绝不会用池里的旧总结覆盖
 	 * 自有库里 agent 刚写好的新总结。
@@ -4459,27 +4441,13 @@ var ZIAN = {
 				await this.createMissingThemeFolders(win);
 			});
 
-			mk("zian-tools-importpool", "ZIAN：从论文池导入全部条目", async () => {
-				const ok = this.confirm(win,
-					"把 ZIAN-Papers 作用域内的所有条目从论文池（arxiv.db）导入插件自有库。\n\n"
-					+ "· 只读论文池，**不写论文池**\n"
-					+ "· 已有的字段不会被覆盖（只补空的），主题按所在文件夹路径重算\n"
-					+ "· 首次安装/换机后跑一次即可，之后新条目会自己导入\n\n继续？");
-				if (!ok) {
-					return;
-				}
-				const r = await this.importAllFromPool();
-				this.alert(win, r.ok ? r.message : ("导入失败：" + r.error));
-			});
-
-			mk("zian-tools-importthemes", "ZIAN：导入主题调研报告", async () => {
-				const r = await this.importThemesFromPool();
-				this.alert(win, r.ok
-					? ("主题导入完成。\n\n调研报告：" + r.analyses + " 个\n统计块：" + r.stats
-						+ " 个\n关键词：" + r.keywords + " 个主题\n主题行：" + r.themes
-						+ (r.errors.length ? ("\n\n警告：\n" + r.errors.slice(0, 5).join("\n")) : ""))
-					: ("导入失败：" + r.error));
-			});
+			// 说明：这里曾经有两个一次性菜单项（「从论文池导入全部条目」「导入主题调研报告」）。
+			// 它们是"把旧库数据搬进自有库"这一次性动作的入口，而这件事已经做完了
+			// （用 zian-store-migrate.py，1054 篇 + 26 份报告已搬完并逐项核对过）。
+			// 用户明确说了「后续不会主动再做了，不需要再搞一个什么设置」，
+			// 所以撤掉 UI 入口，不再留一份长期没人点的按钮。
+			// 真正需要再搬一次时（换机 / 库丢了）跑那个脚本即可；日常的新论文由
+			// findPaper 的懒导入负责（打开哪篇导哪篇）。
 
 			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
@@ -4684,8 +4652,11 @@ var ZIAN = {
 			const themes = await this.allZianThemes();
 			if (!themes.length) {
 				say("没有读到任何主题。\n\n"
-					+ "主题来自自有库（论文的 theme 字段与主题表）。首次使用请先跑一次\n"
-					+ "「ZIAN：从论文池导入全部条目」。");
+					+ "主题来自插件自有库（论文的 theme 字段与主题表）。要么库里还没有数据，"
+					+ "要么这篇都还没被打开过（打开论文会自动把该篇从论文池导入）。\n\n"
+					+ "如果库里整体是空的，跑一次：\n"
+					+ "  E:\\syn_anaconda\\envs\\zian-papers\\python.exe "
+					+ "E:\\ZIAN-Papers-system\\zotero-plugin-zian\\zian-store-migrate.py --apply");
 				return;
 			}
 			await this.refreshCollectionIndex();
