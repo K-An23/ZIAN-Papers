@@ -306,6 +306,22 @@ var ZIANAgent = {
 	 * 与后端 `pdf_fulltext` 一致）> 摘要。**如实回报用了哪一种**（写进 meta.source），
 	 * 因为"基于全文"和"只有摘要"的总结可信度不同，面板上要能看出来。
 	 */
+	/**
+	 * 组装单篇素材。
+	 *
+	 * 全文获取链（2026-09-28 按用户要求改）：
+	 *   ① 条目下**已经有 PDF** → 直接用它抽出来的全文（没索引过就先让 Zotero 索引一次）
+	 *   ② 没有 PDF → 用 `pdf_url`（或由 arXiv id 拼出的 `https://arxiv.org/pdf/<id>`）**下载 PDF，
+	 *      把它挂到该条目下**（存进 Zotero storage，用户在论文下就能看到这个 PDF），再抽全文
+	 *   ③ 还拿不到 → 退回后端的本地全文缓存（仍是全文，只是没挂 PDF）
+	 *   ④ 都没有 → **判失败**，如实说明原因
+	 *
+	 * ⚠️ **不再退回摘要**（用户原话：「素材不应该流转到摘要，如果找不到对应 pdf，应该先根据对应的
+	 * pdf 链接下载 pdf，然后将下载好的 pdf 挂在 zotero 相应位置……再取对应的 Pdf 全文再总结」）。
+	 * 所以"有摘要没 PDF"的论文现在会**明确报错**，而不是悄悄用摘要写一份可信度不同的总结。
+	 * 下载好的 PDF 不删（挂到条目下那份是永久保留的；只清掉下载用的临时副本，且先核对过
+	 * 附件文件确实已经在别处）。
+	 */
 	async paperMaterial(zian, item, paper) {
 		const bits = [];
 		const p = paper || {};
@@ -327,8 +343,10 @@ var ZIANAgent = {
 		}
 
 		let full = "";
-		let source = "abstract";
-		// 1) Zotero 里的 PDF 附件全文
+		let source = "none";
+		const notes = [];
+
+		// ① 条目下已有 PDF
 		try {
 			full = await this.zoteroFullText(item) || "";
 			if (full) {
@@ -336,35 +354,233 @@ var ZIANAgent = {
 			}
 		}
 		catch (e) {}
-		// 2) 后端 pdf_text 缓存
+
+		// ② 下载 PDF → 挂到条目下 → 抽全文
+		if (!full) {
+			const got = await this.ensurePdfAndText(zian, item, p);
+			if (got.text) {
+				full = got.text;
+				source = "downloaded";
+			}
+			else {
+				notes.push(got.reason || "下载全文失败");
+			}
+			if (got.note) {
+				notes.push(got.note);
+			}
+		}
+
+		// ③ 后端本地全文缓存（仍是全文；只是这次没能把 PDF 挂到条目下）
 		if (!full && p.pdfUrl) {
 			try {
 				const t = await this.cachedPdfText(zian, p.pdfUrl);
 				if (t) {
 					full = t;
 					source = "full_text_cache";
+					notes.push("用了后端缓存的全文（PDF 没能下载/挂载）");
 				}
 			}
 			catch (e) {}
 		}
 
-		if (full && full.trim().length > 500) {
-			bits.push("\n正文（从 PDF 抽取，可能有噪声）：\n" + full.trim());
+		if (!full || full.trim().length <= 500) {
+			// ④ 不回退摘要：如实报失败，让用户知道这篇缺 PDF
+			const why = notes.length ? notes.join("；") : "条目下没有 PDF";
+			return {
+				text: "", source: "none", chars: 0,
+				reason: "没有可用的 PDF 全文（" + why + "）。"
+					+ "可以先把 PDF 挂到该条目下再总结 —— 按你的要求，这里不会退回用摘要。",
+			};
 		}
-		else if (p.abstract) {
-			bits.push("\n摘要：\n" + p.abstract);
-		}
-		if (!full && !p.abstract) {
-			// 既没有全文也没有摘要：如实告诉调用方，别硬编
-			return { text: "", source: "none", chars: 0,
-				reason: "这篇既没有摘要也没有全文（论文池里可能只有题录）" };
-		}
+
+		bits.push("\n正文（从 PDF 抽取，可能有噪声）：\n" + full.trim());
 		let text = bits.join("\n");
 		if (text.length > ZIAN_AGENT_MATERIAL_CAP) {
 			text = text.slice(0, ZIAN_AGENT_MATERIAL_CAP)
 				+ "\n\n（素材已按 " + ZIAN_AGENT_MATERIAL_CAP + " 字符截断）";
 		}
-		return { text: text, source: source, chars: text.length };
+		return { text: text, source: source, chars: text.length, notes: notes };
+	},
+
+	/* ------------------------------------------------------------------ PDF 获取 */
+
+	firstPromptFile: null,
+	/** 提示词文件是否保留（pref extensions.zian.keepPrompt，默认关） */
+	keepPrompt(zian) {
+		try {
+			return zian.pref("keepPrompt", false) === true;
+		}
+		catch (e) {
+			return false;
+		}
+	},
+
+	/** 下载间隔：arXiv 的限流是全局的，4 个 worker 同时下会一起被挡（串行 + 间隔） */
+	pdfMinGapMs: 3000,
+
+	/** 由库里存的 pdf_url 或 arXiv id 推出可下载的 PDF 地址 */
+	pdfUrlFor(paper) {
+		const direct = String((paper && paper.pdfUrl) || "").trim();
+		if (/^https?:\/\/\S+$/i.test(direct)) {
+			return direct;
+		}
+		const id = String((paper && paper.id) || "").trim();
+		if (!id || id.indexOf("agent-") === 0) {
+			return "";
+		}
+		// 新式 2501.17161v2 / 老式 cs/9901001、math.GT/0309136
+		if (/^\d{4}\.\d{4,5}(v\d+)?$/.test(id) || /^[a-z\-]+(\.[A-Z]{2})?\/\d{7}(v\d+)?$/i.test(id)) {
+			return "https://arxiv.org/pdf/" + id;
+		}
+		return "";
+	},
+
+	/** 下载串行化 + 最小间隔（见 pdfMinGapMs） */
+	async withPdfGate(fn) {
+		const prev = this._pdfGate || Promise.resolve();
+		let release;
+		this._pdfGate = new Promise((r) => { release = r; });
+		await prev.catch(() => {});
+		try {
+			const gap = (this.pdfMinGapMs || 0) - (Date.now() - (this._pdfLastAt || 0));
+			if (gap > 0) {
+				await this.delay(gap);
+			}
+			this._pdfLastAt = Date.now();
+			return await fn();
+		}
+		finally {
+			release();
+		}
+	},
+
+	delay(ms) {
+		try {
+			if (Zotero.Promise && typeof Zotero.Promise.delay === "function") {
+				return Zotero.Promise.delay(ms);
+			}
+		}
+		catch (e) {}
+		return new Promise((resolve) => setTimeout(resolve, ms));
+	},
+
+	/** 条目下第一个 PDF 附件（没有就 null） */
+	pdfAttachmentOf(item) {
+		try {
+			for (const id of (item && item.getAttachments ? item.getAttachments() : [])) {
+				const att = Zotero.Items.get(id);
+				if (att && att.isPDFAttachment && att.isPDFAttachment()) {
+					return att;
+				}
+			}
+		}
+		catch (e) {}
+		return null;
+	},
+
+	/**
+	 * 确保条目下有一份 PDF 并拿到全文。
+	 * 返回 {text, source, url, attachmentID, note, reason}
+	 */
+	async ensurePdfAndText(zian, item, paper) {
+		if (!item || !item.id) {
+			return { text: "", reason: "条目没有可用的 id" };
+		}
+		const url = this.pdfUrlFor(paper);
+		if (!url) {
+			return { text: "", reason: "库里没有 pdf_url，也不是可识别的 arXiv id" };
+		}
+		// 下载到插件自己的目录（这一份只是中转；正式那份会进 Zotero storage）
+		const dir = zian.externalPath("zian-pdf");
+		try {
+			await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+		}
+		catch (e) {
+			return { text: "", url: url, reason: "建下载目录失败：" + this.emsg(e) };
+		}
+		const tmp = zian.joinPath(dir, String(item.key || "item") + "-" + Date.now()
+			+ "-" + (this._seq = (this._seq || 0) + 1) + ".pdf");
+
+		try {
+			await this.withPdfGate(() => Zotero.Attachments.downloadFile(url, tmp,
+				{ enforceFileType: true }));
+		}
+		catch (e) {
+			return { text: "", url: url,
+				reason: "下载 PDF 失败（" + url + "）：" + this.emsg(e) };
+		}
+		zian.d("[agent] 已下载 PDF：" + url + " → " + tmp);
+
+		// 挂到该论文条目下（importFromFile 会复制进 Zotero storage；用户要求 PDF 留在论文下）
+		let att = null;
+		try {
+			att = await Zotero.Attachments.importFromFile({
+				libraryID: item.libraryID,
+				parentItemID: item.id,
+				file: tmp,
+				contentType: "application/pdf",
+			});
+		}
+		catch (e) {
+			return { text: "", url: url,
+				reason: "PDF 已下载但挂到 Zotero 失败（文件留在 " + tmp + "）：" + this.emsg(e) };
+		}
+		if (!att || !att.id) {
+			return { text: "", url: url, reason: "挂载 PDF 没有返回附件（文件留在 " + tmp + "）" };
+		}
+		zian.d("[agent] PDF 已挂到条目 " + item.key + " 下（附件 #" + att.id + "）");
+
+		// 抽全文：先让 Zotero 索引这个 PDF，再读索引内容
+		let text = await this.indexedText(att);
+		let note = "";
+		if (text) {
+			// 只删下载用的临时副本；先确认附件那份文件确实在别处（防御性检查，绝不误删）
+			try {
+				const attPath = att.getFilePathAsync ? await att.getFilePathAsync() : null;
+				if (attPath && String(attPath) !== String(tmp)) {
+					await IOUtils.remove(tmp);
+				}
+				else {
+					note = "临时副本与附件是同一个文件，已保留：" + tmp;
+				}
+			}
+			catch (e) {
+				note = "临时副本未删（" + this.emsg(e) + "）：" + tmp;
+			}
+		}
+		else {
+			note = "PDF 已挂在条目下，但抽不出文字（可能是扫描件）；下载副本留在 " + tmp;
+		}
+		return { text: text, source: text ? "downloaded" : "none",
+			url: url, attachmentID: att.id, note: note };
+	},
+
+	/** 读某个附件的索引全文；没有索引就先索引一次（Zotero 自己抽的文字） */
+	async indexedText(att) {
+		try {
+			if (!att || !Zotero.Fulltext) {
+				return "";
+			}
+			let content = await Zotero.Fulltext.getItemContent(att.id);
+			let text = (content && content.text) ? String(content.text) : "";
+			if (text.trim()) {
+				return text;
+			}
+			// 刚挂上的 PDF 还没索引 → 让 Zotero 抽一次（这一步是本地 PDF 解析，不联网）
+			if (typeof Zotero.Fulltext.indexItems === "function") {
+				await Zotero.Fulltext.indexItems([att.id], { complete: true, ignoreErrors: true });
+				content = await Zotero.Fulltext.getItemContent(att.id);
+				text = (content && content.text) ? String(content.text) : "";
+			}
+			return text;
+		}
+		catch (e) {
+			return "";
+		}
+	},
+
+	emsg(e) {
+		return (e && e.message) ? String(e.message) : String(e);
 	},
 
 	shortAuthors(raw) {
@@ -378,25 +594,17 @@ var ZIANAgent = {
 		return String(raw).slice(0, 200);
 	},
 
-	/** Zotero 自己抽的 PDF 全文（用户给条目挂了 PDF 附件时才有） */
+	/** Zotero 自己抽的 PDF 全文（条目下挂了 PDF 附件时）；没索引过就先索引一次 */
 	async zoteroFullText(item) {
 		try {
 			if (!item || !Zotero.Fulltext || typeof Zotero.Fulltext.getItemContent !== "function") {
 				return "";
 			}
-			let best = null;
-			for (const id of (item.getAttachments ? item.getAttachments() : [])) {
-				const att = Zotero.Items.get(id);
-				if (att && att.isPDFAttachment && att.isPDFAttachment()) {
-					best = id;
-					break;
-				}
-			}
-			if (!best) {
+			const att = this.pdfAttachmentOf(item);
+			if (!att) {
 				return "";
 			}
-			const content = await Zotero.Fulltext.getItemContent(best);
-			return (content && content.text) ? String(content.text) : "";
+			return await this.indexedText(att);
 		}
 		catch (e) {
 			return "";
@@ -660,15 +868,24 @@ var ZIANAgent = {
 			String(o.user || "按系统提示词的要求输出。"),
 		];
 		const t0 = Date.now();
+		const keep = this.keepPrompt(zian);
 		zian.d("[agent] 调用 cbc：" + cbc + " tag=" + (o.tag || "-")
-			+ " 提示 " + String(o.system || "").length + " 字符");
+			+ " 提示 " + String(o.system || "").length + " 字符"
+			+ "，提示词文件 " + sysFile + (keep ? "（keepPrompt 开着，跑完保留）" : "（用完即删）"));
 		const r = await zian.runProcess(comspec, args, o.timeoutMs || ZIAN_AGENT_TIMEOUT);
 		const secs = Math.round((Date.now() - t0) / 1000);
-		// 临时文件里可能含论文全文，用完就删（失败也删）
-		try {
-			await IOUtils.remove(sysFile);
+		// 临时文件里含论文全文，默认用完就删（失败也删）。
+		// 想看"这一次到底喂了什么"，把 pref extensions.zian.keepPrompt 设成 true —— 文件会留下，
+		// 路径就在上面那行诊断里（默认关：文件里有整篇论文的正文）。
+		if (keep) {
+			zian.d("[agent] 提示词文件已保留（keepPrompt=开）：" + sysFile);
 		}
-		catch (e) {}
+		else {
+			try {
+				await IOUtils.remove(sysFile);
+			}
+			catch (e) {}
+		}
 		if (r.code !== 0 || !String(r.out || "").trim()) {
 			const err = r.err || ("cbc 退出码 " + r.code + "，输出为空");
 			zian.d("[agent] cbc 调用失败（" + secs + "s）：" + err);

@@ -98,6 +98,75 @@ const IOUtilsStub = {
 	async writeUTF8(p, s) { fs.writeFileSync(p, s, "utf8"); },
 };
 
+
+/* ---------------------------------------------------------------- PDF 链路记录板 */
+/*
+ * 素材链现在必须是"PDF 全文"（用户要求：找不到 PDF 就下载、挂到条目下、再取全文；
+ * **不许退回摘要**）。下面这几张表让测试能断言：下载了什么、挂到了哪个条目、抽出的是什么。
+ */
+const PDF_BODY = "这是一篇论文的完整正文内容，用于验证总结用的是 PDF 全文而不是摘要。".repeat(20);
+const pdfDownloads = [];      // {url, path}
+const pdfImports = [];        // {parentItemID, file, contentType}
+const pdfIndexCalls = [];     // 被索引过的附件 id
+const pdfTexts = new Map();   // 附件 id -> 索引出来的全文
+const attachments = new Map();// 附件 id -> 附件对象
+let pdfDownloadFail = null;   // 设成字符串 = 让下载抛错
+let itemSeq = 7000;
+let attSeq = 9000;   // 附件 id 全局递增：跨用例复用会让'已索引'状态串味
+
+/** 造一个"论文条目"（新版素材逻辑需要 id / libraryID / getAttachments） */
+function itemFor(key, opts) {
+	opts = opts || {};
+	return {
+		key: key,
+		id: opts.id || (itemSeq++),
+		libraryID: 1,
+		getAttachments: () => (opts.attachments || []),
+		getField: () => "",
+	};
+}
+
+/** 造一个"条目下已有的 PDF 附件"（验证"已有 PDF 就不重复下载"） */
+function mkPdfAttachment(id, text) {
+	const att = { id: id, libraryID: 1, isPDFAttachment: () => true,
+		async getFilePathAsync() { return path.join(TMP, "storage", "existing-" + id + ".pdf"); } };
+	attachments.set(id, att);
+	if (text) { pdfTexts.set(id, text); }
+	return att;
+}
+
+
+/**
+ * 装一个最小 nsICryptoHash 桩（算法必须与 Python hashlib.sha1 一致）。
+ * cachedPdfText 靠 sha1(pdf_url) 定位后端缓存文件名，**没装就静默找不到缓存**，
+ * 所以需要它的用例都要显式装一次。
+ */
+function installSha1Stub() {
+	sandbox.Cc = {
+		"@mozilla.org/security/hash;1": {
+			createInstance() {
+				const nodeCrypto = require("crypto");
+				let h = null;
+				return {
+					SHA1: 2,
+					init() { h = nodeCrypto.createHash("sha1"); },
+					update(bytes) { h.update(Buffer.from(bytes)); },
+					finish() { return h.digest("latin1"); },
+				};
+			},
+		},
+	};
+	sandbox.Ci = { nsICryptoHash: function () {} };
+	vm.runInContext("var Cc = globalThis.Cc, Ci = globalThis.Ci;", sandbox);
+}
+
+function resetPdfBoard() {
+	pdfDownloads.length = 0;
+	pdfImports.length = 0;
+	pdfIndexCalls.length = 0;
+	pdfDownloadFail = null;
+}
+
 const logs = [];
 const prefs = {};
 const sandbox = {
@@ -114,8 +183,38 @@ const sandbox = {
 		DataDirectory: { dir: DATA_DIR },
 		DBConnection: StoreConn,
 		Prefs: { get: (k) => prefs[k.replace("extensions.zian.", "")], set: () => {} },
-		Fulltext: { getItemContent: async () => null },
-		Items: { get: () => null },
+		Fulltext: {
+			async getItemContent(id) {
+				const t = pdfTexts.get(Number(id));
+				return t ? { text: t } : null;
+			},
+			async indexItems(ids) {
+				for (const id of (Array.isArray(ids) ? ids : [ids])) {
+					pdfIndexCalls.push(Number(id));
+					if (!pdfTexts.has(Number(id))) { pdfTexts.set(Number(id), PDF_BODY); }
+				}
+			},
+		},
+		Items: { get: (id) => attachments.get(Number(id)) || null },
+		Attachments: {
+			async downloadFile(url, path_) {
+				if (pdfDownloadFail) { throw new Error(pdfDownloadFail); }
+				pdfDownloads.push({ url: url, path: path_ });
+				fs.writeFileSync(path_, "%PDF-1.4 假的 PDF 内容");
+			},
+			async importFromFile(o) {
+				pdfImports.push({ parentItemID: o.parentItemID, file: o.file, contentType: o.contentType });
+				const id = ++attSeq;
+				// 模拟 Zotero 把文件复制进 storage（原临时副本因此可以安全删除）
+				const stored = path.join(TMP, "storage", path.basename(o.file));
+				fs.mkdirSync(path.dirname(stored), { recursive: true });
+				fs.copyFileSync(o.file, stored);
+				const att = { id: id, libraryID: o.libraryID, isPDFAttachment: () => true,
+					async getFilePathAsync() { return stored; } };
+				attachments.set(id, att);
+				return att;
+			},
+		},
 	},
 };
 sandbox.globalThis = sandbox;
@@ -341,9 +440,18 @@ function goodSummary() {
 	});
 	nextResult = { code: 0, out: goodSummary(), err: "" };
 	{
-		const r = await A.summarizePaper(zian, { key: "KEYAAAA1" }, {});
+		const it5 = itemFor("KEYAAAA1");
+		const r = await A.summarizePaper(zian, it5, {});
 		check("生成成功", r.ok === true, JSON.stringify(r && r.error));
-		eq(r.source, "abstract", "素材来源如实标注为摘要");
+		eq(r.source, "downloaded", "素材来源 = 下载并挂载的 PDF 全文");
+		check("确实下载了 PDF（用 arXiv id 拼出来的链接）",
+			pdfDownloads.length === 1 && pdfDownloads[0].url === "https://arxiv.org/pdf/2501.00001",
+			JSON.stringify(pdfDownloads));
+		check("PDF 挂到了这篇论文条目下（用户要求论文下要有 PDF）",
+			pdfImports.length === 1 && pdfImports[0].parentItemID === it5.id,
+			JSON.stringify({ imported: pdfImports.map((x) => x.parentItemID), item: it5.id }));
+		check("挂上去的 PDF 被索引后才能取到全文", pdfIndexCalls.length >= 1,
+			JSON.stringify(pdfIndexCalls));
 		eq(r.extract.metadata.length, 4, "抽取结果带回来了");
 		const row = await S.getPaper("KEYAAAA1");
 		check("八点总结写进库", row.summary.indexOf("## 1. 问题与场景定义") === 0);
@@ -365,7 +473,7 @@ function goodSummary() {
 			abstract: "另一段摘要。" + "补足长度。".repeat(60),
 		});
 		nextResult = { code: 0, out: goodSummary(), err: "" };
-		const r = await A.summarizePaper(zian, { key: "KEYBBBB2" }, {});
+		const r = await A.summarizePaper(zian, itemFor("KEYBBBB2"), {});
 		check("第二篇也成功", r.ok === true, JSON.stringify(r && r.error));
 		const row = await S.getPaper("KEYBBBB2");
 		eq(row.coreQuestion, "如何让训练不塌？", "核心问题为空时由 AI 填入");
@@ -381,7 +489,7 @@ function goodSummary() {
 		let calls = 0;
 		const realRun = zian.runProcess;
 		zian.runProcess = async (exe, args, t) => { calls++; return nextResult; };
-		const r = await A.summarizePaper(zian, { key: "KEYCCCC3" }, {});
+		const r = await A.summarizePaper(zian, itemFor("KEYCCCC3"), {});
 		zian.runProcess = realRun;
 		check("两次都不合格 → 返回失败", r.ok === false, JSON.stringify(r));
 		eq(calls, 2, "确实重试了一次（一共两次调用）");
@@ -390,11 +498,128 @@ function goodSummary() {
 		eq(row.summary, "", "库里没有写入任何半截总结");
 	}
 	{
-		await S.upsertPaper("KEYDDDD4", { title: "无素材的论文", id: "2501.00004", theme: "另一个主题" });
+		await S.upsertPaper("KEYDDDD4", {
+			title: "拿不到 PDF 的论文", id: "2501.00004", theme: "另一个主题",
+			// 故意给一段摘要：新版**不许**用它（用户要求素材不流转到摘要）
+			abstract: "这段摘要存在，但按新契约不允许被当成素材。" + "补足长度。".repeat(60),
+		});
+		resetPdfBoard();
+		pdfDownloadFail = "模拟网络失败";
+		lastCall = null;
 		nextResult = { code: 0, out: goodSummary(), err: "" };
-		const r = await A.summarizePaper(zian, { key: "KEYDDDD4" }, {});
-		check("既没摘要也没全文时直接拒绝（不硬编）",
-			r.ok === false && /摘要|素材/.test(r.error), JSON.stringify(r));
+		const r = await A.summarizePaper(zian, itemFor("KEYDDDD4"), {});
+		check("PDF 下载失败时明确失败（不再退回摘要）",
+			r.ok === false && /不会退回用摘要/.test(r.error || ""), JSON.stringify(r));
+		check("失败时根本没调用 cbc（也就不会用摘要写出东西）", lastCall === null,
+			JSON.stringify(lastCall));
+		const rowD = await S.getPaper("KEYDDDD4");
+		eq(rowD.summary, "", "库里没有写入任何东西");
+	}
+
+
+	console.log("\n5b) 素材链：PDF 全文优先；缺 PDF 就下载并挂到条目下（不许退回摘要）");
+	{
+		// ① 条目下已有 PDF 且已索引 → 直接用，不再下载
+		resetPdfBoard();
+		await S.upsertPaper("KEYEEEE5", { title: "已有 PDF", id: "2501.00005", theme: "素材链" });
+		{
+			const att = mkPdfAttachment(9101, PDF_BODY);
+			const it = itemFor("KEYEEEE5", { attachments: [att.id] });
+			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYEEEE5"));
+			eq(mat.source, "full_text", "已有 PDF 直接用它抽出来的全文");
+			eq(pdfDownloads.length, 0, "**不重复下载**（条目下已经有 PDF）");
+			check("全文真的进了素材", mat.text.indexOf("完整正文内容") > 0, mat.text.slice(0, 120));
+		}
+
+		// ② 条目下有 PDF 但还没索引 → 让 Zotero 索引一次，再照样用全文
+		resetPdfBoard();
+		{
+			const att = mkPdfAttachment(9102, null);
+			const it = itemFor("KEYEEEE5", { attachments: [att.id] });
+			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYEEEE5"));
+			eq(mat.source, "full_text", "未索引的附件先索引再用");
+			check("确实触发了索引", pdfIndexCalls.indexOf(9102) >= 0, JSON.stringify(pdfIndexCalls));
+			eq(pdfDownloads.length, 0, "仍然不下载");
+		}
+
+		// ③ 没有 pdf_url，但有真 arXiv id → https://arxiv.org/pdf/<id>
+		resetPdfBoard();
+		await S.upsertPaper("KEYFFFF6", { title: "只有 arXiv id", id: "2402.03300v2", theme: "素材链" });
+		{
+			const it = itemFor("KEYFFFF6");
+			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYFFFF6"));
+			eq(mat.source, "downloaded", "下载成功 → 来源标注 downloaded");
+			eq(pdfDownloads[0].url, "https://arxiv.org/pdf/2402.03300v2", "用 arXiv id 拼出 PDF 链接");
+			eq(pdfImports[0].parentItemID, it.id, "挂到当前条目下");
+			eq(pdfImports[0].contentType, "application/pdf", "contentType 标成 PDF");
+			check("下载用的临时副本已删（正式那份在 Zotero storage）",
+				!fs.existsSync(pdfDownloads[0].path), pdfDownloads[0].path);
+		}
+
+		// ④ 下载失败但有后端全文缓存 → 用缓存（仍是全文，只是没挂上 PDF）
+		resetPdfBoard();
+		await S.upsertPaper("KEYGGGG7", {
+			title: "有缓存", id: "2501.00007", theme: "素材链",
+			pdfUrl: "https://arxiv.org/pdf/2501.00007",
+		});
+		{
+			installSha1Stub();   // cachedPdfText 要用 sha1 定位缓存文件
+			const cacheDir = path.join(TMP, "pdf_text");
+			fs.mkdirSync(cacheDir, { recursive: true });
+			const crypto = require("crypto");
+			const key = crypto.createHash("sha1").update("https://arxiv.org/pdf/2501.00007").digest("hex");
+			fs.writeFileSync(path.join(cacheDir, key + ".txt"), PDF_BODY, "utf8");
+			prefs.pdfCacheDir = cacheDir;
+			pdfDownloadFail = "模拟下载失败";
+			const it = itemFor("KEYGGGG7");
+			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYGGGG7"));
+			eq(mat.source, "full_text_cache", "下载失败时用后端全文缓存兜底（不是摘要）");
+			check("缓存用上了", mat.text.indexOf("完整正文内容") > 0, mat.text.slice(0, 100));
+			prefs.pdfCacheDir = undefined;
+		}
+
+		// ⑤ 下载成功但抽不出文字（扫描件）→ 失败，但 PDF 要留在条目下
+		resetPdfBoard();
+		await S.upsertPaper("KEYHHHH8", { title: "扫描件", id: "2501.00008", theme: "素材链" });
+		{
+			const realIndex = sandbox.Zotero.Fulltext.indexItems;
+			sandbox.Zotero.Fulltext.indexItems = async () => {};
+			const it = itemFor("KEYHHHH8");
+			const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYHHHH8"));
+			sandbox.Zotero.Fulltext.indexItems = realIndex;
+			eq(mat.text, "", "抽不出文字 → 判失败");
+			check("明确说是扫描件而不是悄悄编", /扫描件/.test(mat.reason || ""), mat.reason);
+			eq(pdfImports.length, 1, "但 PDF 仍然挂在条目下了");
+			check("下载副本保留（它可能是唯一一份）",
+				fs.existsSync(pdfDownloads[0].path), pdfDownloads[0].path);
+		}
+
+		// ⑥ 下载串行 + 最小间隔（arXiv 限流是全局的，4 个 worker 同时下会被一起挡）
+		resetPdfBoard();
+		{
+			const savedGap = A.pdfMinGapMs;
+			A.pdfMinGapMs = 60;
+			let concurrent = 0;
+			let maxConcurrent = 0;
+			const realDl = sandbox.Zotero.Attachments.downloadFile;
+			sandbox.Zotero.Attachments.downloadFile = async (url, p) => {
+				concurrent++;
+				maxConcurrent = Math.max(maxConcurrent, concurrent);
+				await new Promise((r) => setTimeout(r, 30));
+				await realDl(url, p);
+				concurrent--;
+			};
+			const t0 = Date.now();
+			await Promise.all([
+				A.paperMaterial(zian, itemFor("KEYIIII9"), { id: "2501.00009", title: "a" }),
+				A.paperMaterial(zian, itemFor("KEYJJJJ10"), { id: "2501.00010", title: "b" }),
+			]);
+			const dt = Date.now() - t0;
+			sandbox.Zotero.Attachments.downloadFile = realDl;
+			A.pdfMinGapMs = savedGap;
+			eq(maxConcurrent, 1, "两个任务同时要 PDF 时，下载是**串行**的");
+			check("两次下载之间有最小间隔（60ms 配置下总耗时不小于 60ms）", dt >= 60, dt + "ms");
+		}
 	}
 
 	/* ------------------------------------------------------------ 7. 主题统计与报告 */
@@ -446,22 +671,7 @@ function goodSummary() {
 	{
 		// 用一个最小的 nsICryptoHash 桩：算法与 Python hashlib.sha1 必须一致，
 		// 否则永远找不到后端缓存下来的全文（键对不上，且失败是静默的）。
-		sandbox.Cc = {
-			"@mozilla.org/security/hash;1": {
-				createInstance() {
-					const nodeCrypto = require("crypto");
-					let h = null;
-					return {
-						SHA1: 2,
-						init() { h = nodeCrypto.createHash("sha1"); },
-						update(bytes) { h.update(Buffer.from(bytes)); },
-						finish() { return h.digest("latin1"); },
-					};
-				},
-			},
-		};
-		sandbox.Ci = { nsICryptoHash: function () {} };
-		vm.runInContext("var Cc = globalThis.Cc, Ci = globalThis.Ci;", sandbox);
+		installSha1Stub();
 		const want = require("crypto").createHash("sha1")
 			.update("https://arxiv.org/pdf/2501.00001", "utf8").digest("hex");
 		const got = A.sha1("https://arxiv.org/pdf/2501.00001");
@@ -532,6 +742,77 @@ function goodSummary() {
 		typeof A.pendingItems !== "function");
 
 	/* ------------------------------------------------------------ 汇总 */
+
+
+	console.log("\n10) 提示词：镜像文件与运行时常量逐字一致（用户要能直接打开读）");
+	{
+		const fsMod = require("fs");
+		const pathMod = require("path");
+		const plugin = pathMod.join(__dirname);
+		const jsSrc = fsMod.readFileSync(
+			pathMod.join(plugin, "chrome", "content", "zian-agent.js"), "utf8");
+		const grab = (name) => {
+			const m = new RegExp("const " + name + " = `([\\s\\S]*?)`;").exec(jsSrc);
+			return m ? m[1] : null;
+		};
+		// 常量里有 `${ZIAN_AGENT_SECTIONS.join("\n")}` 这种模板插值，**运行时**会被展开成八个标题；
+		// 镜像文件导出的是展开后的文本。所以这里先按同样的规则求值，再比对。
+		const evalSys = (name) => String(grab(name) || "")
+			.replace(/\$\{ZIAN_AGENT_SECTIONS\.join\("[^"]*"\)\}/g, A.SECTIONS.join("\n"));
+		const mirror = (file, name, label) => {
+			const body = evalSys(name);
+			const p = pathMod.join(plugin, "prompts", file);
+			check(label + " 镜像文件存在", fsMod.existsSync(p), p);
+			if (!body || !fsMod.existsSync(p)) { return; }
+			const txt = fsMod.readFileSync(p, "utf8");
+			check(label + " 镜像与常量逐字一致", txt.indexOf(body) >= 0,
+				"文件里找不到常量原文（长度 " + txt.length + " vs " + body.length + "）");
+		};
+		mirror("runtime-summary-prompt.txt", "ZIAN_AGENT_SUMMARY_SYS", "单篇总结提示词");
+		mirror("runtime-theme-prompt.txt", "ZIAN_AGENT_THEME_SYS", "主题报告提示词");
+		// 八个固定小节标题：常量、库、镜像三处必须一致（历史上这里走样过）
+		const sections = A.SECTIONS;
+		const summarySys = evalSys("ZIAN_AGENT_SUMMARY_SYS");
+		check("八个小节标题在总结提示词里逐个出现",
+			sections.every((h) => summarySys.indexOf(h) >= 0),
+			JSON.stringify(sections.filter((h) => summarySys.indexOf(h) < 0)));
+		check("EXTRACT 协议写在总结提示词里（结构化抽取靠它）",
+			grab("ZIAN_AGENT_SUMMARY_SYS").indexOf("<<<EXTRACT>>>") >= 0);
+	}
+
+	console.log("\n11) keepPrompt：默认删临时提示词文件，开了就保留（让用户能核对「喂了什么」）");
+	{
+		const fsMod = require("fs");
+		const pathMod = require("path");
+		const dir = pathMod.join(PROFILE, "zian-agent-tmp");
+		const findPrompts = () => (fsMod.existsSync(dir)
+			? fsMod.readdirSync(dir).filter((n) => n.indexOf("kv") === 0) : []);
+
+		// 默认：跑完就删
+		prefs.keepPrompt = false;
+		nextResult = { code: 0, out: "收到", err: "" };
+		const r1 = await A.runCbc(zian, { system: "只回复收到", tag: "kv", user: "短提示" });
+		check("默认调用成功", r1.ok === true, JSON.stringify(r1));
+		eq(findPrompts().length, 0, "默认不保留临时提示词文件（里面有论文全文）");
+
+		// keepPrompt=开：文件留下，路径写进诊断
+		prefs.keepPrompt = true;
+		logs.length = 0;
+		nextResult = { code: 0, out: "收到", err: "" };
+		const r2 = await A.runCbc(zian, { system: "只回复收到", tag: "kv", user: "短提示" });
+		check("开关打开时调用成功", r2.ok === true, JSON.stringify(r2));
+		const left = findPrompts();
+		eq(left.length, 1, "keepPrompt=开 → 提示词文件保留下来了");
+		check("诊断里写明了文件路径（用户照着路径就能打开看）",
+			logs.some((l) => l.indexOf("提示词文件已保留") >= 0 && l.indexOf("kv-") > 0),
+			JSON.stringify(logs.filter((l) => l.indexOf("提示词") >= 0)));
+		if (left.length) {
+			const body = fsMod.readFileSync(pathMod.join(dir, left[0]), "utf8");
+			eq(body, "只回复收到", "保留的文件内容就是这次真正发出去的系统提示词");
+			fsMod.rmSync(pathMod.join(dir, left[0]), { force: true });
+		}
+		prefs.keepPrompt = false;
+	}
 
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
