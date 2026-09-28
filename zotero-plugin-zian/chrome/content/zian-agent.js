@@ -486,6 +486,24 @@ var ZIANAgent = {
 		if (!item || !item.id) {
 			return { text: "", reason: "条目没有可用的 id" };
 		}
+		// ⚠️ **已经有 PDF 就绝不再下载第二份**。
+		// 为什么必须在这里再判一次（不能只靠上层"取不到文字才来"）：抽不到文字的原因
+		// 可能正是"这份 PDF 是扫描件/坏了"，那时若无脑下载，**每跑一次批量就会给条目多挂一份 PDF**。
+		// 2026-09-28 用户实测踩到：3 篇各挂了 2 份（15:16 一份、15:17 又一份，就是因为
+		// 取文字的接口当时是坏的 → 上层以为没有 PDF）。
+		const existing = this.pdfAttachmentOf(item);
+		if (existing) {
+			const got = await this.pdfTextOf(existing);
+			return {
+				text: got.text || "",
+				source: got.text ? "full_text" : "none",
+				attachmentID: existing.id,
+				existing: true,
+				reason: got.text ? "" : ("条目下已有 PDF（附件 #" + existing.id + "）但抽不出文字（"
+					+ (got.error || "未知原因") + "）—— 按规矩不会再下载第二份，"
+					+ "请手动替换该 PDF，或删掉它再重跑"),
+			};
+		}
 		const url = this.pdfUrlFor(paper);
 		if (!url) {
 			return { text: "", reason: "库里没有 pdf_url，也不是可识别的 arXiv id" };

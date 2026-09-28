@@ -854,6 +854,100 @@ console.log("\n12) runProcess：stdout / stderr / 真实退出码 都要拿回�
 	Z.fileExists = realFileExists;
 }
 
+/* ------------------------------------------------------------ 13. 清理重复 PDF */
+
+console.log("\n13) 清理自己下载的重复 PDF 与中转副本（只碰自己的，用户的一份不动）");
+{
+	/*
+	 * 背景：2026-09-28 批量失败后我没有清理，3 篇论文各挂了 2 份 PDF，D 盘中转目录留了 26 MB。
+	 * 第一版实现用 Zotero.DB.queryAsync 扫附件表 —— 真机上**整个任务静默挂住**（连收尾日志都没有），
+	 * 所以改成只用 item API（getByLibraryAndKey / getAttachments / eraseTx）+ 超时保护。
+	 * 这一节锁住清理的边界：
+	 *   · 只认文件名 `<条目key>-<13位时间戳>-<序号>.pdf`（插件下载时的命名）；
+	 *   · 同一父条目下留**最早一份**，其余删；
+	 *   · 用户自己的 PDF（不符合命名）一个都不许动；
+	 *   · 中转副本只在"该条目仍挂着 PDF"时才删。
+	 */
+	const PDF_DIR = path.join(DATA_DIR, "zian", "pdf");
+	fs.mkdirSync(PDF_DIR, { recursive: true });
+
+	const items = new Map();
+	const byKey = new Map();
+	const erased = [];
+	const mkPdf = (id, parentID, filename, added) => {
+		const att = {
+			id: id,
+			attachmentPath: "storage:" + filename,
+			dateAdded: added,
+			isPDFAttachment: () => true,
+			async eraseTx() { erased.push(id); },
+		};
+		return att;
+	};
+	const mkItem = (id, key, atts) => {
+		const it = { id: id, key: key, getAttachments: () => atts.map((a) => a.id) };
+		items.set(id, it);
+		byKey.set(key, it);
+		return it;
+	};
+
+	const A = mkItem(101, "KEYA", []);
+	const B = mkItem(102, "KEYB", []);
+	const atts = {
+		201: mkPdf(201, 101, "KEYA-1790608614440-1.pdf", "2026-09-28 15:16:55"),
+		202: mkPdf(202, 101, "KEYA-1790608665415-4.pdf", "2026-09-28 15:17:45"),
+		203: mkPdf(203, 101, "用户自己下载的论文.pdf", "2026-05-01 10:00:00"),
+		204: mkPdf(204, 102, "KEYB-1790608614441-2.pdf", "2026-09-28 15:16:57"),
+	};
+	A.getAttachments = () => [201, 202, 203];
+	B.getAttachments = () => [204];
+
+	ctx.Zotero.Items = Object.assign(ctx.Zotero.Items || {}, {
+		get: (id) => atts[Number(id)] || null,
+		getByLibraryAndKey: (lib, key) => byKey.get(String(key)) || null,
+	});
+	ctx.Zotero.Libraries = { userLibraryID: 1 };
+
+	// 候选条目来自自有库清单（stub 掉，避免依赖测试库里的真实 key）
+	const realAllPapers = Z.store.allPapers;
+	Z.store.allPapers = async () => [{ itemKey: "KEYA" }, { itemKey: "KEYB" }];
+
+	// 中转副本：KEYA 那条（条目仍挂 PDF → 应删）、KEYC 那条（条目已无 PDF → 保留）、手工文件（保留）
+	const f1 = path.join(PDF_DIR, "KEYA-1790608614440-1.pdf");
+	const f2 = path.join(PDF_DIR, "KEYC-1790699999999-9.pdf");
+	const f3 = path.join(PDF_DIR, "随便放的手工文件.pdf");
+	for (const p of [f1, f2, f3]) {
+		fs.writeFileSync(p, "%PDF-1.4 fake");
+	}
+
+	const res = await Z.cleanupPdfDupes();
+	Z.store.allPapers = realAllPapers;
+
+	check("扫过全部 PDF 附件", res.scanned === 4, String(res.scanned));
+	check("没超时", res.timedOut === false);
+	eq(res.groups, 1, "只有 KEYA 那一组算重复");
+	check("留的是最早那份（15:16 那份）",
+		res.kept.length === 1 && res.kept[0].itemID === 201, JSON.stringify(res.kept));
+	check("删掉了后加入的那份",
+		res.erased.length === 1 && res.erased[0].itemID === 202, JSON.stringify(res.erased));
+	check("用户自己的 PDF 一个都没动",
+		!erased.includes(203), JSON.stringify(erased));
+	check("只有一份的条目不动（KEYB）", !erased.includes(204), JSON.stringify(erased));
+	check("中转副本：条目仍有 PDF 的那份删了",
+		!fs.existsSync(f1) && res.filesRemoved.indexOf("KEYA-1790608614440-1.pdf") >= 0,
+		JSON.stringify(res.filesRemoved));
+	check("中转副本：条目已无 PDF 的那份保留", fs.existsSync(f2), JSON.stringify(res.filesKept));
+	check("不符合命名的手工文件保留",
+		fs.existsSync(f3) && res.filesKept.indexOf("随便放的手工文件.pdf") >= 0,
+		JSON.stringify(res.filesKept));
+	check("没有报错", res.errors.length === 0, JSON.stringify(res.errors));
+	check("结论写进了诊断（出现即说明没静默挂住）",
+		logLines.some((l) => l.indexOf("[清理] 结果：") >= 0),
+		JSON.stringify(logLines.filter((l) => l.indexOf("[清理]") >= 0).slice(-2)));
+
+	fs.rmSync(PDF_DIR, { recursive: true, force: true });
+}
+
 /* ------------------------------------------------------------ 汇总 */
 
 	console.log("\n== 结果 ==");

@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-28-fp9";
+const BUILD_TAG = "2026-09-28-fp11";
 
 var ZIAN = {
 	id: null,
@@ -327,6 +327,11 @@ var ZIAN = {
 		//    「cbc 退出码 0，输出为空」的秒退，当时因为旧接口丢掉了 stderr，谁也看不出原因。
 		this.runOneShot("onceTestCbc", 12000, "测试 cbc 通道（零额度）",
 			() => this.testCbcChannel());
+
+		// 5) 清理自己下载出来的重复 PDF 附件与中转副本（一次性；也可从工具菜单再点）。
+		//    为什么要做成动作：批量失败后没清理，用户实测发现 3 篇各挂了 2 份 PDF。
+		this.runOneShot("onceCleanupPdfDupes", 15000, "清理重复 PDF 与中转副本",
+			() => this.cleanupPdfDupes());
 	},
 
 	/**
@@ -4332,6 +4337,170 @@ var ZIAN = {
 			badCode: bad.code, badStderr: bErr, bigLen: bigLen, secs: secs };
 	},
 
+	/**
+	 * 清理"我自己下载出来的重复 PDF 附件"与中转副本。
+	 *
+	 * 背景（2026-09-28）：批量失败后我没清理，3 篇论文各挂了 2 份 PDF（用户自己发现的），
+	 * D 盘中转目录还留着 26 MB。用户的批评是对的：跑完（尤其失败）就该收拾自己产生的东西。
+	 *
+	 * 两条实现约束（都有实测原因）：
+	 *   1. **只用已经核对过存在的 item API**（`Zotero.Items.getByLibraryAndKey` / `getAttachments`
+	 *      / `eraseTx`）。第一版用 `Zotero.DB.queryAsync` 扫附件表，结果**整个任务静默挂住**
+	 *      （日志停在"一次性任务：清理…"，连收尾的 flush 都没有）—— 不再走那条路。
+	 *   2. **必须能被超时打断**：无论卡在哪一步，都不能让用户的界面动作永远等下去（见下面的 race）。
+	 *
+	 * 只碰自己下载的那批：文件名必须是 `<条目key>-<13位时间戳>-<序号>.pdf`。
+	 * 用户自己的 PDF、不符合该模式的附件一律不动。同一父条目下留**最早一份**，其余视为重复删除。
+	 */
+	async cleanupPdfDupes() {
+		const res = { scanned: 0, items: 0, groups: 0, erased: [], kept: [],
+			filesRemoved: [], filesKept: [], errors: [], timedOut: false };
+		const PAT = /-(\d{10,})-(\d+)\.pdf$/i;
+		const msg = (e) => ((e && e.message) ? e.message : String(e));
+		const t0 = Date.now();
+		const work = (async () => {
+			// ── ① 候选条目：自有库里的全部论文 key ∪ 中转目录里文件名带出来的 key
+			const keys = new Set();
+			try {
+				const papers = await this.store.allPapers();
+				for (const p of (papers || [])) {
+					const k = p && (p.key || p.itemKey);
+					if (k) {
+						keys.add(String(k));
+					}
+				}
+			}
+			catch (e) {
+				res.errors.push("读自有库论文清单失败：" + msg(e));
+			}
+			const dir = this.dataPath("pdf");
+			let files = [];
+			try {
+				if (dir && await this.fileExists(dir)) {
+					files = (await IOUtils.getChildren(dir)).map((p) => String(p));
+				}
+			}
+			catch (e) {
+				res.errors.push("列中转目录失败：" + msg(e));
+			}
+			for (const p of files) {
+				const base = p.split(/[\\/]/).pop();
+				if (PAT.test(base)) {
+					keys.add(base.replace(PAT, ""));
+				}
+			}
+			this.d("[清理] 候选条目 " + keys.size + " 个，中转文件 " + files.length + " 个，开始扫描");
+			const libID = Zotero.Libraries.userLibraryID;
+
+			// ── ② 每个条目：把自己下载的 PDF 按时间排序，留最早一份
+			for (const key of keys) {
+				let item = null;
+				try {
+					item = Zotero.Items.getByLibraryAndKey(libID, key);
+				}
+				catch (e) {
+					item = null;
+				}
+				if (!item || !item.id) {
+					continue;
+				}
+				res.items++;
+				const mine = [];
+				for (const aid of (item.getAttachments ? item.getAttachments() : [])) {
+					const att = Zotero.Items.get(aid);
+					if (!att || !att.isPDFAttachment || !att.isPDFAttachment()) {
+						continue;
+					}
+					res.scanned++;
+					const path = String(att.attachmentPath || "");
+					if (!PAT.test(path)) {
+						continue;   // 不是我们下载的，绝不动
+					}
+					mine.push({ att: att, path: path, added: String(att.dateAdded || "") });
+				}
+				if (mine.length < 2) {
+					continue;
+				}
+				res.groups++;
+				mine.sort((a, b) => a.added.localeCompare(b.added));
+				res.kept.push({ parent: item.id, itemID: mine[0].att.id, path: mine[0].path });
+				for (const dup of mine.slice(1)) {
+					try {
+						const id = dup.att.id;
+						await dup.att.eraseTx();
+						res.erased.push({ parent: item.id, itemID: id, path: dup.path });
+						this.d("[清理] 删掉重复 PDF 附件 #" + id + "（" + dup.path
+							+ "）；条目 " + key + " 保留 #" + mine[0].att.id);
+					}
+					catch (e) {
+						res.errors.push("删附件 #" + dup.att.id + " 失败：" + msg(e));
+					}
+				}
+			}
+
+			// ── ③ 中转副本：条目一旦还挂着 PDF，这份中转就是多余的
+			for (const p of files) {
+				const base = p.split(/[\\/]/).pop();
+				if (!PAT.test(base)) {
+					res.filesKept.push(base);
+					continue;
+				}
+				const key = base.replace(PAT, "");
+				let hasPdf = false;
+				try {
+					hasPdf = await this.itemHasPdf(Zotero.Items.getByLibraryAndKey(libID, key));
+				}
+				catch (e) {}
+				if (hasPdf) {
+					try {
+						await IOUtils.remove(p);
+						res.filesRemoved.push(base);
+					}
+					catch (e) {
+						res.errors.push("删中转副本失败（" + base + "）：" + msg(e));
+					}
+				}
+				else {
+					res.filesKept.push(base);
+				}
+			}
+			return res;
+		})();
+		// 超时保护：卡住也必须结束（第一版就是静默挂住，用户什么都看不到）
+		const timeout = new Promise((resolve) => setTimeout(() => {
+			res.timedOut = true;
+			resolve(res);
+		}, 60000));
+		const out = await Promise.race([work, timeout]).catch((e) => {
+			res.errors.push("清理异常：" + msg(e));
+			return res;
+		});
+		this.d("[清理] 结果：条目 " + (out.items || 0) + " 个、扫过 PDF 附件 " + (out.scanned || 0)
+			+ " 个，重复组 " + (out.groups || 0) + "，删重复附件 " + out.erased.length
+			+ " 个，删中转副本 " + out.filesRemoved.length + " 个，耗时 "
+			+ Math.round((Date.now() - t0) / 1000) + "s"
+			+ (out.timedOut ? "（**超时中断**，可能还没跑完）" : "")
+			+ (out.errors.length ? ("，错误 " + out.errors.length + "：" + out.errors.slice(0, 3).join("；")) : ""));
+		return out;
+	},
+
+	/** 条目下是否挂着 PDF 附件（清理中转副本时用） */
+	async itemHasPdf(item) {
+		try {
+			if (!item || !item.id) {
+				return false;
+			}
+			for (const id of (item.getAttachments ? item.getAttachments() : [])) {
+				const att = Zotero.Items.get(id);
+				if (att && att.isPDFAttachment && att.isPDFAttachment()) {
+					return true;
+				}
+			}
+		}
+		catch (e) {}
+		return false;
+	},
+
 	/** Python 解释器：优先用配置里指定的（默认 anaconda 的 zian-papers 环境） */
 	pythonExe() {
 		return this.pref("pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
@@ -4609,6 +4778,24 @@ var ZIAN = {
 			// 用户要求 AI 总结统一放到**论文区上方的横栏**，而且作用域是「当前打开的主题区域」
 			// 而不是整个 ZIAN-Papers，所以它们搬到了横栏按钮的下拉里（见 zian-ui.js）。
 			// 工具菜单只留窗口类入口（主题趋势窗口 / 外部检索窗口 / 状态概况）。
+
+			// 一次性操作，适合放菜单：清理的是"插件自己下载出来的"重复 PDF 与中转副本
+			mk("zian-tools-cleanup-pdf", "ZIAN：清理重复 PDF 与中转副本", async () => {
+				try {
+					const res = await this.cleanupPdfDupes();
+					this.flushDiag();
+					this.alert(win, "清理结果\n\n"
+						+ "扫过的 PDF 附件：" + res.scanned + " 个\n"
+						+ "重复的分组：" + res.groups + " 组\n"
+						+ "删掉的重复附件：" + res.erased.length + " 个\n"
+						+ "删掉的中转副本：" + res.filesRemoved.length + " 个\n"
+						+ (res.filesKept.length ? "保留的中转副本：" + res.filesKept.length + " 个\n" : "")
+						+ (res.errors.length ? ("\n出错的：" + res.errors.slice(0, 5).join("；")) : ""));
+				}
+				catch (e) {
+					this.alert(win, "清理失败：" + ((e && e.message) ? e.message : e));
+				}
+			});
 
 			mk("zian-tools-status", "ZIAN：状态概况", async () => {
 				const lines = [];

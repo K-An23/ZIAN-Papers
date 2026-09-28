@@ -632,7 +632,21 @@ function goodSummary() {
 			eq(maxConcurrent, 1, "两个任务同时要 PDF 时，下载是**串行**的");
 			check("两次下载之间有最小间隔（60ms 配置下总耗时不小于 60ms）", dt >= 60, dt + "ms");
 		}
-	}
+			// ⑦ 已有 PDF、但**抽不出文字**（扫描件/坏文件）→ 也**不许**下载第二份
+			//    （用户实测：3 篇各挂了 2 份 PDF，就是这条没拦）
+			resetPdfBoard();
+			await S.upsertPaper("KEYLLLL11", { title: "已有扫描件", id: "2501.00011", theme: "素材链" });
+			{
+				const att = mkPdfAttachment(9104, null);   // 没登记文字 = 抽不出
+				const it = itemFor("KEYLLLL11", { attachments: [att.id] });
+				const mat = await A.paperMaterial(zian, it, await S.getPaper("KEYLLLL11"));
+				eq(mat.text, "", "抽不出文字 → 失败");
+				eq(pdfDownloads.length, 0, "**绝不下载第二份**（条目下已经有 PDF）");
+				check("失败原因说清是「已有 PDF 但抽不出文字」",
+					/已有 PDF/.test(mat.reason || "") && /不会再下载第二份/.test(mat.reason || ""),
+					mat.reason);
+			}
+		}
 
 	/* ------------------------------------------------------------ 7. 主题统计与报告 */
 
