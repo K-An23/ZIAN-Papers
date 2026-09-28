@@ -1,5 +1,62 @@
 # 变更记录
 
+## 2026-09-28: Zotero 插件 v0.19.0 —— 修「抽不出 PDF 文字」的真因 + 中间产物全部搬到 D 盘
+
+### 真因：调了一个**不存在的 Zotero API**（用户实测踩到 3 篇）
+用户跑批量后贴出的失败样例是「PDF 已挂在条目下，但抽不出文字（可能是扫描件）」。
+排查结论：**不是扫描件**，是我调错了接口。
+
+- 原代码调 `Zotero.Fulltext.getItemContent(att.id)` 取索引全文 —— 而
+  **Zotero 10 根本没有这个方法**（`Zotero.Fulltext` 的公开 API 只有
+  `indexItems` / `canSearchContent` / `findTextInItems` / `getPages` / `setItemContent` 等；
+  见 `omni.ja` 的 `xpcom/fulltext.js`）。于是每次都抛 `TypeError`，
+  被 `try/catch` 吞掉 → 所有"下载成功"的论文被统一误报成"可能是扫描件"。
+- 更糟的是**测试用桩实现了这个不存在的方法**，所以离线全绿、真机全挂。
+
+修法与防复发：
+1. 改用 Zotero **自己索引时用的那条路**：`Zotero.PDFWorker.getFullText(itemID, null)`
+   → `{text, extractedPages, totalPages}`（`xpcom/pdfWorker/manager.js` 的 `pdf.getFulltext`，
+   本地解析、不联网）。
+2. 失败不再一律说"扫描件"：把**真正的原因**（接口不可用 / PDF 无文字层，附抽到几页 / 异常原文）
+   写进失败原因与诊断。
+3. 启动时加 **API 自检**一行，直接进诊断文件：
+   ```
+   [agent] Zotero API 自检：PDFWorker.getFullText=有，Attachments.downloadFile=有，
+   Attachments.importFromFile=有，Items.get=有，Fulltext.indexItems=有，
+   Fulltext.getItemContent=**没有**(预期'没有')
+   ```
+   这一行就是"我依赖的接口到底在不在"的当场凭据（`zian-verify-live.py` 会核对它）。
+4. 测试改成**只桩真实存在的 API**，并加源码级断言：
+   代码里不得**调用** `Fulltext.getItemContent(`（注释里解释历史坑不算），必须走 `PDFWorker.getFullText`。
+
+**已经失败的那几篇不用重跑下载**：PDF 已经挂在条目下了，重跑会走"条目下已有 PDF"这条路，
+这次能正常抽出全文。
+
+### 中间产物全部搬到 D 盘（用户要求）
+> 「下载副本或者任何的中间产物不要存到C盘，存在D盘的一个区域即可」
+
+新增 `ZIAN.dataPath(name)`：统一落在 `<Zotero 数据目录>/zian/`（本机 = `D:\zotero_data\zian`），
+与插件自有库同处一地。改用它的是：
+
+| 内容 | 之前 | 现在 |
+|---|---|---|
+| 下载的 PDF 副本 | `<profile>\zian-pdf\`（C 盘） | `D:\zotero_data\zian\pdf\` |
+| 提示词临时文件 | `<profile>\zian-agent-tmp\`（C 盘） | `D:\zotero_data\zian\tmp\` |
+| 诊断文件 `zian-diag.json` | profile（C 盘） | `D:\zotero_data\zian\` |
+| arXiv 检索桥接 json | profile（C 盘） | `D:\zotero_data\zian\`（`zian-arxiv.py` 同步改） |
+
+拿不到数据目录时**退回 profile**（宁可临时写 C 盘也不让功能失效），并如实记一行日志。
+
+已经存在的 C 盘残留也清理了（每一步都先比对 sha256）：`zian-pdf`（26 MB / 6 个文件）、
+桥接 json、诊断文件**搬到 D 盘**；`zian-import-ledger-*.json`、`zian-once-report.json`、
+`zian-outbox*`、`zian-static-mode*`（grep 确认 **0 处代码引用**的旧功能残留）**删除**。
+结果是 C 盘 profile 里现在**一个 `zian*` 文件都没有**（核对脚本会一直盯这条）。
+
+### 测试
+`agent_test.js` 124 → 136 项：新增"依赖的 API 只能调用核对过真实存在的那些"（源码级 +
+缺 API 时的错误文案 + 正常路径返回全文与页数）、"中间产物一律落在数据目录"；
+`zian-verify-live.py` 21 → **27** 项（新增 API 自检、C 盘无残留、诊断文件与 PDF 目录位置）。
+
 ## 2026-09-28: Zotero 插件 v0.18.0 —— 素材必须来自 PDF 全文（缺就下载并挂到条目下）+ 提示词可读 + skill 退役
 
 ### 素材链改了：PDF 全文优先，**不再退回摘要**（用户要求）

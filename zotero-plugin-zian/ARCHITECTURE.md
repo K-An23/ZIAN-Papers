@@ -157,6 +157,53 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
 运行时在这段之后接素材。想看**某一次实际发出去的内容**：pref
 `extensions.zian.keepPrompt = true` → 临时文件保留，路径在 `zian-diag.json` 里。
 
+#### 取 PDF 全文只有一个正确入口：`Zotero.PDFWorker.getFullText`（v0.19.0 的教训）
+
+```js
+// ✅ Zotero 10 真实存在，且是 Zotero 自己索引时用的同一条路（本地解析，不联网）
+const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(itemID, null);
+```
+
+⚠️ **不要再写 `Zotero.Fulltext.getItemContent(id)`——那个方法在 Zotero 10 里根本不存在**
+（`xpcom/fulltext.js` 的公开 API 只有 `indexItems` / `canSearchContent` / `findTextInItems` /
+`getPages` / `setItemContent` 等）。2026-09-28 就是它把线上搞挂了：调用抛 `TypeError`、
+被 `try/catch` 吞掉，于是**所有能下载到 PDF 的论文都被误报成"可能是扫描件"**（用户实测 3 篇）。
+两条永久规则由此定下：
+
+1. **桩件只能实现核对过真实存在的 API。** 当时的测试桩实现了 `Fulltext.getItemContent`，
+   所以离线 136 项全绿、真机全挂 —— 桩件把 bug 掩盖了。
+   现在 `agent_test.js` 有源码级断言：代码里不得**调用** `Fulltext.getItemContent(`，
+   必须走 `PDFWorker.getFullText`。
+2. **关键依赖要有启动自检。** `ZIANAgent.apiSelfCheck()` 在启动时把"这些接口在不在"写进诊断：
+   ```
+   [agent] Zotero API 自检：PDFWorker.getFullText=有，Attachments.downloadFile=有，
+   Attachments.importFromFile=有，Items.get=有，Fulltext.indexItems=有，
+   Fulltext.getItemContent=**没有**(预期'没有')
+   ```
+   `zian-verify-live.py` 会核对这一行 —— 这样"接口不存在"这类问题**当场可见**，不用等用户踩。
+
+失败原因也要**如实**：接口不可用 / PDF 无文字层（附抽到几页）/ 异常原文，分别写清楚，
+不要一律糊成"可能是扫描件"。
+
+#### 中间产物一律放数据目录，不写 C 盘 profile（v0.19.0）
+
+`ZIAN.dataPath(name)` → `<Zotero 数据目录>/zian/<name>`（本机 `D:\zotero_data\zian`）。
+原因是用户明确要求「下载副本或者任何的中间产物不要存到C盘，存在D盘的一个区域即可」——
+一次批量总结能往 C 盘写几百 MB 的 PDF 副本。现有分工：
+
+| 内容 | 路径 |
+|---|---|
+| 插件自有库 + 备份 | `D:\zotero_data\zian\zian-store.sqlite`（+.bak-*） |
+| 下载的 PDF 中转副本 | `D:\zotero_data\zian\pdf\` |
+| 提示词临时文件 | `D:\zotero_data\zian\tmp\` |
+| 诊断文件 | `D:\zotero_data\zian\zian-diag.json` |
+| arXiv 检索桥接 | `D:\zotero_data\zian\arxiv-request.json` / `arxiv-result.json` |
+
+拿不到数据目录时 `dataPath` 会**退回 profile** 并记一行日志（宁可临时写 C 盘，也不让功能失效）；
+`zian-verify-live.py` 有一条断言盯着"C 盘 profile 里没有插件的中间产物"。
+**中转副本不是"最终那份"**：正式那份是 `importFromFile` 复制进 Zotero storage 的附件
+（永久保留、论文下可见），中转副本在附件确认存在后才删。
+
 #### 怎么把长素材喂给 cbc（实测结论，别改回去）
 
 `.probe-omni/probe-cbc-*.py` 里三次实测：
