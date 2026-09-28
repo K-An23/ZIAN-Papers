@@ -122,6 +122,18 @@ PHASES = [
         "测试": ["decouple_test.js", "store_test.js"],
         "数据": [],   # 自有库的数据不在这条连接里查，见下面的「自有库」小节
     }),
+    # ---------------------------------------------------------------- 横栏按钮（v0.13.0）
+    ("Phase 8 论文区横栏按钮与主题视图", {
+        "实现": ["chrome/content/zian-ui.js", "ui_test.js"],
+        "关键符号": [("chrome/content/zian-ui.js", "install"),
+                     ("chrome/content/zian-ui.js", "async batchTargets"),
+                     ("chrome/content/zian-ui.js", "async runBatch"),
+                     ("chrome/content/zian-ui.js", "async toggleThemeView"),
+                     ("chrome/content/zian-ui.js", "setProgress"),
+                     ("chrome/content/zian.js", "async collectItemsIn")],
+        "测试": ["ui_test.js"],
+        "数据": [],
+    }),
 ]
 
 # 删掉的机制**不许长回来**：源码级检查（与 decouple_test.js 同一套判据，
@@ -132,6 +144,8 @@ BANNED_IN_ZIAN_JS = [
     ("Notifier 主题观察者", r"startSyncWatch\s*\(|autoSyncNow\s*\(|scheduleAutoSync\s*\("),
     ("旧的主题映射表", r"zotero_theme_map"),
     ("常驻执行器脚本", r"start-executor\.ps1"),
+    # AI 总结入口已搬到横栏按钮（作用域=当前主题区域），工具菜单里不该再有第二份
+    ("工具菜单里的 AI 总结", r"zian-tools-batchsummary|zian-tools-batchstop"),
 ]
 
 

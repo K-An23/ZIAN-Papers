@@ -2802,7 +2802,7 @@ var ZIAN = {
 		if (!item || !item.isRegularItem || !item.isRegularItem()) {
 			return;
 		}
-		// 记下这次渲染的入参：生成总结之后要**用同一套参数重画**（见 generateSummary）
+		// 记下这次渲染的入参：生成总结 / 改字段之后要**用同一套参数重画**（见 repaintCurrent）
 		this._lastRender = { body, doc, item, setSectionSummary };
 		if (!this.inScope(item)) {
 			// 出了作用域文件夹就不作用
@@ -2850,7 +2850,6 @@ var ZIAN = {
 		}
 
 		this._cache.set(cacheKey, { ts: Date.now(), data });
-		this._lastPaperFor = { itemID: item.id, paper: (data && data.found && data.found.paper) || null };
 		await this.paint({ body, doc, item, setSectionSummary }, data);
 	},
 
@@ -2901,66 +2900,6 @@ var ZIAN = {
 	summaryCacheKey(item) {
 		return item.id + "|" + (item.dateModified || "");
 	},
-
-	/**
-	 * 渲染「AI 总结」那一行的按钮与进度。
-	 *
-	 * 面板上不再有按钮（用户要求 AI 总结的入口统一放到论文区上方的横栏），
-	 * 但这个方法保留为**程序化入口**：工具栏的批量任务、以及以后任何需要
-	 * "给某一篇生成总结"的地方都调它。进度通过 opts.onProgress 回报，
-	 * 由调用方（工具栏）显示在顶部的进度条上。
-	 */
-	async generateSummary(item, opts) {
-		const o = opts || {};
-		if (!this.agent) {
-			this.alert(Zotero.getMainWindow(), "AI 通道未加载（zian-agent.js）。");
-			return { ok: false, error: "no-agent" };
-		}
-		const itemKey = item && item.key ? String(item.key) : null;
-		if (!itemKey) {
-			return { ok: false, error: "no-item-key" };
-		}
-		if (!this.storeReady()) {
-			this.alert(Zotero.getMainWindow(), "插件自有库不可用，生成的结果无处可存。");
-			return { ok: false, error: "no-store" };
-		}
-		let res = null;
-		try {
-			const found = await this.findPaper(item);
-			res = await this.agent.summarizePaper(this, item, {
-				paper: found && found.paper,
-				onProgress: o.onProgress || null,
-			});
-		}
-		catch (e) {
-			res = { ok: false, error: String((e && e.message) ? e.message : e) };
-		}
-
-		if (!res || !res.ok) {
-			const msg = (res && res.error) || "未知错误";
-			this.d("生成总结失败 " + itemKey + "：" + msg);
-			this.flushDiag();
-			return res || { ok: false, error: msg };
-		}
-
-		const srcLabel = {
-			full_text: "PDF 全文",
-			full_text_cache: "全文缓存",
-			abstract: "摘要",
-		}[res.source] || res.source;
-		this.d("总结完成 " + itemKey + "：" + res.secs + " 秒，素材 " + srcLabel
-			+ (res.extract ? "，抽取 " + res.extract.metadata.length + " 条" : "，无抽取"));
-		this.flushDiag();
-
-		// 面板缓存必须失效：总结变了但条目的 dateModified 没变，不清缓存会继续显示旧内容。
-		// 只有当这篇正好是当前渲染的那篇时才重画（其余条目等下次打开自然会读到新数据）。
-		const last = this._lastRender;
-		if (last && last.item && last.item.id === item.id) {
-			await this.repaintCurrent(item);
-		}
-		return res;
-	},
-
 	/* ------------------------------------------------------------------ 笔记同步 */
 
 	NOTE_MARKER: "zian-note-v2",
@@ -3934,15 +3873,26 @@ var ZIAN = {
 		}
 	},
 
-	/** 取作用域内全部论文条目（用于同步扫描） */
+	/** 取作用域内全部论文条目 */
 	async collectScopeItems() {
-		const out = [];
 		const root = await this.resolveScopeAsync();
 		if (!root) {
-			return out;
+			return [];
 		}
-		const ids = Array.from(this.scopeIDs(root) || []);
-		for (const cid of ids) {
+		return await this.collectItemsIn(this.scopeIDs(root) || []);
+	},
+
+	/**
+	 * 取「给定这些集合」里的全部常规条目（去重）。
+	 *
+	 * 为什么要单独一个方法：横栏的 AI 总结按钮作用域是"当前打开的主题区域"，
+	 * 也就是选中的那个文件夹及其子文件夹（见 zian-ui.js 的 batchTargets），
+	 * 而 collectScopeItems 只覆盖整个作用域。两者共用这一段取条目的逻辑，避免两套写法走样。
+	 */
+	async collectItemsIn(cids) {
+		const out = [];
+		const seen = new Set();
+		for (const cid of (cids || [])) {
 			try {
 				const c = this.col(cid) || await Zotero.Collections.getAsync(cid);
 				if (!c) {
@@ -3950,16 +3900,16 @@ var ZIAN = {
 				}
 				for (const kid of (c.getChildItems() || [])) {
 					const it = (typeof kid === "object" && kid) ? kid : Zotero.Items.get(kid);
-					if (it && !it.deleted && typeof it.isRegularItem === "function" && it.isRegularItem()) {
+					if (it && !it.deleted && typeof it.isRegularItem === "function"
+						&& it.isRegularItem() && !seen.has(it.id)) {
+						seen.add(it.id);
 						out.push(it);
 					}
 				}
 			}
 			catch (e) {}
 		}
-		// 去重
-		const seen = new Set();
-		return out.filter((it) => (seen.has(it.id) ? false : (seen.add(it.id), true)));
+		return out;
 	},
 	/**
 	 * FTS / 触发器兼容性探测（只读 + 自建临时表，绝不碰 papers 数据）。
@@ -4333,18 +4283,7 @@ var ZIAN = {
 		return { created: created, failed: failed };
 	},
 
-	/** 批量任务的当前状态（一行字，菜单里用来告诉用户"跑到哪了"） */
-	_batchStatus() {
-		const b = this._batch;
-		if (!b) {
-			return "没有在跑的批量任务";
-		}
-		const mins = ((Date.now() - b.startedAt) / 60000).toFixed(1);
-		const r = b.res;
-		return "共 " + b.total + " 篇，并行 " + b.parallel
-			+ (r ? "，已完成 " + r.done + "（成功 " + r.ok + "，失败 " + r.failed + "）" : "，刚启动")
-			+ "，已跑 " + mins + " 分钟";
-	},
+
 
 	openPrefs(win) {		try {
 			const w = win || Zotero.getMainWindow();
@@ -4395,69 +4334,10 @@ var ZIAN = {
 			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
 
-			// 批量生成总结：并行跑 cbc（用户明确说可以并行 10 个）。
-			// 时长要**如实说**：实测单篇约 200 秒，1054 篇并行 4 也要十几个小时。
-			mk("zian-tools-batchsummary", "ZIAN：AI 总结（补齐缺失，后台并行）", async () => {
-				if (!this.agent) {
-					this.alert(win, "AI 通道未加载（zian-agent.js）。");
-					return;
-				}
-				if (this._batch) {
-					this.alert(win, "已有一个批量任务在跑：\n\n" + this._batchStatus());
-					return;
-				}
-				const items = await this.agent.pendingItems(this);
-				if (!items.length) {
-					this.alert(win, "作用域内的论文都已有总结（超过 400 字符即算有）。");
-					return;
-				}
-				const parallel = Math.max(1, Math.min(10, parseInt(this.pref("batchParallel", 4), 10) || 4));
-				const perMin = 200 / 60;
-				const hours = (items.length * perMin / 60 / parallel).toFixed(1);
-				const ok = this.confirm(win,
-					"为 " + items.length + " 篇还没有总结的论文生成八点总结 + 结构化抽取。\n\n"
-					+ "· 走你自己的 cbc 额度（不调用付费 API），**异步后台跑**，不阻塞 Zotero\n"
-					+ "· 并行 " + parallel + " 个（可用偏好 extensions.zian.batchParallel 调整，上限 10）\n"
-					+ "· 实测单篇约 200 秒 → 本次预计 **" + hours + " 小时**\n"
-					+ "· 每篇跑完立即写库；中途可以用菜单「ZIAN：停止批量总结」停下，已完成的保留\n"
-					+ "· 进度写在诊断文件 zian-diag.json 里的 [agent] 批量 行\n\n开始吗？");
-				if (!ok) {
-					return;
-				}
-				const ctl = { stop: false };
-				this._batch = { ctl: ctl, startedAt: Date.now(), total: items.length, res: null, parallel: parallel };
-				this.d("[agent] 用户启动批量总结：" + items.length + " 篇，并行 " + parallel);
-				this.flushDiag();
-				this.agent.batchSummarize(this, items, {
-					parallel: parallel,
-					ctl: ctl,
-					onProgress: (res) => { this._batch.res = res; },
-				}).then((res) => {
-					this._batch = null;
-					this.alert(win, "批量总结结束。\n\n共 " + res.total + " 篇，成功 " + res.ok
-						+ "，失败 " + res.failed + (res.stopped ? "（被停止）" : "")
-						+ "\n耗时 " + (res.secs / 60).toFixed(1) + " 分钟"
-						+ (res.failures.length ? "\n\n失败样例：\n" + res.failures.slice(0, 5)
-							.map((f) => "  " + f.key + "：" + String(f.error).slice(0, 80)).join("\n") : ""));
-				}).catch((e) => {
-					this._batch = null;
-					this.d("[agent] 批量总结异常：" + ((e && e.message) ? e.message : e));
-					this.flushDiag();
-				});
-				this.alert(win, "已在后台开始（" + items.length + " 篇，并行 " + parallel + "）。\n\n"
-					+ "可以继续正常用 Zotero；想看进度就打开诊断文件 zian-diag.json。");
-			});
-
-			mk("zian-tools-batchstop", "ZIAN：停止批量总结", () => {
-				if (!this._batch) {
-					this.alert(win, "当前没有在跑的批量任务。");
-					return;
-				}
-				this._batch.ctl.stop = true;
-				this.d("[agent] 用户请求停止批量总结（已在跑的 " + this._batch.parallel + " 篇会跑完）");
-				this.flushDiag();
-				this.alert(win, "已请求停止：不再派发新任务，正在跑的几篇跑完即止，已完成的都已落库。");
-			});
+			// 说明：这里原来还有两个菜单项（「AI 总结（补齐缺失，后台并行）」「停止批量总结」）。
+			// 用户要求 AI 总结统一放到**论文区上方的横栏**，而且作用域是「当前打开的主题区域」
+			// 而不是整个 ZIAN-Papers，所以它们搬到了横栏按钮的下拉里（见 zian-ui.js）。
+			// 工具菜单只留窗口类入口（主题趋势窗口 / 外部检索窗口 / 状态概况）。
 
 			mk("zian-tools-status", "ZIAN：状态概况", async () => {
 				const lines = [];

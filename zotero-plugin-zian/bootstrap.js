@@ -86,6 +86,13 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			throw new Error("zian-agent.js 未导出 ZIANAgent 对象");
 		}
 
+		// 主窗口界面装配（论文区上方横栏的按钮 + 横栏下面的主题趋势视图）
+		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian-ui.js", ctx);
+		lines.push("zian-ui.js loaded; typeof ctx.ZIANUI=" + (typeof ctx.ZIANUI));
+		if (!ctx.ZIANUI) {
+			throw new Error("zian-ui.js 未导出 ZIANUI 对象");
+		}
+
 		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian.js", ctx);
 		lines.push("zian.js loaded; typeof ctx.ZIAN=" + (typeof ctx.ZIAN));
 		if (!ctx.ZIAN) {
@@ -102,6 +109,8 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			for (let win of Zotero.getMainWindows()) {
 				Zotero.ZIAN.injectFTL(win);
 				Zotero.ZIAN.addToolsMenu(win);
+				// 横栏按钮（AI 总结 / 主题趋势）与主题视图容器
+				ZIANUI.install(Zotero.ZIAN, win);
 			}
 			lines.push("FTL injected into main windows");
 		}
@@ -128,6 +137,17 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 	if (reason === APP_SHUTDOWN) {
 		return;
 	}
+
+	// 先把插进主窗口的界面拆掉（横栏按钮、进度条、主题视图容器）：
+	// 插件的脚本一卸载，这些元素上的事件监听就指向已经不存在的对象 → 点一下就报错
+	try {
+		if (typeof ZIANUI !== "undefined" && ZIANUI && Zotero.ZIAN) {
+			for (let win of Zotero.getMainWindows()) {
+				ZIANUI.uninstall(Zotero.ZIAN, win);
+			}
+		}
+	}
+	catch (e) {}
 
 	try {
 		if (Zotero.ZIAN) {
@@ -166,9 +186,20 @@ async function onMainWindowLoad({ window }, reason) {
 		if (Zotero.ZIAN) {
 			Zotero.ZIAN.injectFTL(window);
 			Zotero.ZIAN.addToolsMenu(window);
+			if (typeof ZIANUI !== "undefined" && ZIANUI) {
+				ZIANUI.install(Zotero.ZIAN, window);
+			}
 		}
 	}
 	catch (e) {}
 }
 
-async function onMainWindowUnload({ window }, reason) {}
+async function onMainWindowUnload({ window }, reason) {
+	// 关窗/重载时把界面拆掉，避免残留的按钮监听打到已失效的对象上
+	try {
+		if (typeof ZIANUI !== "undefined" && ZIANUI && Zotero.ZIAN) {
+			ZIANUI.uninstall(Zotero.ZIAN, window);
+		}
+	}
+	catch (e) {}
+}

@@ -524,18 +524,12 @@ function goodSummary() {
 		A.summarizePaper = realSummarize;
 	}
 
-	console.log("\n11) 待生成清单（批量任务的默认范围）");
-	{
-		await S.upsertPaper("HASSUMM1", { title: "已有总结", summary: "x".repeat(500) });
-		await S.upsertPaper("SHORTSUM", { title: "总结太短", summary: "短" });
-		zian.collectScopeItems = async () => [
-			{ key: "HASSUMM1" }, { key: "SHORTSUM" }, { key: "NOTINDB1" },
-		];
-		const list = await A.pendingItems(zian);
-		eq(list.length, 2, "超过 400 字符才算有总结（短总结与不在库里的都要补）");
-		check("已在库且有总结的不在清单里",
-			list.every((it) => it.key !== "HASSUMM1"), JSON.stringify(list.map((x) => x.key)));
-	}
+	console.log("\n11) 作用域与「只补未总结的」过滤 → 已移到 ui_test.js");
+	// 这两件事的入口从"工具菜单 + agent.pendingItems"改成了"论文区横栏按钮 + ZIANUI.batchTargets"
+	// （用户要求作用域是当前打开的主题区域），所以用例搬到了 ui_test.js 的第 2、3 节。
+	// 这里只留一条断言，防止有人又在 agent 里长出一份重复的过滤逻辑。
+	check("zian-agent 不再自带作用域/过滤逻辑（只在 UI 层算）",
+		typeof A.pendingItems !== "function");
 
 	/* ------------------------------------------------------------ 汇总 */
 

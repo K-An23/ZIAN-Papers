@@ -948,21 +948,4 @@ var ZIANAgent = {
 	 * 只依赖 Zotero 侧（条目 + 文件夹），不查库：自有库里有没有总结由
 	 * summarizePaper 自己判断（每次都会重读库行），这里只负责"给一批候选"。
 	 */
-	async pendingItems(zian) {
-		const items = await zian.collectScopeItems();
-		const out = [];
-		for (const it of items) {
-			let row = null;
-			try {
-				row = await zian.store.getPaper(String(it.key));
-			}
-			catch (e) {}
-			const has = row && row.summary && row.summary.length > 400;
-			if (!has) {
-				out.push(it);
-			}
-		}
-		zian.d("[agent] 待生成总结：" + out.length + " 篇（作用域内共 " + items.length + " 篇）");
-		return out;
-	},
 };
