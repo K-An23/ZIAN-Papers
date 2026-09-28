@@ -2,12 +2,17 @@
 <!--
   外部论文库检索（Phase 6）。
 
-  · 检索：写 requests/zian-arxiv-request.json，由 zian-apply.py（执行器）处理，
-    结果读 requests/zian-arxiv-result.json。**不让插件自己发起网络请求**，
-    因为 arXiv 有严格限流（实测连发几次就 406/429），把节流与退避
-    集中放在执行器一侧才好控制。
-  · 导入：选主题 → 写入 ZIAN → 插件把条目建到 Zotero 对应的主题文件夹下。
-    这样"检索到的东西"能直接进 Zotero 的 ZIAN-Papers 区，不需要再手工搬运。
+  · 检索：插件写 <profile>/zian-arxiv-request.json，**由插件自己 spawn 一次**
+    python 脚本处理这个请求文件（zian-arxiv.py 的 handle 子命令），然后读结果文件。
+    （解耦前这里依赖常驻的 zian-apply.py 执行器；那两个脚本已删除。）
+  · 导入：选主题 → Python 写进论文池 → 插件把条目建到 Zotero 对应的主题文件夹下，
+    再把池里的字段导入插件自有库。这样"检索到的东西"直接进 ZIAN-Papers 区。
+
+  ⚠️ 本文件是 .xhtml 会被当作 XML 解析，所以：
+    · HTML 的布尔属性必须写全（checked="checked" 不能只写 checked）
+    · **注释里不能出现连续两个减号**（XML 规范禁止）
+    少写一个值或写了个减号，整个窗口就打不开，而且日志里什么都没有（实测踩过）。
+    审计脚本里有这一项 XML 合法性检查。
 -->
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -48,12 +53,12 @@
 	<div id="foot">
 		<span>导入到主题：</span>
 		<select id="theme"></select>
-		<label><input type="checkbox" id="mirror" checked /> 同时建到 Zotero 对应文件夹</label>
+		<label><input type="checkbox" id="mirror" checked="checked" /> 同时建到 Zotero 对应文件夹</label>
 		<button id="import">导入选中项</button>
 		<span class="hint" id="sel">已选 0 项</span>
 	</div>
 
-	<script type="application/javascript">
+	<script type="application/javascript"><![CDATA[
 		/* 这个窗口由 bootstrap 注入 ZIAN 对象；独立打开时给个明确提示而不是白屏 */
 		const Z = window.arguments && window.arguments[0] && window.arguments[0].ZIAN
 			? window.arguments[0].ZIAN : null;
@@ -197,6 +202,6 @@
 		}
 
 		document.addEventListener("DOMContentLoaded", init);
-	</script>
+	]]></script>
 </body>
 </html>

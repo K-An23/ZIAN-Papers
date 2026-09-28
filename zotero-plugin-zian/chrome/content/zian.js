@@ -149,6 +149,13 @@ var ZIAN = {
 		catch (e) {
 			this.store = null;
 		}
+		// AI 产出通道（cbc）：总结/主题报告都走它，**不调用任何付费 API**
+		try {
+			this.agent = (typeof ZIANAgent !== "undefined") ? ZIANAgent : null;
+		}
+		catch (e) {
+			this.agent = null;
+		}
 		this.initialized = true;
 	},
 
@@ -866,6 +873,9 @@ var ZIAN = {
 
 		const s1 = this.el(doc, "div");
 		s1.appendChild(this.el(doc, "div", "font-weight:500;margin-bottom:4px;", "AI 总结"));
+		// 按钮与进度在这里动态填（见 renderSummaryActions）：
+		// 生成总结要 2~4 分钟（走用户的 cbc 额度），所以必须能看到"跑到第几秒了"
+		s1.appendChild(this.el(doc, "div", "margin-bottom:4px;", null, "zian-ai-bar"));
 		s1.appendChild(this.el(doc, "div", "white-space:pre-wrap;word-break:break-word;", "", "zian-summary"));
 		root.appendChild(s1);
 
@@ -2687,6 +2697,8 @@ var ZIAN = {
 		if (!item || !item.isRegularItem || !item.isRegularItem()) {
 			return;
 		}
+		// 记下这次渲染的入参：生成总结之后要**用同一套参数重画**（见 generateSummary）
+		this._lastRender = { body, doc, item, setSectionSummary };
 		if (!this.inScope(item)) {
 			// 出了作用域文件夹就不作用
 			this.setText(body, ".zian-match", "不在 ZIAN-Papers 作用域文件夹内");
@@ -2698,7 +2710,7 @@ var ZIAN = {
 			return;
 		}
 
-		const cacheKey = item.id + "|" + (item.dateModified || "");
+		const cacheKey = this.summaryCacheKey(item);
 		const cached = this._cache.get(cacheKey);
 		if (cached && Date.now() - cached.ts < this._cacheTTL) {
 			// ⚠️ 必须 await：paint 是 async，不 await 的话它里面抛的异常会变成
@@ -2784,6 +2796,9 @@ var ZIAN = {
 		}
 		this.setText(body, ".zian-summary", summaryText);
 
+		// 「生成 AI 总结」按钮 + 进度（走用户的 cbc 额度，见 zian-agent.js）
+		this.renderSummaryActions(body, doc, item, paper);
+
 		// AI 抽取区（这些字段在 Zotero 里没有位置，只能在这里看/改）
 		this.renderExtract(body, doc, paper, item);
 
@@ -2854,6 +2869,171 @@ var ZIAN = {
 		if (item && this.pref("autoNote", true)) {
 			await this.syncNote(item, data, cards, {});
 		}
+	},
+
+	/** 面板渲染缓存的键（生成总结后要按它失效缓存，否则面板还是旧内容） */
+	summaryCacheKey(item) {
+		return item.id + "|" + (item.dateModified || "");
+	},
+
+	/**
+	 * 渲染「AI 总结」那一行的按钮与进度。
+	 *
+	 * 状态机很简单但每个状态都要能看见（这是唯一会花用户额度的地方，
+	 * 不能让用户猜"点了没反应"还是"正在跑"）：
+	 *   空闲       → 「生成 AI 总结」/「重新生成 AI 总结」
+	 *   运行中     → 按钮变灰 + 「已提交给 cbc，已 N 秒…」（每 5 秒刷新）
+	 *   上次结果   → 保留一行结果/失败原因（切换条目就没了，够用）
+	 */
+	renderSummaryActions(body, doc, item, paper) {
+		const bar = body.querySelector(".zian-ai-bar");
+		if (!bar) {
+			return;
+		}
+		const clearKids = () => {
+			while (bar.firstChild) {
+				bar.removeChild(bar.firstChild);
+			}
+			bar.textContent = "";
+		};
+		clearKids();
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			return;
+		}
+		if (!this.agent) {
+			bar.appendChild(this.el(doc, "div", "font-size:11px;opacity:0.6;",
+				"AI 通道未加载（zian-agent.js），无法生成总结"));
+			return;
+		}
+		const running = this._aiRunning && this._aiRunning.itemKey === itemKey;
+		const has = !!(paper && paper.summary);
+		const btn = this.el(doc, "span",
+			"cursor:pointer;text-decoration:underline;font-size:12px;"
+			+ (running ? "opacity:0.45;pointer-events:none;" : ""),
+			running ? "生成中…" : (has ? "重新生成 AI 总结" : "生成 AI 总结"));
+		const status = this.el(doc, "span", "margin-left:8px;font-size:11px;opacity:0.75;");
+		if (running) {
+			status.textContent = this._aiRunning.statusText || "已提交给 cbc…";
+		}
+		else if (this._aiLastResult && this._aiLastResult.itemKey === itemKey) {
+			status.textContent = this._aiLastResult.text;
+			status.style.color = this._aiLastResult.ok ? "inherit" : "#c60";
+		}
+		else if (paper && paper.summaryAt) {
+			status.textContent = "上次生成：" + String(paper.summaryAt).replace("T", " ").slice(0, 19);
+		}
+		else {
+			status.textContent = "（走你自己的 cbc 额度，一次约 2~4 分钟）";
+		}
+		btn.addEventListener("click", () => {
+			this.generateSummary(item);
+		});
+		bar.appendChild(btn);
+		bar.appendChild(status);
+	},
+
+	/** 面板上重新画一次「AI 总结」那行（运行中的进度刷新用，不整块重渲染） */
+	refreshAiBar(item) {
+		try {
+			const body = this.container;
+			if (!body) {
+				return;
+			}
+			const paper = (this._lastPaperFor && this._lastPaperFor.itemID === item.id)
+				? this._lastPaperFor.paper : null;
+			this.renderSummaryActions(body, body.ownerDocument, item, paper);
+		}
+		catch (e) {
+			this.d("refreshAiBar 失败: " + e);
+		}
+	},
+
+	/**
+	 * 给当前论文生成 AI 总结与结构化抽取（**用户的 cbc 通道，不花 API 钱**）。
+	 *
+	 * 不阻塞界面：cbc 在子进程里跑，进度靠每 5 秒刷新的一行状态文字；
+	 * 跑完写自有库 → 失效面板缓存 → 重画（重画会顺带更新子笔记）。
+	 */
+	async generateSummary(item) {
+		if (!this.agent) {
+			this.alert(Zotero.getMainWindow(), "AI 通道未加载（zian-agent.js）。");
+			return { ok: false, error: "no-agent" };
+		}
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			return { ok: false, error: "no-item-key" };
+		}
+		if (this._aiRunning) {
+			// 并发点两次会起两个进程（白花额度），直接拒绝
+			this.d("已有总结任务在运行（" + this._aiRunning.itemKey + "），忽略本次点击");
+			return { ok: false, error: "busy" };
+		}
+		if (!this.storeReady()) {
+			this.alert(Zotero.getMainWindow(), "插件自有库不可用，生成的结果无处可存。");
+			return { ok: false, error: "no-store" };
+		}
+		this._aiRunning = { itemKey: itemKey, statusText: "已提交给 cbc…" };
+		this._aiLastResult = null;
+		this.refreshAiBar(item);
+		const onProgress = (s) => {
+			if (this._aiRunning) {
+				this._aiRunning.statusText = s;
+				this.refreshAiBar(item);
+			}
+		};
+		let res = null;
+		try {
+			const found = await this.findPaper(item);
+			res = await this.agent.summarizePaper(this, item, {
+				paper: found && found.paper,
+				onProgress: onProgress,
+			});
+		}
+		catch (e) {
+			res = { ok: false, error: String((e && e.message) ? e.message : e) };
+		}
+		finally {
+			this._aiRunning = null;
+		}
+
+		if (!res || !res.ok) {
+			const msg = (res && res.error) || "未知错误";
+			this._aiLastResult = { itemKey: itemKey, ok: false, text: "失败：" + msg };
+			this.d("生成总结失败 " + itemKey + "：" + msg);
+			this.flushDiag();
+			this.refreshAiBar(item);
+			return res || { ok: false, error: msg };
+		}
+
+		const srcLabel = {
+			full_text: "PDF 全文",
+			full_text_cache: "全文缓存",
+			abstract: "摘要",
+		}[res.source] || res.source;
+		this._aiLastResult = {
+			itemKey: itemKey,
+			ok: true,
+			text: "已完成（" + res.secs + " 秒，素材：" + srcLabel
+				+ (res.extract ? "，抽取 " + res.extract.metadata.length + " 条" : "，无抽取")
+				+ (res.problems && res.problems.length ? "；提示：" + res.problems[0] : "")
+				+ "）",
+		};
+		this.flushDiag();
+
+		// 面板缓存必须失效：总结变了但条目的 dateModified 没变，不清缓存会继续显示旧内容
+		try {
+			this._cache.delete(this.summaryCacheKey(item));
+		}
+		catch (e) {}
+		const last = this._lastRender;
+		if (last && last.item && last.item.id === item.id) {
+			await this.renderContent(last);
+		}
+		else {
+			this.refreshAiBar(item);
+		}
+		return res;
 	},
 
 	/* ------------------------------------------------------------------ 笔记同步 */
@@ -4228,8 +4408,20 @@ var ZIAN = {
 		return { created: created, failed: failed };
 	},
 
-	openPrefs(win) {
-		try {
+	/** 批量任务的当前状态（一行字，菜单里用来告诉用户"跑到哪了"） */
+	_batchStatus() {
+		const b = this._batch;
+		if (!b) {
+			return "没有在跑的批量任务";
+		}
+		const mins = ((Date.now() - b.startedAt) / 60000).toFixed(1);
+		const r = b.res;
+		return "共 " + b.total + " 篇，并行 " + b.parallel
+			+ (r ? "，已完成 " + r.done + "（成功 " + r.ok + "，失败 " + r.failed + "）" : "，刚启动")
+			+ "，已跑 " + mins + " 分钟";
+	},
+
+	openPrefs(win) {		try {
 			const w = win || Zotero.getMainWindow();
 			this._colIdx = null;
 			w.openDialog("chrome://zian-papers/content/prefs.xhtml", "zian-prefs", "chrome,centerscreen,resizable");
@@ -4291,6 +4483,70 @@ var ZIAN = {
 
 			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
+
+			// 批量生成总结：并行跑 cbc（用户明确说可以并行 10 个）。
+			// 时长要**如实说**：实测单篇约 200 秒，1054 篇并行 4 也要十几个小时。
+			mk("zian-tools-batchsummary", "ZIAN：AI 总结（补齐缺失，后台并行）", async () => {
+				if (!this.agent) {
+					this.alert(win, "AI 通道未加载（zian-agent.js）。");
+					return;
+				}
+				if (this._batch) {
+					this.alert(win, "已有一个批量任务在跑：\n\n" + this._batchStatus());
+					return;
+				}
+				const items = await this.agent.pendingItems(this);
+				if (!items.length) {
+					this.alert(win, "作用域内的论文都已有总结（超过 400 字符即算有）。");
+					return;
+				}
+				const parallel = Math.max(1, Math.min(10, parseInt(this.pref("batchParallel", 4), 10) || 4));
+				const perMin = 200 / 60;
+				const hours = (items.length * perMin / 60 / parallel).toFixed(1);
+				const ok = this.confirm(win,
+					"为 " + items.length + " 篇还没有总结的论文生成八点总结 + 结构化抽取。\n\n"
+					+ "· 走你自己的 cbc 额度（不调用付费 API），**异步后台跑**，不阻塞 Zotero\n"
+					+ "· 并行 " + parallel + " 个（可用偏好 extensions.zian.batchParallel 调整，上限 10）\n"
+					+ "· 实测单篇约 200 秒 → 本次预计 **" + hours + " 小时**\n"
+					+ "· 每篇跑完立即写库；中途可以用菜单「ZIAN：停止批量总结」停下，已完成的保留\n"
+					+ "· 进度写在诊断文件 zian-diag.json 里的 [agent] 批量 行\n\n开始吗？");
+				if (!ok) {
+					return;
+				}
+				const ctl = { stop: false };
+				this._batch = { ctl: ctl, startedAt: Date.now(), total: items.length, res: null, parallel: parallel };
+				this.d("[agent] 用户启动批量总结：" + items.length + " 篇，并行 " + parallel);
+				this.flushDiag();
+				this.agent.batchSummarize(this, items, {
+					parallel: parallel,
+					ctl: ctl,
+					onProgress: (res) => { this._batch.res = res; },
+				}).then((res) => {
+					this._batch = null;
+					this.alert(win, "批量总结结束。\n\n共 " + res.total + " 篇，成功 " + res.ok
+						+ "，失败 " + res.failed + (res.stopped ? "（被停止）" : "")
+						+ "\n耗时 " + (res.secs / 60).toFixed(1) + " 分钟"
+						+ (res.failures.length ? "\n\n失败样例：\n" + res.failures.slice(0, 5)
+							.map((f) => "  " + f.key + "：" + String(f.error).slice(0, 80)).join("\n") : ""));
+				}).catch((e) => {
+					this._batch = null;
+					this.d("[agent] 批量总结异常：" + ((e && e.message) ? e.message : e));
+					this.flushDiag();
+				});
+				this.alert(win, "已在后台开始（" + items.length + " 篇，并行 " + parallel + "）。\n\n"
+					+ "可以继续正常用 Zotero；想看进度就打开诊断文件 zian-diag.json。");
+			});
+
+			mk("zian-tools-batchstop", "ZIAN：停止批量总结", () => {
+				if (!this._batch) {
+					this.alert(win, "当前没有在跑的批量任务。");
+					return;
+				}
+				this._batch.ctl.stop = true;
+				this.d("[agent] 用户请求停止批量总结（已在跑的 " + this._batch.parallel + " 篇会跑完）");
+				this.flushDiag();
+				this.alert(win, "已请求停止：不再派发新任务，正在跑的几篇跑完即止，已完成的都已落库。");
+			});
 
 			mk("zian-tools-status", "ZIAN：状态概况", async () => {
 				const lines = [];

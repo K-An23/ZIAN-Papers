@@ -78,6 +78,14 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			throw new Error("zian-store.js 未导出 ZIANStore 对象");
 		}
 
+		// AI 产出通道（cbc CLI）：总结与主题报告都走用户自己的 agent 额度，
+		// 插件的任何路径都不会调用付费 API。放在 zian.js 之前加载。
+		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian-agent.js", ctx);
+		lines.push("zian-agent.js loaded; typeof ctx.ZIANAgent=" + (typeof ctx.ZIANAgent));
+		if (!ctx.ZIANAgent) {
+			throw new Error("zian-agent.js 未导出 ZIANAgent 对象");
+		}
+
 		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian.js", ctx);
 		lines.push("zian.js loaded; typeof ctx.ZIAN=" + (typeof ctx.ZIAN));
 		if (!ctx.ZIAN) {

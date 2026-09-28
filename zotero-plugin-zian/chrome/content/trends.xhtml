@@ -61,6 +61,8 @@
     <html:div id="main">
       <html:div id="bar">
         <html:div id="title">（未选择主题）</html:div>
+        <html:button id="btnGenReport" onclick="ZianTrends.generateReport();">生成调研报告（agent）</html:button>
+        <html:button id="btnGenStats" onclick="ZianTrends.recomputeStats();">重算结构化统计</html:button>
         <html:button id="btnCopy" onclick="ZianTrends.copy();">复制原文</html:button>
         <html:button id="btnExport" onclick="ZianTrends.exportMd();">导出 Markdown</html:button>
         <html:button id="btnRefresh" onclick="ZianTrends.load(true);">刷新</html:button>
@@ -256,6 +258,103 @@ var ZianTrends = {
 
 		for (const el of document.querySelectorAll(".theme")) {
 			el.classList.toggle("active", el.firstChild && el.firstChild.textContent === theme);
+		}
+	},
+
+	/**
+	 * 生成当前主题的调研报告 —— 走用户自己的 cbc 额度（**不调用付费 API**）。
+	 *
+	 * 为什么放在这个窗口：报告本来就是"按主题"看的，窗口里选哪个主题就生成哪个，
+	 * 生成完直接落进插件自有库并立刻刷新左侧列表与右侧正文。
+	 * 素材是该主题下所有做过八点精读的论文（见 zian-agent.js 的 themeMaterial）。
+	 */
+	async generateReport() {
+		const zian = this.zian();
+		const status = document.getElementById("status");
+		if (!zian || !zian.agent) {
+			status.textContent = "AI 通道未加载（zian-agent.js）。";
+			return;
+		}
+		const theme = this.current;
+		if (!theme) {
+			status.textContent = "先选一个主题。";
+			return;
+		}
+		if (this._busy) {
+			status.textContent = "已有任务在跑，等它结束。";
+			return;
+		}
+		const r = this.rows.find((x) => x.theme === theme) || {};
+		const n = r.count || 0;
+		const ok = confirm("用 cbc（你自己的额度）为「" + theme + "」生成调研报告。\n\n"
+			+ "素材：该主题下做过八点精读的论文（共 " + n + " 篇挂在主题下）\n"
+			+ "预计耗时：几分钟到十几分钟，期间可以继续用 Zotero\n"
+			+ "结果会覆盖该主题现有的调研报告\n\n继续？");
+		if (!ok) {
+			return;
+		}
+		this._busy = true;
+		this._setButtonsEnabled(false);
+		const onProgress = (s) => { status.textContent = s; };
+		let res = null;
+		try {
+			res = await zian.agent.generateThemeReport(zian, theme, { onProgress: onProgress });
+		}
+		catch (e) {
+			res = { ok: false, error: String((e && e.message) ? e.message : e) };
+		}
+		this._busy = false;
+		this._setButtonsEnabled(true);
+		if (!res || !res.ok) {
+			status.textContent = "生成失败：" + ((res && res.error) || "未知错误");
+			return;
+		}
+		status.textContent = "报告已生成并写入插件库（" + res.report.length + " 字符，"
+			+ res.secs + " 秒，覆盖 " + res.papers + " 篇）。";
+		await this.load(true);
+		this.show(theme);
+	},
+
+	/**
+	 * 重算结构化统计 —— **纯本地聚合，0 次模型调用**（数据本来就在库里的抽取结果里）。
+	 */
+	async recomputeStats() {
+		const zian = this.zian();
+		const status = document.getElementById("status");
+		if (!zian || !zian.agent) {
+			status.textContent = "AI 通道未加载（zian-agent.js）。";
+			return;
+		}
+		const theme = this.current;
+		if (!theme) {
+			status.textContent = "先选一个主题。";
+			return;
+		}
+		try {
+			const r = await zian.agent.refreshThemeStats(zian, theme);
+			if (!r.ok) {
+				status.textContent = "重算失败：" + r.error;
+				return;
+			}
+			status.textContent = "统计已重算（本地聚合，没有调用模型）：论文 " + r.stats.papers
+				+ "，有精读 " + r.stats.withSummary + "，有抽取 " + r.stats.withExtract + "。";
+			await this.load(true);
+			this.show(theme);
+		}
+		catch (e) {
+			status.textContent = "重算失败：" + ((e && e.message) ? e.message : e);
+		}
+	},
+
+	_setButtonsEnabled(on) {
+		for (const id of ["btnGenReport", "btnGenStats", "btnCopy", "btnExport", "btnRefresh"]) {
+			try {
+				const b = document.getElementById(id);
+				if (b) {
+					b.disabled = !on;
+				}
+			}
+			catch (e) {}
 		}
 	},
 

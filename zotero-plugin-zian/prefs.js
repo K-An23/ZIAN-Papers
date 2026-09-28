@@ -21,3 +21,6 @@ pref("extensions.zian.pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.e
 pref("extensions.zian.cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
 // .py 脚本所在目录。插件以 XPI（zip）安装时根目录里没有脚本，所以这里显式配置。
 pref("extensions.zian.scriptDir", "E:\\ZIAN-Papers-system\\zotero-plugin-zian");
+// 后端缓存的 PDF 全文目录（文件名 = sha1(pdf_url)，与后端 pdf_fulltext 一致）。
+// 有缓存就用全文生成总结（质量更高），没有就退回摘要 —— 不去网络下载 PDF。
+pref("extensions.zian.pdfCacheDir", "E:\\ZIAN-Papers-system\\backend\\cache\\pdf_text");

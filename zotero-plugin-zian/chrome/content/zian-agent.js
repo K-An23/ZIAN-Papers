@@ -1,0 +1,967 @@
+/*
+ * ZIAN-Papers for Zotero —— AI 产出通道（cbc CLI）
+ *
+ * ============================ 这个文件在做什么 ============================
+ *
+ * 项目的硬约束（用户反复强调，出于**成本**考虑）：
+ *   **总结与趋势分析由用户自己的 agent 通道产出，不调用任何付费 API。**
+ * 这里的 agent 通道就是 `cbc`（CodeBuddy Code CLI，走用户自己的额度）。
+ * 因此本文件里**不会出现任何 API key、也不会发 HTTP 请求**，
+ * 只做一件事：把素材与格式要求交给 `cbc -p`，把它吐出来的文本写进自有库。
+ *
+ * ============================ 为什么这么传提示 ============================
+ *
+ * 实测（`.probe-omni/probe-cbc-*.py`）：
+ *   · `cbc -p "提示"` 走命令行时，提示超过约 2190 字符就报 "The command line is too long."
+ *   · 把提示从 **stdin** 喂进去可行（3605 字符实测通过），但插件侧拿 stdout 用的是
+ *     `Zotero.Utilities.Internal.subprocess()`，它**不支持 stdin 管道** —— 要用 stdin
+ *     就得自己 Subprocess.call 手写管道，而那条路径在 Zotero 外面无法验证。
+ *   · `--system-prompt-file <文件>` + 短命令行提示**实测完全可行**：
+ *     八个小标题齐全、EXTRACT JSON 可解析、无思考过程泄漏。
+ * 所以最终方案：**素材与格式要求写进临时文件当系统提示词，命令行只留一句短话。**
+ *
+ * 另外两个参数是实测加的：
+ *   · `--tools ""`     → 禁掉全部工具，避免它去读文件/跑命令（纯文本单发）
+ *   · `--max-turns 1`  → 只允许一轮，杜绝"先探索再回答"
+ *   · `--no-session-persistence` → 不把这上千次调用写进用户的会话历史
+ *
+ * ============================ 输出格式的约定 ============================
+ *
+ * 总结：八个固定小节（`## 1. 问题与场景定义` … `## 8. 评估指标与关键发现`，
+ *   与 `prompts/zian_summary_prompt.txt` 和 skill 里的格式**逐字一致**，
+ *   这样新老总结在库里长得一样），后接一段机器可读的抽取结果：
+ *
+ *       ## 8. ……
+ *       <<<EXTRACT>>>
+ *       {"core_question":"…","general_phenomena":"…","method_solutions":[…],"metadata":[…]}
+ *       <<<END>>>
+ *
+ *   抽取那一段用**显式分隔标记**而不是"让它输出 JSON"：markdown 与 JSON 混在一起时，
+ *   靠 fenced code block 判断边界很容易被模型写歪；标记法是二值的，好验证。
+ *   抽取段坏了不算整体失败 —— 总结照样保存，只是没有结构化统计（历史教训：
+ *   老流水线里 `extract` 为空时会静默降级，所以这里显式记 `extract_empty`）。
+ */
+
+/** 八个固定小节的标题（必须与库中已有总结、prompts/ 与 skill 里的逐字一致） */
+const ZIAN_AGENT_SECTIONS = [
+	"## 1. 问题与场景定义",
+	"## 2. 已有工作的缺陷与不足",
+	"## 3. 论文的创新点",
+	"## 4. 核心方法与关键技术",
+	"## 5. 实验数据集与预处理",
+	"## 6. 目标实验模型",
+	"## 7. 对比方法及其适配调整",
+	"## 8. 评估指标与关键发现",
+];
+
+/** 素材最多塞多少字符（超出就截断并如实标注）。系统提示词太长对模型是负担。 */
+const ZIAN_AGENT_MATERIAL_CAP = 60000;
+/** 主题报告的素材上限（一篇报告要覆盖整个主题，所以放宽） */
+const ZIAN_AGENT_THEME_CAP = 160000;
+/** 单篇总结超时：实测一次调用从 12 秒到 205 秒都有，给足余量 */
+const ZIAN_AGENT_TIMEOUT = 20 * 60 * 1000;
+/** 主题报告超时 */
+const ZIAN_AGENT_THEME_TIMEOUT = 45 * 60 * 1000;
+
+const ZIAN_AGENT_SUMMARY_SYS = `你是一篇学术论文的精读助手。下面给你一篇论文的素材，请严格依据原文信息生成审阅笔记。
+
+【硬性要求】
+1. 只输出下面 8 个小节，不要输出任何开场白、思考过程、解释或总结。
+2. 每个小节必须以 \`## N. 标题\` 起头（N 是 1~8 的编号，标题用下面给定的中文标题），不要用别的标题层级。
+3. 每节内容用紧凑的中文条目式陈述，直接给结论与事实，不要写"我们需要…""用户要求…"这类过程性文字。
+4. 不得引入原文未提及的观点或推断；原文没写的就写"原文未明确说明"。
+5. 涉及关键公式时用 LaTeX 行内写成 $...$，块级写成 $$...$$，符号与原文一致。
+6. 每节控制在 400 字以内（第 4 节可到 800 字）。
+
+【八个节】
+${ZIAN_AGENT_SECTIONS.join("\n")}
+
+【八节之后：机器可读的抽取结果】
+八节写完后，另起一行输出 \`<<<EXTRACT>>>\`，然后**只输出一行 JSON**（不要代码块围栏、
+不要换行缩进），最后再输出一行 \`<<<END>>>\`。JSON 结构：
+{"core_question":"一句话核心问题","general_phenomena":"普遍现象 2-4 条，用 \\n 分隔","method_solutions":[{"method":"方法名","solution":"对应方案"}],"metadata":[{"type":"experimental_model","name":"模型名"},{"type":"baseline_method","name":"对比方法名"},{"type":"evaluation_metric","name":"指标名"},{"type":"dataset","name":"数据集名"}]}
+metadata 里 type 只能是 experimental_model / baseline_method / evaluation_metric / dataset
+四者之一；每条只放**实体名**（模型名、数据集名、指标名），不要带解释；素材里没有的不要编。
+
+【素材】
+`;
+
+const ZIAN_AGENT_THEME_SYS = `你是学术领域的调研分析助手。下面给你某个研究主题下的一组论文的结构化精读笔记，
+以及该主题的结构化统计（常用模型 / 对比方法 / 评估指标 / 数据集的出现次数）。
+
+请写一份**中文主题调研报告**，严格依据给定材料，不得引入材料中没有的信息。
+不要编造论文标题、作者、数字或结论；材料里没有的就不要写。
+
+用 Markdown 输出，包含以下小节（没有材料支撑的小节写"现有材料不足，无法判断"）：
+
+## 一、主题概览
+这个主题在研究什么问题，为什么值得研究。3~5 句。
+
+## 二、技术路线分类
+把材料里的论文按方法思路归成 2~4 类，每类说明：核心思想、代表论文（用 arXiv id 标注）、
+类内共性与差异。
+
+## 三、演化脉络
+按年份梳理方法/关注点的变化。如果材料里年份跨度很小或年份缺失，就直说材料不足以判断趋势。
+
+## 四、方法与评测的收敛情况
+依据统计数字说明：哪些主干模型/数据集/指标被反复使用（领域事实标准），
+哪些对比方法最常出现（说明大家主要在跟谁比）。要引用具体的计数。
+
+## 五、公开问题与可做方向
+从材料的"已有工作缺陷"与"关键发现"里归纳还没解决的问题，给出 3~5 条。
+每条要写清依据来自哪类材料。
+
+要求：具体、可核对，避免"具有重要意义""取得了良好效果"这类空话。
+
+【素材】
+`;
+
+var ZIANAgent = {
+	SECTIONS: ZIAN_AGENT_SECTIONS,
+
+	/* ------------------------------------------------------------ 输出解析 */
+
+	/**
+	 * 解析八点总结 + EXTRACT 尾巴。
+	 *
+	 * 返回 {summary, extract, problems}：
+	 *   · problems 是**人话的问题清单**，调用方据此决定"重试一次"还是"如实报错"
+	 *   · extract 为 null 表示抽取段缺失/坏了 —— **这不影响 summary 保存**
+	 *     （只有"八点不全"或"正文为空"才算失败）
+	 */
+	parseSummary(text) {
+		const out = { summary: "", extract: null, problems: [] };
+		let raw = String(text == null ? "" : text);
+		if (!raw.trim()) {
+			out.problems.push("输出为空");
+			return out;
+		}
+
+		/*
+		 * ⚠️ 顺序很要紧：**先抽 EXTRACT，再剥外层围栏**。
+		 * 反过来的话，如果模型把整篇都包在 ``` 里、同时又用 ```json 围栏放 JSON，
+		 * "剥掉结尾的 ```" 会把 JSON 的收尾围栏一起吃掉 → 抽取段永远解析不出来。
+		 * （实测踩过：测试里 fenced 用例就这样静默降级成"没有抽取段"。）
+		 */
+
+		// 抽取段：<<<EXTRACT>>> … <<<END>>>（缺失时退一步：试试 ```json 代码块）
+		let extractRaw = null;
+		const m = /<<<EXTRACT>>>([\s\S]*?)(?:<<<END>>>|$)/.exec(raw);
+		if (m) {
+			extractRaw = m[1];
+			raw = raw.slice(0, m.index);
+		}
+		else {
+			const f = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/.exec(raw);
+			if (f && /"metadata"|"core_question"/.test(f[1])) {
+				extractRaw = f[1];
+				raw = raw.replace(f[0], "");
+				out.problems.push("没有 <<<EXTRACT>>> 标记，用 JSON 代码块兜底解析");
+			}
+			else {
+				out.problems.push("没有抽取段（结构化统计会缺失）");
+			}
+		}
+		// 剥掉"整体被围栏包住"的那层（**必须在抽完 EXTRACT 之后做**，见上面的注释）
+		raw = this.stripFenceLines(raw);
+		out.summary = raw.trim();
+
+		// 八点是否齐全
+		const missing = ZIAN_AGENT_SECTIONS.filter((h) => out.summary.indexOf(h) < 0);
+		if (missing.length) {
+			out.problems.push("缺少小节：" + missing.join("、"));
+		}
+		if (out.summary.length < 400) {
+			out.problems.push("正文过短（" + out.summary.length + " 字符）");
+		}
+		// 思考过程泄漏（历史事故：22735 字符思考过程被当正文写进库）
+		const head = out.summary.slice(0, 400);
+		for (const bad of ["我们需要", "用户要求", "让我来", "we need to", "先分析一下"]) {
+			if (head.indexOf(bad) >= 0) {
+				out.problems.push("开头疑似思考过程（含「" + bad + "」）");
+				break;
+			}
+		}
+
+		if (extractRaw) {
+			let txt = extractRaw.trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
+			try {
+				const d = JSON.parse(txt);
+				if (d && typeof d === "object") {
+					out.extract = this.normalizeExtract(d);
+				}
+				else {
+					out.problems.push("抽取段不是 JSON 对象");
+				}
+			}
+			catch (e) {
+				out.problems.push("抽取段 JSON 解析失败：" + String((e && e.message) || e).slice(0, 80));
+			}
+		}
+		return out;
+	},
+
+	/**
+	 * 归一化抽取结果。
+	 *
+	 * 为什么必须归一化而不是原样存：模型经常给单条对象（不是数组）、给未知 type、
+	 * 给空的 name、或者把"现象"写成数组。面板与统计都按固定形状读，
+	 * 这里统一成 {core_question, general_phenomena, method_solutions[], metadata[]}。
+	 */
+	normalizeExtract(d) {
+		const arr = (v) => (Array.isArray(v) ? v : (v === undefined || v === null ? [] : [v]));
+		const KINDS = ["experimental_model", "baseline_method", "evaluation_metric", "dataset"];
+		const metadata = [];
+		const seen = new Set();
+		for (const it of arr(d.metadata)) {
+			if (!it || typeof it !== "object") {
+				continue;
+			}
+			const type = String(it.type || "").trim();
+			const name = String(it.name || it.value || "").trim();
+			if (KINDS.indexOf(type) < 0 || !name) {
+				continue;
+			}
+			const key = type + "\u0000" + name.toLowerCase();
+			if (seen.has(key)) {
+				continue;
+			}
+			seen.add(key);
+			metadata.push({ type: type, name: name });
+		}
+		const methods = [];
+		for (const it of arr(d.method_solutions)) {
+			if (it && typeof it === "object") {
+				const method = String(it.method || it.name || "").trim();
+				const solution = String(it.solution || it.value || "").trim();
+				if (method || solution) {
+					methods.push({ method: method, solution: solution });
+				}
+			}
+			else if (String(it || "").trim()) {
+				methods.push({ method: "", solution: String(it).trim() });
+			}
+		}
+		return {
+			core_question: String(d.core_question || "").trim(),
+			general_phenomena: Array.isArray(d.general_phenomena)
+				? d.general_phenomena.map((x) => String(x)).join("\n")
+				: String(d.general_phenomena || "").trim(),
+			method_solutions: methods,
+			metadata: metadata,
+		};
+	},
+
+	/**
+	 * 去掉"整体被 markdown 围栏包住"的那两行围栏。
+	 *
+	 * 规则：**开头若有独立成行的围栏行（` ``` ` / ` ```markdown `），去掉它；
+	 * 结尾若有独立成行的围栏行，也去掉它。** 各去一次，且**只在抽取段抽完之后调用**。
+	 *
+	 * 四种实际会出现的输出形状都能对：
+	 *   1. 有 <<<EXTRACT>>> 标记、没包围栏            → 什么都不动
+	 *   2. 有标记、整段被 ```markdown 包住            → 去掉开头那行（结尾那行已被标记段吃掉）
+	 *   3. 没标记、JSON 放在 ```json 围栏里           → 围栏块已被抽走，再去掉开头那行
+	 *   4. 整段被包住 + JSON 又用围栏（两者叠加）      → 同上
+	 * 早期版本用的是"必须首尾成对才剥"，第 3/4 种形状下会把 JSON 的收尾围栏一起吃掉，
+	 * 于是抽取段静默变 null（实测被测试抓住）。
+	 */
+	stripFenceLines(raw) {
+		let t = String(raw == null ? "" : raw);
+		t = t.replace(/^\s*```[a-zA-Z0-9_+-]{0,12}\s*\r?\n/, "");
+		t = t.replace(/\r?\n\s*```[a-zA-Z0-9_+-]{0,12}\s*$/, "");
+		return t;
+	},
+
+	/** 解析主题调研报告（宽松：长度 / 无思考泄漏 / 不像是被截断） */
+	parseReport(text) {
+		const out = { report: "", problems: [] };
+		out.report = this.stripFenceLines(String(text == null ? "" : text)).trim();
+		if (out.report.length < 600) {
+			out.problems.push("报告过短（" + out.report.length + " 字符）");
+		}
+		const head = out.report.slice(0, 400);
+		for (const bad of ["我们需要", "用户要求", "让我来", "we need to"]) {
+			if (head.indexOf(bad) >= 0) {
+				out.problems.push("开头疑似思考过程（含「" + bad + "」）");
+				break;
+			}
+		}
+		if (!/^#{1,3}\s/m.test(out.report)) {
+			out.problems.push("没有 markdown 小标题（不像调研报告）");
+		}
+		if (/[，,、]$/.test(out.report.slice(-30).trim())) {
+			out.problems.push("结尾像被截断");
+		}
+		return out;
+	},
+
+	/* ------------------------------------------------------------ 素材 */
+
+	/**
+	 * 组装一篇论文的素材。
+	 *
+	 * 优先级：Zotero 里挂着的 PDF 全文 > 后端 pdf_text 缓存（按 PDF URL 的 sha1 命名，
+	 * 与后端 `pdf_fulltext` 一致）> 摘要。**如实回报用了哪一种**（写进 meta.source），
+	 * 因为"基于全文"和"只有摘要"的总结可信度不同，面板上要能看出来。
+	 */
+	async paperMaterial(zian, item, paper) {
+		const bits = [];
+		const p = paper || {};
+		bits.push("标题：" + (p.title || (item && item.getField ? item.getField("title") : "") || "(未知)"));
+		if (p.authors) {
+			bits.push("作者：" + this.shortAuthors(p.authors));
+		}
+		if (p.year) {
+			bits.push("年份：" + p.year);
+		}
+		if (p.venue) {
+			bits.push("来源：" + p.venue);
+		}
+		if (p.id) {
+			bits.push("arXiv：" + p.id);
+		}
+		if (p.keywords) {
+			bits.push("关键词：" + String(p.keywords).replace(/^\[|\]$/g, "").replace(/"/g, ""));
+		}
+
+		let full = "";
+		let source = "abstract";
+		// 1) Zotero 里的 PDF 附件全文
+		try {
+			full = await this.zoteroFullText(item) || "";
+			if (full) {
+				source = "full_text";
+			}
+		}
+		catch (e) {}
+		// 2) 后端 pdf_text 缓存
+		if (!full && p.pdfUrl) {
+			try {
+				const t = await this.cachedPdfText(zian, p.pdfUrl);
+				if (t) {
+					full = t;
+					source = "full_text_cache";
+				}
+			}
+			catch (e) {}
+		}
+
+		if (full && full.trim().length > 500) {
+			bits.push("\n正文（从 PDF 抽取，可能有噪声）：\n" + full.trim());
+		}
+		else if (p.abstract) {
+			bits.push("\n摘要：\n" + p.abstract);
+		}
+		if (!full && !p.abstract) {
+			// 既没有全文也没有摘要：如实告诉调用方，别硬编
+			return { text: "", source: "none", chars: 0,
+				reason: "这篇既没有摘要也没有全文（论文池里可能只有题录）" };
+		}
+		let text = bits.join("\n");
+		if (text.length > ZIAN_AGENT_MATERIAL_CAP) {
+			text = text.slice(0, ZIAN_AGENT_MATERIAL_CAP)
+				+ "\n\n（素材已按 " + ZIAN_AGENT_MATERIAL_CAP + " 字符截断）";
+		}
+		return { text: text, source: source, chars: text.length };
+	},
+
+	shortAuthors(raw) {
+		try {
+			const list = JSON.parse(raw);
+			if (Array.isArray(list)) {
+				return list.slice(0, 8).join("、") + (list.length > 8 ? " 等 " + list.length + " 人" : "");
+			}
+		}
+		catch (e) {}
+		return String(raw).slice(0, 200);
+	},
+
+	/** Zotero 自己抽的 PDF 全文（用户给条目挂了 PDF 附件时才有） */
+	async zoteroFullText(item) {
+		try {
+			if (!item || !Zotero.Fulltext || typeof Zotero.Fulltext.getItemContent !== "function") {
+				return "";
+			}
+			let best = null;
+			for (const id of (item.getAttachments ? item.getAttachments() : [])) {
+				const att = Zotero.Items.get(id);
+				if (att && att.isPDFAttachment && att.isPDFAttachment()) {
+					best = id;
+					break;
+				}
+			}
+			if (!best) {
+				return "";
+			}
+			const content = await Zotero.Fulltext.getItemContent(best);
+			return (content && content.text) ? String(content.text) : "";
+		}
+		catch (e) {
+			return "";
+		}
+	},
+
+	/**
+	 * 读后端缓存的 PDF 全文：`<backend>/cache/pdf_text/<sha1(pdf_url)>.txt`。
+	 *
+	 * 为什么值得接：1054 篇里有 159 篇缓存了全文，而且**不用碰网络**（arXiv 有硬限流）。
+	 * sha1 用 nsICryptoHash（XPCOM 里一定有），不用 Web Crypto —— 插件的代码跑在
+	 * bootstrap 沙箱里，`crypto.subtle` 不保证可用。
+	 */
+	async cachedPdfText(zian, pdfUrl) {
+		const dir = zian.pref("pdfCacheDir", "E:\\ZIAN-Papers-system\\backend\\cache\\pdf_text");
+		const key = this.sha1(pdfUrl);
+		if (!key) {
+			return "";
+		}
+		const path = zian.joinPath(dir, key + ".txt");
+		try {
+			if (!(await zian.fileExists(path))) {
+				return "";
+			}
+			return await IOUtils.readUTF8(path);
+		}
+		catch (e) {
+			return "";
+		}
+	},
+
+	sha1(text) {
+		try {
+			const hash = Cc["@mozilla.org/security/hash;1"].createInstance(Ci.nsICryptoHash);
+			hash.init(hash.SHA1);
+			// 必须传 UTF-8 字节：中文标题/URL 直接传字符串会按 Latin-1 处理，哈希就错了
+			let bytes;
+			try {
+				bytes = new TextEncoder().encode(String(text));
+			}
+			catch (e) {
+				const s = unescape(encodeURIComponent(String(text)));
+				bytes = new Uint8Array(s.length);
+				for (let i = 0; i < s.length; i++) {
+					bytes[i] = s.charCodeAt(i) & 0xff;
+				}
+			}
+			hash.update(bytes, bytes.length);
+			const bin = hash.finish(false);
+			let hex = "";
+			for (let i = 0; i < bin.length; i++) {
+				hex += ("0" + bin.charCodeAt(i).toString(16)).slice(-2);
+			}
+			return hex;
+		}
+		catch (e) {
+			return "";
+		}
+	},
+
+	/**
+	 * 组装一个主题的素材：该主题下所有有八点总结的论文（标题 + id + 年份 + 总结）
+	 * 加上结构化统计。总长度上限 ZIAN_AGENT_THEME_CAP。
+	 */
+	async themeMaterial(zian, theme) {
+		const rows = await zian.store.papersByTheme(theme);
+		const withSummary = rows.filter((r) => r.summary && r.summary.length > 200);
+		const stats = await this.themeStats(zian, theme, rows);
+		const head = [
+			"主题：" + theme,
+			"论文数（本主题，含多主题）：" + rows.length,
+			"其中做过八点精读：" + withSummary.length,
+			"年份分布：" + this.yearSpread(withSummary),
+			"",
+			"【结构化统计】",
+			stats.md,
+			"",
+			"【论文精读材料】",
+		].join("\n");
+
+		const parts = [head];
+		let used = head.length;
+		let included = 0;
+		let skipped = 0;
+		for (const r of withSummary) {
+			const block = "\n===== " + (r.title || "(无标题)")
+				+ "（arXiv:" + (r.id || "?") + "，" + (r.year || "?") + "）=====\n"
+				+ r.summary.trim() + "\n";
+			if (used + block.length > ZIAN_AGENT_THEME_CAP) {
+				skipped++;
+				continue;
+			}
+			parts.push(block);
+			used += block.length;
+			included++;
+		}
+		if (skipped) {
+			parts.push("\n（另有 " + skipped + " 篇因素材长度上限未纳入）");
+		}
+		return { text: parts.join("\n"), count: included, total: rows.length, chars: used, stats: stats };
+	},
+
+	yearSpread(rows) {
+		const m = new Map();
+		for (const r of rows) {
+			const y = String(r.year || "").slice(0, 4) || "(未知)";
+			m.set(y, (m.get(y) || 0) + 1);
+		}
+		return Array.from(m.entries()).sort().map(([y, n]) => y + " 年 " + n + " 篇").join(" / ")
+			|| "(无年份信息)";
+	},
+
+	/**
+	 * 主题的结构化统计（**纯本地聚合，不调用任何模型**）。
+	 *
+	 * 这就是老的 `zian-theme-stats.py` 做的事，现在放在插件里：
+	 * 数据本来就在自有库的 extraction_json 里，一次遍历就能算出来，
+	 * 没有任何理由为此花一次模型调用。
+	 */
+	async themeStats(zian, theme, rowsIn) {
+		const rows = rowsIn || await zian.store.papersByTheme(theme);
+		const kinds = [
+			["experimental_model", "实验模型"],
+			["baseline_method", "对比方法"],
+			["evaluation_metric", "评估指标"],
+			["dataset", "数据集"],
+		];
+		const counts = {};
+		for (const [t] of kinds) {
+			counts[t] = new Map();
+		}
+		let withExtract = 0;
+		let withSummary = 0;
+		for (const r of rows) {
+			if (r.summary && r.summary.length > 200) {
+				withSummary++;
+			}
+			let d = null;
+			try {
+				d = r.extractionData ? JSON.parse(r.extractionData) : null;
+			}
+			catch (e) {
+				d = null;
+			}
+			const md = d && d.extract && Array.isArray(d.extract.metadata) ? d.extract.metadata : [];
+			if (md.length) {
+				withExtract++;
+			}
+			const seen = new Set();
+			for (const it of md) {
+				const t = it && it.type;
+				const n = it && String(it.name || "").trim();
+				if (!t || !n || !counts[t]) {
+					continue;
+				}
+				const key = n.toLowerCase();
+				if (seen.has(t + key)) {
+					continue;
+				}
+				seen.add(t + key);
+				const rec = counts[t].get(n) || { name: n, n: 0 };
+				rec.n++;
+				counts[t].set(n, rec);
+			}
+		}
+		const lines = [];
+		lines.push("论文数（本主题）：" + rows.length + "，其中有八点精读 " + withSummary
+			+ " 篇、有结构化抽取 " + withExtract + " 篇");
+		lines.push("年份分布：" + this.yearSpread(rows.filter((r) => r.summary && r.summary.length > 200)));
+		for (const [t, label] of kinds) {
+			const arr = Array.from(counts[t].values()).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+			if (!arr.length) {
+				lines.push("\n### " + label + "（0 个不同项）\n- 暂无数据（该主题下还没有抽取结果）");
+				continue;
+			}
+			lines.push("\n### " + label + "（" + arr.length + " 个不同项）");
+			for (const it of arr.slice(0, 20)) {
+				lines.push("- " + it.name + " — " + it.n + " 篇");
+			}
+			if (arr.length > 20) {
+				lines.push("- …另有 " + (arr.length - 20) + " 个未列出");
+			}
+		}
+		return { md: lines.join("\n"), counts: counts, papers: rows.length,
+			withSummary: withSummary, withExtract: withExtract };
+	},
+
+	/* ------------------------------------------------------------ 执行 */
+
+	/** 进度提示的小工具：每 5 秒报一次"已 N 秒"，调用方只要给一个写状态的函数 */
+	startTicker(onProgress, label) {
+		const t0 = Date.now();
+		const say = (s) => {
+			try {
+				if (typeof onProgress === "function") {
+					onProgress(s);
+				}
+			}
+			catch (e) {}
+		};
+		say(label + "…");
+		const id = setInterval(() => {
+			say(label + "，已 " + Math.round((Date.now() - t0) / 1000) + " 秒…");
+		}, 5000);
+		return {
+			stop() {
+				clearInterval(id);
+				return Math.round((Date.now() - t0) / 1000);
+			},
+			say: say,
+		};
+	},
+
+	/**
+	 * 跑一次 cbc：素材与要求写进临时文件当系统提示词，命令行只留一句短话。
+	 *
+	 * 返回 {ok, text, secs, error}。**不抛异常**（调用方是 UI，不该被异常打断）。
+	 */
+	async runCbc(zian, opts) {
+		const o = opts || {};
+		const cbc = zian.cbcExe();
+		if (!(await zian.fileExists(cbc))) {
+			return { ok: false, error: "找不到 cbc：" + cbc + "（可在设置里改「AI 通道」）" };
+		}
+		const dir = zian.externalPath("zian-agent-tmp");
+		let sysFile = null;
+		try {
+			await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+		}
+		catch (e) {
+			return { ok: false, error: "建临时目录失败：" + ((e && e.message) ? e.message : e) };
+		}
+		sysFile = zian.joinPath(dir, (o.tag || "prompt") + "-" + Date.now() + ".txt");
+		try {
+			await IOUtils.writeUTF8(sysFile, String(o.system || ""));
+		}
+		catch (e) {
+			return { ok: false, error: "写提示词文件失败：" + ((e && e.message) ? e.message : e) };
+		}
+
+		// .cmd 必须经 cmd.exe 启动（CreateProcess 不能直接执行 .cmd）
+		const comspec = (() => {
+			try {
+				const e = Services.env.get("COMSPEC");
+				if (e) {
+					return e;
+				}
+			}
+			catch (err) {}
+			return "C:\\Windows\\System32\\cmd.exe";
+		})();
+		const args = [
+			"/c", cbc,
+			"-p",
+			"--tools", "",                    // 禁掉全部工具：纯文本单发
+			"--max-turns", "1",               // 只允许一轮，杜绝"先探索再答"
+			"--no-session-persistence",       // 不把这上千次调用写进用户会话历史
+			"--output-format", "text",
+			"--system-prompt-file", sysFile,
+			String(o.user || "按系统提示词的要求输出。"),
+		];
+		const t0 = Date.now();
+		zian.d("[agent] 调用 cbc：" + cbc + " tag=" + (o.tag || "-")
+			+ " 提示 " + String(o.system || "").length + " 字符");
+		const r = await zian.runProcess(comspec, args, o.timeoutMs || ZIAN_AGENT_TIMEOUT);
+		const secs = Math.round((Date.now() - t0) / 1000);
+		// 临时文件里可能含论文全文，用完就删（失败也删）
+		try {
+			await IOUtils.remove(sysFile);
+		}
+		catch (e) {}
+		if (r.code !== 0 || !String(r.out || "").trim()) {
+			const err = r.err || ("cbc 退出码 " + r.code + "，输出为空");
+			zian.d("[agent] cbc 调用失败（" + secs + "s）：" + err);
+			return { ok: false, error: err, secs: secs };
+		}
+		zian.d("[agent] cbc 返回 " + String(r.out).length + " 字符，耗时 " + secs + "s");
+		return { ok: true, text: String(r.out), secs: secs };
+	},
+
+	/**
+	 * 给一篇论文生成八点总结 + 抽取，写进自有库。
+	 *
+	 * 返回 {ok, summary, extract, problems, secs, source}；失败时给的是人话原因。
+	 * **重试一次**：格式不合规（缺小节等）时带着"上次缺什么"再要一次 ——
+	 * 实测模型偶尔会漏一个小节，直接判失败对用户太苛刻。
+	 */
+	async summarizePaper(zian, item, opts) {
+		const o = opts || {};
+		const itemKey = item && item.key ? String(item.key) : null;
+		if (!itemKey) {
+			return { ok: false, error: "条目还没有 key" };
+		}
+		const paper = o.paper || await zian.store.getPaper(itemKey);
+		const mat = await this.paperMaterial(zian, item, paper);
+		if (!mat.text) {
+			return { ok: false, error: mat.reason || "没有可用素材" };
+		}
+		const ticker = this.startTicker(o.onProgress, "已提交给 cbc");
+		let lastProblems = [];
+		try {
+			for (let attempt = 1; attempt <= 2; attempt++) {
+				const user = attempt === 1
+					? "按系统提示词的要求，为素材里这篇论文输出八点总结与 EXTRACT JSON。"
+					: ("上次输出不合要求：" + lastProblems.join("；")
+						+ "。请严格按系统提示词的格式**重新输出一遍完整内容**，"
+						+ "八个 `## N. 标题` 一个都不能少，末尾的 <<<EXTRACT>>> JSON 也要有。");
+				const r = await this.runCbc(zian, {
+					system: ZIAN_AGENT_SUMMARY_SYS + mat.text,
+					user: user,
+					tag: "summary",
+					timeoutMs: o.timeoutMs || ZIAN_AGENT_TIMEOUT,
+				});
+				if (!r.ok) {
+					return { ok: false, error: r.error, secs: r.secs, source: mat.source };
+				}
+				const parsed = this.parseSummary(r.text);
+				lastProblems = parsed.problems;
+				const fatal = parsed.problems.filter((p) =>
+					p.indexOf("缺少小节") === 0 || p.indexOf("输出为空") === 0
+					|| p.indexOf("正文过短") === 0 || p.indexOf("思考过程") > 0);
+				if (!fatal.length) {
+					const secs = ticker.stop();
+					const meta = {
+						model: "cbc(agent)",
+						at: new Date().toISOString(),
+						source: mat.source,
+						problems: parsed.problems,
+					};
+					const extraction = parsed.extract
+						? JSON.stringify({ extract: parsed.extract, meta: meta })
+						: "";
+					/*
+					 * 只写 **AI 拥有的字段**：
+					 *   · summary / extraction_data / provider / model / at —— 本来就是 AI 产物
+					 *   · general_phenomena / method_solutions_json —— AI 原值，
+					 *     人工层的覆盖在 manual_phenomena / manual_solutions，所以刷新它们是安全的
+					 *   · core_question —— **只在为空时才填**：它是面板上可直接编辑的字段，
+					 *     用户可能手打过。重新生成总结属于"刷新 AI 产物"，
+					 *     不该把用户输入冲掉（宁可让这个字段旧一点，也不能静默销毁用户数据）。
+					 */
+					const aiCore = (parsed.extract && parsed.extract.core_question)
+						? parsed.extract.core_question : "";
+					const keepCore = String((paper && paper.coreQuestion) || "").trim();
+					await zian.store.upsertPaper(itemKey, {
+						summary: parsed.summary,
+						extractionData: extraction,
+						summaryProvider: "cbc",
+						summaryModel: meta.model,
+						summaryAt: meta.at,
+						generalPhenomena: parsed.extract ? parsed.extract.general_phenomena : paper.generalPhenomena,
+						methodSolutionsJson: (parsed.extract && parsed.extract.method_solutions.length)
+							? JSON.stringify(parsed.extract.method_solutions) : paper.methodSolutionsJson,
+						coreQuestion: keepCore ? keepCore : aiCore,
+					});
+					if (keepCore && aiCore && keepCore !== aiCore) {
+						zian.d("[agent] 核心问题已有用户输入，本次 AI 抽取值未覆盖（保留「"
+							+ keepCore.slice(0, 20) + "…」）");
+					}
+					zian.d("[agent] 总结已写入自有库 " + itemKey + "：正文 "
+						+ parsed.summary.length + " 字符，抽取 "
+						+ (parsed.extract ? (parsed.extract.metadata.length + " 条元数据") : "无")
+						+ "，第 " + attempt + " 次尝试，素材来源 " + mat.source);
+					return {
+						ok: true, summary: parsed.summary, extract: parsed.extract,
+						problems: parsed.problems, secs: secs, source: mat.source,
+						attempt: attempt,
+					};
+				}
+				zian.d("[agent] 第 " + attempt + " 次输出不合要求：" + fatal.join("；"));
+			}
+			ticker.stop();
+			return {
+				ok: false,
+				error: "cbc 两次输出都不合格式：" + lastProblems.join("；")
+					+ "（没有写库，避免把半截内容存进库）",
+				problems: lastProblems, source: mat.source,
+			};
+		}
+		finally {
+			ticker.stop();
+		}
+	},
+
+	/**
+	 * 生成一个主题的调研报告，写进自有库的主题表。
+	 */
+	async generateThemeReport(zian, theme, opts) {
+		const o = opts || {};
+		if (!theme) {
+			return { ok: false, error: "没有指定主题" };
+		}
+		const mat = await this.themeMaterial(zian, theme);
+		if (!mat.count) {
+			return {
+				ok: false,
+				error: "该主题下还没有做过八点精读的论文（0/" + mat.total
+					+ "），先给论文生成总结再写报告 —— 否则模型只能凭空编。",
+			};
+		}
+		const ticker = this.startTicker(o.onProgress, "已提交给 cbc");
+		try {
+			const r = await this.runCbc(zian, {
+				system: ZIAN_AGENT_THEME_SYS + mat.text,
+				user: "按系统提示词的要求，为这个主题写一份调研报告（覆盖材料里的 "
+					+ mat.count + " 篇论文）。",
+				tag: "theme",
+				timeoutMs: o.timeoutMs || ZIAN_AGENT_THEME_TIMEOUT,
+			});
+			if (!r.ok) {
+				return { ok: false, error: r.error, secs: r.secs };
+			}
+			const parsed = this.parseReport(r.text);
+			const fatal = parsed.problems.filter((p) => p.indexOf("过短") > 0
+				|| p.indexOf("思考过程") > 0 || p.indexOf("不像调研报告") > 0);
+			if (fatal.length) {
+				ticker.stop();
+				return { ok: false, error: "cbc 输出不合要求：" + fatal.join("；") + "（没有写库）",
+					problems: parsed.problems };
+			}
+			const secs = ticker.stop();
+			await zian.store.upsertTheme(theme, {
+				analysis: parsed.report,
+				analysisModel: "cbc(agent)",
+				analysisAt: new Date().toISOString(),
+				paperCount: mat.count,
+				source: "cbc",
+			});
+			zian.d("[agent] 主题报告已写入自有库 " + theme + "：" + parsed.report.length
+				+ " 字符（覆盖 " + mat.count + "/" + mat.total + " 篇），耗时 " + secs + "s");
+			return { ok: true, report: parsed.report, secs: secs, papers: mat.count,
+				problems: parsed.problems };
+		}
+		finally {
+			ticker.stop();
+		}
+	},
+
+	/**
+	 * 只重算结构化统计（**不调模型**）：把本地聚合结果写进主题表。
+	 */
+	async refreshThemeStats(zian, theme) {
+		if (!theme) {
+			return { ok: false, error: "没有指定主题" };
+		}
+		const stats = await this.themeStats(zian, theme);
+		await zian.store.upsertTheme(theme, {
+			stats: stats.md,
+			statsAt: new Date().toISOString(),
+			paperCount: stats.withSummary,
+			source: "local",
+		});
+		zian.d("[agent] 主题统计已重算（本地聚合，0 次模型调用）：" + theme
+			+ "，论文 " + stats.papers + "，有精读 " + stats.withSummary
+			+ "，有抽取 " + stats.withExtract);
+		return { ok: true, stats: stats };
+	},
+
+	/* ------------------------------------------------------------ 批量 */
+
+	/**
+	 * 批量生成总结（**并行跑 cbc**，用户明确要求可以并行 10 个）。
+	 *
+	 * 设计要点（都是踩过的教训）：
+	 *   1. **每个进程独立**：cbc 之间没有共享状态，所以并行是安全的；
+	 *      但并行数要可配（默认 4）—— 并行太高会一起撞限流，反而更慢。
+	 *   2. **可中断**：`ctl.stop = true` 之后不再派新任务，已在跑的那几个跑完即止。
+	 *      批量可能跑几小时（实测单篇约 200 秒），没开关是不可接受的。
+	 *   3. **逐篇落库**：不攒到最后一次性写。中断/崩溃时已完成的部分就是已完成。
+	 *   4. **进度落到 diag**：没有专门窗口，进度写进 zian-diag.json 的
+	 *      `[agent] 批量 N/总` 行，用户随时能看。
+	 */
+	async batchSummarize(zian, items, opts) {
+		const o = opts || {};
+		const parallel = Math.max(1, Math.min(10, parseInt(o.parallel, 10) || 4));
+		const ctl = o.ctl || { stop: false };
+		const list = (items || []).slice();
+		const t0 = Date.now();
+		const res = { total: list.length, done: 0, ok: 0, failed: 0, stopped: false,
+			failures: [], secs: 0 };
+		if (!list.length) {
+			res.secs = 0;
+			return res;
+		}
+		zian.d("[agent] 批量总结开始：共 " + list.length + " 篇，并行 " + parallel
+			+ "，单篇超时 " + Math.round(ZIAN_AGENT_TIMEOUT / 60000) + " 分钟");
+		let idx = 0;
+		const worker = async () => {
+			while (!ctl.stop) {
+				const i = idx++;
+				if (i >= list.length) {
+					return;
+				}
+				const item = list[i];
+				try {
+					// 每篇都重新读一次库行（前一篇可能刚被别的 worker 写过）
+					const r = await this.summarizePaper(zian, item, { onProgress: null });
+					if (r && r.ok) {
+						res.ok++;
+					}
+					else {
+						res.failed++;
+						res.failures.push({ key: item.key, error: (r && r.error) || "未知" });
+					}
+				}
+				catch (e) {
+					res.failed++;
+					res.failures.push({ key: item.key, error: String((e && e.message) ? e.message : e) });
+				}
+				res.done++;
+				if (res.done % 5 === 0 || res.done === list.length) {
+					zian.d("[agent] 批量进度 " + res.done + "/" + list.length
+						+ "（成功 " + res.ok + "，失败 " + res.failed + "，已 "
+						+ Math.round((Date.now() - t0) / 1000) + " 秒）");
+					try {
+						zian.flushDiag();
+					}
+					catch (e) {}
+				}
+				if (o.onProgress) {
+					try {
+						o.onProgress(res, item);
+					}
+					catch (e) {}
+				}
+			}
+		};
+		const workers = [];
+		for (let k = 0; k < Math.min(parallel, list.length); k++) {
+			workers.push(worker());
+		}
+		await Promise.all(workers);
+		res.stopped = !!ctl.stop;
+		res.secs = Math.round((Date.now() - t0) / 1000);
+		zian.d("[agent] 批量总结结束：" + res.done + "/" + list.length + "，成功 " + res.ok
+			+ "，失败 " + res.failed + (res.stopped ? "（被用户停止）" : "")
+			+ "，耗时 " + res.secs + " 秒");
+		try {
+			zian.flushDiag();
+		}
+		catch (e) {}
+		return res;
+	},
+
+	/**
+	 * 作用域内"还没有八点总结"的条目（批量任务的默认范围）。
+	 *
+	 * 只依赖 Zotero 侧（条目 + 文件夹），不查库：自有库里有没有总结由
+	 * summarizePaper 自己判断（每次都会重读库行），这里只负责"给一批候选"。
+	 */
+	async pendingItems(zian) {
+		const items = await zian.collectScopeItems();
+		const out = [];
+		for (const it of items) {
+			let row = null;
+			try {
+				row = await zian.store.getPaper(String(it.key));
+			}
+			catch (e) {}
+			const has = row && row.summary && row.summary.length > 400;
+			if (!has) {
+				out.push(it);
+			}
+		}
+		zian.d("[agent] 待生成总结：" + out.length + " 篇（作用域内共 " + items.length + " 篇）");
+		return out;
+	},
+};

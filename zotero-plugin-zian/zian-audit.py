@@ -254,6 +254,25 @@ else:
     _c.close()
 
 print()
+print("── 窗口文件是合法 XML（.xhtml 会被当 XML 解析） ──")
+import xml.etree.ElementTree as _ET
+for _rel in ["chrome/content/trends.xhtml", "chrome/content/prefs.xhtml",
+             "chrome/content/search.xhtml"]:
+    _p = os.path.join(ROOT, _rel.replace("/", os.sep))
+    try:
+        _ET.parse(_p)
+        ok = True
+        err = ""
+    except Exception as _e:
+        ok = False
+        err = repr(_e)
+    n_all += 1
+    n_ok += 1 if ok else 0
+    # 这一项值得单列：窗口有 XML 错误时**日志里一行都不会有**（表现为"点了菜单没反应"），
+    # 实测 search.xhtml 就踩过：`checked` 少写值（XML 里布尔属性必须带值）→ 窗口打不开。
+    print("   %s %s%s" % ("✓" if ok else "✗", _rel, "" if ok else "  " + err))
+
+print()
 print("── Git 提交记录（主要产物） ──")
 for f in ["zian-summarize.py", "zian-theme-analysis.py", "zian-theme-stats.py",
           "zian-arxiv.py", "chrome/content/search.xhtml", "chrome/content/zian.js",

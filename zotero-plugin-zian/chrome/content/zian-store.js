@@ -601,6 +601,24 @@ var ZIANStore = {
 	},
 
 	/**
+	 * 某主题下的论文（paper 形状）。`theme` 是多主题串（`A|B`），所以匹配要按段：
+	 * 等于 T、或以 `T|` 开头、或以 `|T` 结尾、或中间出现 `|T|`。
+	 * （与面板上"这篇属于哪些主题"同一套语义；不用 LIKE '%T%' —— 那会把
+	 *  `DPO·免参考` 和 `DPO·免参考与margin` 这种前缀关系混在一起。）
+	 */
+	async papersByTheme(theme) {
+		const t = String(theme || "").trim();
+		if (!t) {
+			return [];
+		}
+		await this.open();
+		const rows = await this._conn.queryAsync(
+			"SELECT * FROM zian_papers WHERE theme = ? OR theme LIKE ? OR theme LIKE ? OR theme LIKE ?",
+			[t, t + "|%", "%|" + t, "%|" + t + "|%"]);
+		return rows.map((r) => this.toPaper(r));
+	},
+
+	/**
 	 * 按「条目 key → 引用它的主题」批量读取，供"某主题下有哪些论文"用。
 	 * 返回 Map<itemKey, theme>。
 	 */
