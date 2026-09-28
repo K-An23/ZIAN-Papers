@@ -10,6 +10,21 @@
 var chromeHandle;
 var ZIAN;
 var ZIAN_ROOT_URI;
+/**
+ * 载入插件的脚本作用域：zian-store.js / zian-agent.js / zian-ui.js / zian.js 里的
+ * `var XXX = {...}` 都是落在**这个对象**上的（loadSubScript 的第二个参数就是它）。
+ *
+ * ⚠️ 所以 bootstrap 里**绝对不能**裸写 `ZIANUI.xxx(...)`：bootstrap 自己的全局作用域里
+ * 没有 ZIANUI，那颗裸引用会抛 `ReferenceError: ZIANUI is not defined`。
+ * 2026-09-28 就是这么坏的：横栏按钮一直装不上，而错误被下面的 try/catch 吞掉、
+ * 只写进了会被后续 flushDiag 覆盖的那份记录里，查了半天。
+ * 用 `typeof ZIANUI !== "undefined"` 这种写法更隐蔽 —— 对未声明标识符 typeof 不抛错，
+ * 只会**永远返回 "undefined"**，于是整个安装被静默跳过。
+ * 统一走下面的 ZIAN_UI / ZIAN_CTX。
+ */
+var ZIAN_CTX;
+var ZIAN_UI;
+
 
 function install(data, reason) {}
 
@@ -25,6 +40,33 @@ function zianWriteDiag(lines) {
 		}
 		catch (_) {}
 	}
+}
+
+/**
+ * 记录 bootstrap 自己的启动步骤。
+ *
+ * 为什么不能直接 `zianWriteDiag(lines)`：那份文件与 zian.js 的 `flushDiag()` **是同一个路径**，
+ * 而 flushDiag 只写它自己内存里的 `_diag`。bootstrap 在启动末尾写一次，之后任何一次
+ * flushDiag（打开库、渲染面板、看门狗…）都会把 bootstrap 这些行**整段抹掉**。
+ * 2026-09-28 的启动错误就是这么消失的：文件里只剩 zian.js 的记录，看不到 bootstrap 的报错。
+ *
+ * 所以改成"塞进插件的 _diag 并立刻落盘"：两边共用一条时间线，谁也不会覆盖谁。
+ * 插件还没就绪时退回写独立文件，保证任何情况下都有凭据。
+ */
+function zianLog(lines) {
+	try {
+		if (Zotero.ZIAN && typeof Zotero.ZIAN.d === "function") {
+			for (var i = 0; i < lines.length; i++) {
+				Zotero.ZIAN.d("[bootstrap] " + lines[i]);
+			}
+			if (typeof Zotero.ZIAN.flushDiag === "function") {
+				Zotero.ZIAN.flushDiag();
+			}
+			return;
+		}
+	}
+	catch (e) {}
+	zianWriteDiag(lines);
 }
 
 async function startup({ id, version, resourceURI, rootURI }, reason) {
@@ -101,6 +143,10 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 
 		ctx.ZIAN.init({ id, version, rootURI });
 		Zotero.ZIAN = ctx.ZIAN;
+		// 给后续所有回调（onMainWindowLoad / onMainWindowUnload / shutdown）留一条通路：
+		// 那些函数看不到 startup 里的局部变量 ctx。
+		ZIAN_CTX = ctx;
+		ZIAN_UI = ctx.ZIANUI;
 
 		ctx.ZIAN.startup();
 		lines.push("zian.startup() done; paneID=" + Zotero.ZIAN.paneID);
@@ -109,16 +155,22 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			for (let win of Zotero.getMainWindows()) {
 				Zotero.ZIAN.injectFTL(win);
 				Zotero.ZIAN.addToolsMenu(win);
-				// 横栏按钮（AI 总结 / 主题趋势）与主题视图容器
-				ZIANUI.install(Zotero.ZIAN, win);
+				// 横栏按钮（AI 总结 / 主题趋势）与主题视图容器。
+				// 注意这里是 ZIAN_UI 而不是裸 ZIANUI —— 原因见文件顶部 ZIAN_CTX 的注释。
+				ZIAN_UI.install(Zotero.ZIAN, win);
 			}
-			lines.push("FTL injected into main windows");
+			lines.push("横栏按钮安装完成（主窗口 " + Zotero.getMainWindows().length + " 个）");
 		}
 		catch (e) {
-			lines.push("FTL inject failed: " + e);
+			// 不再只记在 lines 里：这一步失败=用户根本看不到按钮，必须能在诊断文件里查到。
+			lines.push("横栏按钮安装失败: " + ((e && e.message) ? e.message : e));
+			try {
+				Zotero.ZIAN.d("bootstrap 安装界面失败: " + ((e && e.stack) ? e.stack : e));
+			}
+			catch (_) {}
 		}
 
-		zianWriteDiag(lines.concat(Zotero.ZIAN._diag || []));
+		zianLog(lines);
 	}
 	catch (e) {
 		lines.push("STARTUP FAILED: " + (e && e.message ? e.message : e));
@@ -129,7 +181,7 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 		if (Zotero.ZIAN && Zotero.ZIAN._diag) {
 			lines = lines.concat(Zotero.ZIAN._diag);
 		}
-		zianWriteDiag(lines);
+		zianLog(lines);
 	}
 }
 
@@ -141,9 +193,9 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 	// 先把插进主窗口的界面拆掉（横栏按钮、进度条、主题视图容器）：
 	// 插件的脚本一卸载，这些元素上的事件监听就指向已经不存在的对象 → 点一下就报错
 	try {
-		if (typeof ZIANUI !== "undefined" && ZIANUI && Zotero.ZIAN) {
+		if (ZIAN_UI && Zotero.ZIAN) {
 			for (let win of Zotero.getMainWindows()) {
-				ZIANUI.uninstall(Zotero.ZIAN, win);
+				ZIAN_UI.uninstall(Zotero.ZIAN, win);
 			}
 		}
 	}
@@ -186,19 +238,24 @@ async function onMainWindowLoad({ window }, reason) {
 		if (Zotero.ZIAN) {
 			Zotero.ZIAN.injectFTL(window);
 			Zotero.ZIAN.addToolsMenu(window);
-			if (typeof ZIANUI !== "undefined" && ZIANUI) {
-				ZIANUI.install(Zotero.ZIAN, window);
+			if (ZIAN_UI) {
+				ZIAN_UI.install(Zotero.ZIAN, window);
 			}
 		}
 	}
-	catch (e) {}
+	catch (e) {
+		try {
+			Zotero.ZIAN.d("新窗口安装界面失败: " + ((e && e.message) ? e.message : e));
+		}
+		catch (_) {}
+	}
 }
 
 async function onMainWindowUnload({ window }, reason) {
 	// 关窗/重载时把界面拆掉，避免残留的按钮监听打到已失效的对象上
 	try {
-		if (typeof ZIANUI !== "undefined" && ZIANUI && Zotero.ZIAN) {
-			ZIANUI.uninstall(Zotero.ZIAN, window);
+		if (ZIAN_UI && Zotero.ZIAN) {
+			ZIAN_UI.uninstall(Zotero.ZIAN, window);
 		}
 	}
 	catch (e) {}

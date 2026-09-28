@@ -591,6 +591,44 @@ const zian = {
 		&& !doc.getElementById("zian-tb-progress-box") && !doc.getElementById("zian-theme-view"));
 	check("横栏里没有留下空壳", bar.children.length === 2, String(bar.children.length));
 
+	/* ------------------------------------------------ 7. bootstrap 接线（真事故） */
+
+	console.log("\n7) bootstrap 必须经 ctx 拿 ZIANUI（裸引用会让按钮静默装不上）");
+	// 事故经过（2026-09-28）：bootstrap.js 里写的是裸 `ZIANUI.install(...)`，
+	// 而 zian-ui.js 的全局落在 loadSubScript 的目标对象 ctx 上，bootstrap 自己的作用域里没有它
+	// → 抛 ReferenceError → 被外层 catch 吞掉 → 只写进一份随后会被 flushDiag 覆盖的记录里。
+	// 表现就是「按钮一直没出现，而诊断文件看起来什么都没发生」。
+	// 更隐蔽的是 `typeof ZIANUI !== "undefined"`：对未声明标识符 typeof 不抛错、永远返回
+	// "undefined"，于是整段安装被静默跳过。下面几条把它钉死。
+	const boot = fs.readFileSync(path.join(__dirname, "bootstrap.js"), "utf8");
+	// 去掉注释再查（注释里举例说明"不能裸写 ZIANUI"是合法的）
+	const bootCode = boot
+		.replace(/\/\*[\s\S]*?\*\//g, "")
+		.split("\n").map((l) => l.replace(/(^|[^:])\/\/.*$/, "$1")).join("\n");
+	const bareCalls = bootCode.match(/(?<![\w.$])ZIANUI\s*\./g) || [];
+	check("bootstrap 里没有裸 ZIANUI.<成员> 调用", bareCalls.length === 0,
+		JSON.stringify(bareCalls));
+	const silentSkips = bootCode.match(/typeof\s+ZIANUI\s*!==/g) || [];
+	check("bootstrap 里没有 `typeof ZIANUI !== ...` 这种静默跳过写法",
+		silentSkips.length === 0, JSON.stringify(silentSkips));
+	check("bootstrap 通过 ctx 取到 ZIANUI 并存进 ZIAN_UI",
+		/ZIAN_UI\s*=\s*ctx\.ZIANUI/.test(bootCode));
+	check("安装调用用的是 ZIAN_UI.install",
+		/ZIAN_UI\.install\(Zotero\.ZIAN/.test(bootCode));
+	check("shutdown / 新窗口回调也走 ZIAN_UI（不是裸引用）",
+		/ZIAN_UI\.uninstall\(Zotero\.ZIAN/.test(bootCode)
+		&& (bootCode.match(/ZIAN_UI\.install\(Zotero\.ZIAN/g) || []).length >= 2);
+	// 记录不能被覆盖：bootstrap 的启动记录必须并进插件的 _diag（否则后续 flushDiag 会整段抹掉）
+	check("bootstrap 的启动记录走 zianLog（并进 _diag，不会被 flushDiag 覆盖）",
+		/function zianLog\(/.test(bootCode)
+		&& (bootCode.match(/\bzianLog\(lines\)/g) || []).length >= 2);
+	check("安装失败会记进插件诊断（不再只写进会被覆盖的那份）",
+		/横栏按钮安装失败/.test(bootCode));
+	// ZIANUI.install 自己也要在第一行留痕：这样"到底有没有被调用"是能分辨的
+	const uiSrc = fs.readFileSync(SRC, "utf8");
+	check("ZIANUI.install 进入时就记日志（能分辨「没被调用」与「调用后失败」）",
+		/ZIANUI\.install 进入/.test(uiSrc));
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {

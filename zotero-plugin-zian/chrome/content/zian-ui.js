@@ -52,6 +52,11 @@ var ZIANUI = {
 
 	/** 幂等安装：按钮 / 进度条 / 主题视图容器。重复调用什么都不做。 */
 	install(zian, win) {
+		// 第一行就记日志：这样"到底有没有被调用"在诊断文件里是能分辨的。
+		// 教训（2026-09-28）：bootstrap 里那颗裸 `ZIANUI.install(...)` 抛了 ReferenceError，
+		// 函数压根没进来，而错误被外层 catch 吞进一份随后会被覆盖的记录里 ——
+		// 诊断文件看起来"什么都没发生"，其实什么都没装。
+		zian.d("ZIANUI.install 进入（win=" + ((win && win.location) ? win.location.href : "?") + "）");
 		try {
 			const doc = win.document;
 			const bar = doc.getElementById("zotero-items-toolbar");
