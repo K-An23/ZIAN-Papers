@@ -3028,28 +3028,64 @@ var ZIAN = {
 			: [];
 
 		let h = "<!-- " + this.NOTE_MARKER + " -->";
-		h += "<h1>ZIAN-Papers · 论文总结</h1>";
-		if (meta.length) {
-			h += "<p>" + meta.join(" · ") + "</p>";
-		}
+
+		// ── 版面：用表格 + 内联颜色做视觉分层 ──
+		//
+		// 依据（实测库里 1002 条非插件笔记反推，见 .probe-omni/probe_note_styles.py）：
+		//   · Zotero 笔记**支持** table/tr/td/span/u/img/code/ol 与内联 color/background-color/text-align
+		//   · **自定义 class 不可依赖**（Zotero 只保留 zotero-note/znv1/math）→ 样式必须内联
+		//   · 改之前插件笔记用了 0 个 table、0 个内联样式，所以看起来很"素"
+		// 用户已看过新旧对比样例（note-style-preview.html）并认可这个方向。
+		const ACCENT = "rgb(183, 36, 21)";   // 与 Zotero 用户自己笔记同色系
+		const MUTED = "rgb(120, 120, 120)";
 		const title = (ext && ext.title) || (paper && paper.title);
-		if (title) {
-			h += "<p><strong>" + this.escapeHTML(title) + "</strong></p>";
-		}
 		const authors = this.authorLine(paper, 5);
-		if (authors) {
-			h += "<p>" + this.escapeHTML(authors) + "</p>";
+		h += '<h1 style="margin:0 0 2px 0"><span style="color:' + ACCENT
+			+ '">ZIAN-Papers · 论文总结</span></h1>';
+		// 元信息用两列表格：比一串 " · " 更好扫读
+		if (meta.length) {
+			h += '<table style="border-collapse:collapse;margin:4px 0 8px 0"><tbody>';
+			h += '<tr><td style="padding:1px 10px 1px 0;color:' + MUTED
+				+ ';white-space:nowrap"><strong>标注</strong></td>'
+				+ '<td style="padding:1px 0">' + meta.join(" · ") + "</td></tr>";
+			if (title) {
+				h += '<tr><td style="padding:1px 10px 1px 0;color:' + MUTED
+					+ ';white-space:nowrap"><strong>标题</strong></td>'
+					+ '<td style="padding:1px 0"><strong>'
+					+ this.escapeHTML(title) + "</strong></td></tr>";
+			}
+			if (authors) {
+				h += '<tr><td style="padding:1px 10px 1px 0;color:' + MUTED
+					+ ';white-space:nowrap"><strong>作者</strong></td>'
+					+ '<td style="padding:1px 0">' + this.escapeHTML(authors) + "</td></tr>";
+			}
+			if (paths.length) {
+				h += '<tr><td style="padding:1px 10px 1px 0;color:' + MUTED
+					+ ';white-space:nowrap"><strong>主题</strong></td>'
+					+ '<td style="padding:1px 0">'
+					+ this.escapeHTML(paths.map((p) => p.name).join(" ； ")) + "</td></tr>";
+			}
+			if (zianThemes.length) {
+				h += '<tr><td style="padding:1px 10px 1px 0;color:' + MUTED
+					+ ';white-space:nowrap"><strong>标签</strong></td>'
+					+ '<td style="padding:1px 0">'
+					+ this.escapeHTML(zianThemes.join("、")) + "</td></tr>";
+			}
+			h += "</tbody></table>";
 		}
-		if (paths.length) {
-			h += "<p>主题（文件夹路径）：<strong>"
-				+ this.escapeHTML(paths.map((p) => p.name).join(" ； ")) + "</strong></p>";
-		}
-		if (zianThemes.length) {
-			h += "<p>ZIAN 主题标签：" + this.escapeHTML(zianThemes.join("、")) + "</p>";
+		else {
+			if (title) {
+				h += "<p><strong>" + this.escapeHTML(title) + "</strong></p>";
+			}
+			if (authors) {
+				h += "<p>" + this.escapeHTML(authors) + "</p>";
+			}
 		}
 		if (paper && paper.coreQuestion) {
-			h += "<p><strong>核心问题：</strong>" + this.escapeHTML(paper.coreQuestion) + "</p>";
+			h += '<p style="margin:2px 0 8px 0"><strong>核心问题：</strong>'
+				+ this.escapeHTML(paper.coreQuestion) + "</p>";
 		}
+
 
 		// 1) WorkBuddy 的外部总结（读 PDF 得到的），优先级最高
 		if (ext) {
