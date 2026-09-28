@@ -393,8 +393,10 @@ function goodSummary() {
 		check("调用成功（假 runProcess 返回 0）", r.ok === true, JSON.stringify(r));
 		check("用 cmd.exe 启动 .cmd（CreateProcess 不能直接执行 .cmd）",
 			/\\cmd\.exe$/i.test(lastCall.exe), lastCall.exe);
-		check("包含 --tools \"\"（禁用全部工具）",
-			lastCall.args.join("\u0000").indexOf(["--tools", ""].join("\u0000")) >= 0,
+	// `--tools=` 与 `--tools ""` 语义等价，但没有空 argv 元素；
+	check("包含 --tools=（禁用全部工具，且不留空 argv 元素）",
+		lastCall.args.indexOf("--tools=") >= 0
+		&& lastCall.args.every((a) => a !== ""),
 			JSON.stringify(lastCall.args));
 		check("包含 --max-turns 1", lastCall.args.indexOf("--max-turns") >= 0
 			&& lastCall.args[lastCall.args.indexOf("--max-turns") + 1] === "1");

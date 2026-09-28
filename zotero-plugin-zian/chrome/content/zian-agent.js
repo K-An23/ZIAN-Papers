@@ -903,7 +903,11 @@ var ZIANAgent = {
 		const args = [
 			"/c", cbc,
 			"-p",
-			"--tools", "",                    // 禁掉全部工具：纯文本单发
+			// 禁掉全部工具（纯文本单发）。
+			// 用 `--tools=` 而不是 `--tools ""`：空字符串是一个**空 argv 元素**，
+			// 而 Gecko 的 Subprocess 在 Windows 上拼命令行时对空参数的处理没保证
+			// （历史上"cbc 秒退、输出为空"就有它一份嫌疑）。`--tools=` 实测同样能解析。
+			"--tools=",
 			"--max-turns", "1",               // 只允许一轮，杜绝"先探索再答"
 			"--no-session-persistence",       // 不把这上千次调用写进用户会话历史
 			"--output-format", "text",
@@ -930,9 +934,19 @@ var ZIANAgent = {
 			catch (e) {}
 		}
 		if (r.code !== 0 || !String(r.out || "").trim()) {
-			const err = r.err || ("cbc 退出码 " + r.code + "，输出为空");
-			zian.d("[agent] cbc 调用失败（" + secs + "s）：" + err);
-			return { ok: false, error: err, secs: secs };
+			// 失败时把**全部线索**写进诊断：真实退出码 + stderr + 命令行参数。
+			// 之前这里只有一句"退出码 0，输出为空"（那个 0 还是硬编码的假值），
+			// 用户和我都没法判断为什么失败 —— 见 zian.js runProcess 的注释。
+			const errText = String(r.err || "").trim();
+			const why = "cbc 退出码 " + r.code
+				+ (errText ? "，stderr：" + errText.slice(0, 400)
+					: "，stdout 与 stderr 都是空的");
+			zian.d("[agent] cbc 调用失败（" + secs + "s）：" + why);
+			zian.d("[agent] 失败时的命令行：cmd.exe " + args.slice(1).map((a) => {
+				const s = String(a);
+				return s.length > 60 ? (s.slice(0, 40) + "…<" + s.length + "字符>") : JSON.stringify(s);
+			}).join(" "));
+			return { ok: false, error: why, secs: secs };
 		}
 		zian.d("[agent] cbc 返回 " + String(r.out).length + " 字符，耗时 " + secs + "s");
 		return { ok: true, text: String(r.out), secs: secs };

@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-28-fp6";
+const BUILD_TAG = "2026-09-28-fp9";
 
 var ZIAN = {
 	id: null,
@@ -321,6 +321,12 @@ var ZIAN = {
 		//    1054 条旧笔记一条都不会更新（实测 0.10.4 启动后日志是"新写 0，跳过 1054"）。
 		this.runOneShot("onceRefreshNotes", 30000, "刷新全部笔记版面",
 			() => this.bulkWriteMissingNotes({ overwrite: true }));
+
+		// 4) cbc 通道自检（**零额度**）：跑 `cbc --version`，把 stdout/stderr/真实退出码写进诊断。
+		//    为什么要有：这条路以前"花额度才知道通不通"。而用户实测遇到过
+		//    「cbc 退出码 0，输出为空」的秒退，当时因为旧接口丢掉了 stderr，谁也看不出原因。
+		this.runOneShot("onceTestCbc", 12000, "测试 cbc 通道（零额度）",
+			() => this.testCbcChannel());
 	},
 
 	/**
@@ -4186,26 +4192,27 @@ var ZIAN = {
 	},
 
 	/**
-	 * 跑一次外部进程并取回 stdout（带超时）。
+	 * 跑一次外部进程，取回 **stdout + stderr + 真实退出码**（带超时）。
 	 *
-	 * 用 `Zotero.Utilities.Internal.subprocess()`（Zotero 7+ 官方封装，
-	 * 内部走 Subprocess.sys.mjs 并**把 stdout 收全**）而不是自己拿 nsIProcess +
-	 * runAsync + nsIObserver：后者要自己拼 observer、也拿不到输出，
-	 * 而后面「AI 总结」按钮正需要拿到 agent 的完整输出。
+	 * ⚠️ 2026-09-28 的教训（用户实测：批量 3 篇全报「cbc 退出码 0，输出为空」，36 毫秒返回）：
+	 * 这里原来用的是 `Zotero.Utilities.Internal.subprocess()`，而它**只返回 stdout 的字符串**
+	 * （见 omni.ja 的 `xpcom/utilities_internal.js`：它只 `proc.stdout.readString()` 循环后 return），
+	 * **既不返回退出码、也不给你 stderr**。于是：
+	 *   · 我在代码里把 `code` 写死成 0 —— 那句"退出码 0"是假的；
+	 *   · cbc.cmd 真正的报错（写在 stderr 上）被整段丢掉，只剩"输出为空"这种没法排查的信息。
+	 * 现在直接用 Gecko 的 `Subprocess.sys.mjs`：显式开 stdout/stderr 两个管道、stdin 直接 ignore
+	 * （cbc 不需要），并且读回**真实 exitCode**。
+	 *
+	 * 两个管道必须**并发读**：只读一个的话，另一个管道写满缓冲区就死锁（--help 就有 12 KB）。
 	 *
 	 * 超时只能"不再等"，杀不掉进程 —— 所以超时信息里带上"进程可能还在跑"，
 	 * 不假装已经终止（假装的后果是用户重复点，跑出好几份重复任务）。
 	 */
 	async runProcess(exe, args, timeoutMs) {
-		const Internal = (Zotero.Utilities && Zotero.Utilities.Internal) || null;
-		if (!Internal || typeof Internal.subprocess !== "function") {
-			return { code: -1, out: "", err: "Zotero.Utilities.Internal.subprocess 不可用（版本太旧？）" };
-		}
+		const job = this._runProcessReal(exe, args)
+			.catch((e) => ({ code: -1, out: "",
+				err: "启动失败：" + ((e && e.message) ? e.message : e) }));
 		let timer = null;
-		const job = Promise.resolve()
-			.then(() => Internal.subprocess(exe, args))
-			.then((out) => ({ code: 0, out: String(out == null ? "" : out), err: "" }))
-			.catch((e) => ({ code: -1, out: "", err: String((e && e.message) ? e.message : e) }));
 		const to = new Promise((resolve) => {
 			timer = setTimeout(() => resolve({
 				code: -1, out: "",
@@ -4220,6 +4227,109 @@ var ZIAN = {
 				clearTimeout(timer);
 			}
 		}
+	},
+
+	/** 真正把子进程跑起来（stdout/stderr 双管道 + 真实退出码） */
+	async _runProcessReal(exe, args) {
+		let Subprocess = null;
+		try {
+			Subprocess = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs").Subprocess;
+		}
+		catch (e) {
+			Subprocess = null;
+		}
+		if (!Subprocess || typeof Subprocess.call !== "function") {
+			// 老接口兜底：拿不到 stderr / 退出码，必须**如实说明**，不能再假装 code=0
+			const Internal = (Zotero.Utilities && Zotero.Utilities.Internal) || null;
+			if (!Internal || typeof Internal.subprocess !== "function") {
+				return { code: -1, out: "", err: "Subprocess 与 Zotero.Utilities.Internal 都不可用" };
+			}
+			const out = await Internal.subprocess(exe, args);
+			return { code: -1, out: String(out == null ? "" : out),
+				err: "（旧接口：拿不到 stderr 与退出码，无法判断进程是否真的成功）" };
+		}
+		const proc = await Subprocess.call({
+			command: exe,
+			arguments: args,
+			stdin: "ignore",
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		let out = "";
+		let err = "";
+		const drain = async (stream, push) => {
+			let s;
+			while ((s = await stream.readString())) {
+				push(s);
+			}
+		};
+		await Promise.all([
+			drain(proc.stdout, (s) => { out += s; }),
+			drain(proc.stderr, (s) => { err += s; }),
+		]);
+		const { exitCode } = await proc.wait();
+		return { code: (typeof exitCode === "number") ? exitCode : -1, out: out, err: err };
+	},
+
+	/**
+	 * 零额度通道自检：跑 `cbc --version`（不调用模型、不花额度），把
+	 * **stdout / stderr / 真实退出码 / 耗时** 写进诊断文件。
+	 *
+	 * 为什么值得有：cbc 这条路以前是"花额度才知道通不通"。而 `--version` 只 1 秒、
+	 * 不花额度，却能一次性验证「能不能启动、能不能收 stdout、stderr 有没有报错」。
+	 */
+	async testCbcChannel() {
+		const cbc = this.cbcExe();
+		const t0 = Date.now();
+		if (!(await this.fileExists(cbc))) {
+			const msg = "找不到 cbc：" + cbc;
+			this.d("[cbc 自检] 失败：" + msg);
+			return { ok: false, error: msg };
+		}
+		const r = await this.runProcess(cbc, ["--version"], 60000);
+		const out = String(r.out || "").trim();
+		const err = String(r.err || "").trim();
+		this.d("[cbc 自检 1/2] cbc=" + cbc + " 退出码=" + r.code + "，stdout="
+			+ JSON.stringify(out.slice(0, 60)) + "，stderr="
+			+ (err ? JSON.stringify(err.slice(0, 200)) : "(空)"));
+		// ② **失败路径也要看得见**：故意给一个不存在的参数，应当非零退出且 stderr 有话说。
+		//    用户遇到的"退出码 0、输出为空"就是因为旧接口把 stderr 丢了 ——
+		//    这一条保证以后任何失败都留有可读原因（零额度：这一步走不到模型）。
+		const bad = await this.runProcess(cbc, ["-p", "--this-flag-does-not-exist", "x"], 60000);
+		const bErr = String(bad.err || "").trim();
+		this.d("[cbc 自检 2/2] 故意用错参数 → 退出码=" + bad.code + "，stderr="
+			+ (bErr ? JSON.stringify(bErr.slice(0, 200)) : "(空)"));
+		// ③ 大输出也要收全：`--help` 有 12.8 KB，和一次真实八点总结的输出量级相当。
+		//    （管道读不干净会截断成半篇，那种失败最难发现 —— 格式校验会报"缺小节"。）
+		const big = await this.runProcess(cbc, ["--help"], 60000);
+		const bigLen = String(big.out || "").length;
+		this.d("[cbc 自检 3/3] --help 输出 " + bigLen + " 字符（退出码 " + big.code
+			+ "）—— 用来确认管道不会截断大输出");
+		const secs = Math.round((Date.now() - t0) / 1000);
+		const ok = (r.code === 0) && !!out && (bad.code !== 0) && !!bErr
+			&& big.code === 0 && bigLen >= 10000;
+		if (ok) {
+			this.d("[cbc 自检] 结论：通道正常（能启动、能收 stdout、失败也看得见），耗时 "
+				+ secs + "s");
+		}
+		else {
+			const why = [];
+			if (r.code !== 0 || !out) {
+				why.push("启动/输出异常（退出码 " + r.code + (out ? "" : "，stdout 为空")
+					+ (err ? "，stderr=" + err.slice(0, 120) : "") + "）");
+			}
+			if (bad.code === 0 || !bErr) {
+				why.push("失败信息收不到（出错时退出码=" + bad.code + "，stderr="
+					+ (bErr ? "有" : "空") + "）");
+			}
+			if (big.code !== 0 || bigLen < 10000) {
+				why.push("大输出被截断（--help 只收到 " + bigLen + " 字符，应 ≥ 10000）");
+			}
+			this.d("[cbc 自检] 结论：通道**不正常** —— " + why.join("；")
+				+ "。这就是「AI 总结」会秒退报错的原因。");
+		}
+		return { ok: ok, code: r.code, out: out, stderr: err,
+			badCode: bad.code, badStderr: bErr, bigLen: bigLen, secs: secs };
 	},
 
 	/** Python 解释器：优先用配置里指定的（默认 anaconda 的 zian-papers 环境） */
@@ -4546,6 +4656,25 @@ var ZIAN = {
 				}
 				catch (e) {
 					lines.push("扫描失败：" + ((e && e.message) ? e.message : e));
+				}
+				// cbc 通道自检（**零额度**：只跑 --version，不调用模型）。
+				// 那一堆"秒退、输出为空"的失败，看这一段就能定性。
+				lines.push("");
+				lines.push("— cbc 通道自检（零额度）—");
+				lines.push("cbc 路径：" + this.cbcExe());
+				try {
+					const t = await this.testCbcChannel();
+					lines.push("启动+stdout：退出码 " + t.code + "，输出 "
+						+ (t.out ? t.out.slice(0, 60) : "(空)")
+						+ (t.stderr ? "，stderr " + t.stderr.slice(0, 200) : ""));
+					lines.push("失败可见性：故意用错参数 → 退出码 " + t.badCode + "，stderr "
+						+ (t.badStderr ? t.badStderr.slice(0, 120) : "(空)"));
+					lines.push("大输出：--help 收到 " + t.bigLen + " 字符（≥10000 才算没截断）");
+					lines.push("耗时：" + t.secs + " 秒");
+					lines.push("结论：" + (t.ok ? "通道正常" : "**通道异常**"));
+				}
+				catch (e) {
+					lines.push("自检失败：" + ((e && e.message) ? e.message : e));
 				}
 				this.flushDiag();
 				this.alert(win, "ZIAN 状态\n\n" + lines.join("\n"));

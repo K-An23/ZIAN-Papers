@@ -744,7 +744,117 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 		/Zotero\.Prefs\.clear\(/.test(ZIAN_SRC)
 		&& !/readFileSync\(.*prefs\.js|WriteAllText\(.*prefs\.js/.test(ZIAN_SRC));
 
-	/* ------------------------------------------------------------ 汇总 */
+	
+/* ------------------------------------------------------------ 12. 子进程契约 */
+
+console.log("\n12) runProcess：stdout / stderr / 真实退出码 都要拿回来（旧接口只有 stdout）");
+{
+	/*
+	 * 背景（用户 2026-09-28 实测）：批量 3 篇全报「cbc 退出码 0，输出为空」，36 毫秒返回。
+	 * 真因是 `Zotero.Utilities.Internal.subprocess()` **只返回 stdout**：没有 stderr、没有退出码，
+	 * 而插件把 code 写死成 0 —— cbc.cmd 写在 stderr 上的真话被整段丢掉。
+	 * 这一节把新契约钉死：三样都要有，两个管道都要并发读完，失败路径也必须能看见原因。
+	 */
+	const fake = { callopts: null, queue: [], lastReads: null, moduleURL: null };
+	const fakeSubprocess = {
+		async call(opts) {
+			fake.callopts = opts;
+			const r = fake.queue.length ? fake.queue.shift()
+				: { exitCode: 0, out: "", err: "" };
+			let readOut = 0;
+			let readErr = 0;
+			const mk = (kind) => ({
+				async readString() {
+					if (kind === "out") {
+						readOut++;
+						return readOut === 1 ? r.out : null;
+					}
+					readErr++;
+					return readErr === 1 ? r.err : null;
+				},
+			});
+			fake.lastReads = () => ({ o: readOut, e: readErr });
+			return {
+				stdout: mk("out"),
+				stderr: mk("err"),
+				async wait() { return { exitCode: r.exitCode }; },
+			};
+		},
+	};
+	ctx.ChromeUtils = {
+		importESModule(url) {
+			fake.moduleURL = url;
+			return { Subprocess: fakeSubprocess };
+		},
+	};
+
+	fake.queue = [{ exitCode: 0, out: "2.158.0", err: "" }];
+	let r = await Z.runProcess("C:\\\\x\\\\cbc.cmd", ["--version"], 5000);
+	check("成功路径：拿到 stdout 与退出码",
+		r.out === "2.158.0" && r.code === 0, JSON.stringify(r));
+	check("用的是 Gecko 的 Subprocess 模块（不是只回 stdout 的那个旧接口）",
+		String(fake.moduleURL).indexOf("Subprocess.sys.mjs") > 0, String(fake.moduleURL));
+	check("显式开 stdout/stderr 两个管道、stdin 直接 ignore",
+		fake.callopts.stdout === "pipe" && fake.callopts.stderr === "pipe"
+		&& fake.callopts.stdin === "ignore", JSON.stringify(fake.callopts));
+	check("两个管道都被读了（并发读，避免写满缓冲死锁）",
+		fake.lastReads().o >= 2 && fake.lastReads().e >= 1, JSON.stringify(fake.lastReads()));
+
+	// ⭐ 这条就是用户踩到的场景：退出码 0、stdout 空，但 stderr 里有真话
+	fake.queue = [{ exitCode: 0, out: "", err: "cbc: node not found in PATH" }];
+	r = await Z.runProcess("C:\\\\x\\\\cbc.cmd", ["-p"], 5000);
+	check("stdout 为空时**仍然拿到 stderr**",
+		r.err.indexOf("node not found") > 0, JSON.stringify(r));
+	fake.queue = [{ exitCode: 3, out: "", err: "" }];
+	r = await Z.runProcess("C:\\\\x\\\\cbc.cmd", ["-p"], 5000);
+	check("非零退出码如实返回（不再硬编码 0）", r.code === 3, String(r.code));
+
+	// 老接口兜底路径：必须**如实说明**拿不到 stderr/退出码，不能再假装成功
+	ctx.ChromeUtils = { importESModule() { throw new Error("模块不可用"); } };
+	r = await Z.runProcess("C:\\\\x\\\\cbc.cmd", ["--version"], 5000);
+	check("兜底路径不假装成功（明说拿不到 stderr 与退出码）",
+		r.code === -1 && /拿不到 stderr/.test(r.err), JSON.stringify(r));
+	ctx.ChromeUtils = {
+		importESModule(url) {
+			fake.moduleURL = url;
+			return { Subprocess: fakeSubprocess };
+		},
+	};
+
+	// 零额度通道自检：① --version 要能启动并收 stdout ② 故意用错参数要能看到 stderr
+	const realFileExists = Z.fileExists;
+	Z.fileExists = async () => true;   // 自检只关心"能不能启动"，路径存在性另有用例
+	fake.queue = [
+		{ exitCode: 0, out: "2.158.0", err: "" },
+		{ exitCode: 1, out: "", err: "error: unknown option '--this-flag-does-not-exist'" },
+		{ exitCode: 0, out: "x".repeat(12000), err: "" },   // --help 那种大输出
+	];
+	const t1 = await Z.testCbcChannel();
+	check("自检：能启动 + 失败可见 → 通道正常", t1.ok === true, JSON.stringify(t1));
+	check("自检记下了失败路径的退出码与 stderr",
+		t1.badCode === 1 && /unknown option/.test(t1.badStderr), JSON.stringify(t1));
+	check("自检确认大输出没被截断（--help 12KB 量级）", t1.bigLen >= 10000, String(t1.bigLen));
+	check("自检把三步结论都写进诊断",
+		logLines.some((l) => l.indexOf("[cbc 自检 1/2]") >= 0)
+		&& logLines.some((l) => l.indexOf("[cbc 自检 2/2]") >= 0)
+		&& logLines.some((l) => l.indexOf("[cbc 自检 3/3]") >= 0)
+		&& logLines.some((l) => l.indexOf("通道正常") >= 0),
+		JSON.stringify(logLines.filter((l) => l.indexOf("[cbc 自检") >= 0).slice(-3)));
+
+	fake.queue = [
+		{ exitCode: 0, out: "2.158.0", err: "" },
+		{ exitCode: 0, out: "", err: "" },   // 出错却什么都不说 = 不可接受
+		{ exitCode: 0, out: "x".repeat(12000), err: "" },
+	];
+	const t2 = await Z.testCbcChannel();
+	check("自检：失败信息收不到 → 判为通道不正常", t2.ok === false, JSON.stringify(t2));
+	check("并明确指出是哪一环不行",
+		logLines.some((l) => l.indexOf("失败信息收不到") >= 0),
+		JSON.stringify(logLines.filter((l) => l.indexOf("通道**不正常**") >= 0).slice(-1)));
+	Z.fileExists = realFileExists;
+}
+
+/* ------------------------------------------------------------ 汇总 */
 
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
