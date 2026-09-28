@@ -135,6 +135,22 @@ const STALE_PREFS = [
 // 修法是让它们各自跑完把自己置回 false（见 runOneShot），而不是在这里删键
 // （在这里删会把用户还没跑成的那一次一起吞掉）。
 
+/**
+ * **构建指纹**。每次改动准备发版时就改这里的值。
+ *
+ * 为什么需要（2026-09-28 踩的坑）：出现过"磁盘上明明是 0.14.0，正在跑的却是旧代码"的情况 ——
+ * 诊断文件里冒出一句**磁盘上任何文件都不含**的日志（`registerInfoRows：注册 3 行`，
+ * 新版里这句只剩注释），而新版该有的界面日志一行都没有。
+ * 光看"版本号"分辨不出来：`startup version=` 来自 extensions.json，只要安装器改过它就变了，
+ * 跟**实际执行的是哪份字节**无关。
+ *
+ * 所以这里做两件事：
+ *   1. 打一个只存在于本次构建里的标记（BUILD_TAG）—— 它在诊断文件里出现，才证明新代码真的在跑；
+ *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
+ *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
+ */
+const BUILD_TAG = "2026-09-28-fp2";
+
 var ZIAN = {
 	id: null,
 	version: null,
@@ -268,6 +284,9 @@ var ZIAN = {
 			this.d("已清理残留偏好键: " + cleared.join(", "));
 		}
 
+		// 构建指纹：证明"正在跑的是哪份代码"，见 BUILD_TAG 的注释。
+		this.codeFingerprint();
+
 		// 三个一次性开关。**统一走 runOneShot：跑之前先把自己置回 false**，
 		// 这样"任务失败"或"跑一半被打断"最多只影响这一次，绝不会每次启动都重跑。
 		// （`onceWriteNotes` 就吃过这个亏：从来没有代码复位它，于是每次启动都白扫 1054 篇。）
@@ -291,6 +310,68 @@ var ZIAN = {
 		//    1054 条旧笔记一条都不会更新（实测 0.10.4 启动后日志是"新写 0，跳过 1054"）。
 		this.runOneShot("onceRefreshNotes", 30000, "刷新全部笔记版面",
 			() => this.bulkWriteMissingNotes({ overwrite: true }));
+	},
+
+	/**
+	 * 把"我正在跑哪份代码"写进诊断文件。见 BUILD_TAG 的注释（2026-09-28 那次事故）。
+	 *
+	 * 关键点在**第二行**：它通过自己的 rootURI 把 zian.js / zian-ui.js 读回来，
+	 * 报出字符数、UTF-8 字节数、以及一个滚动哈希。拿这三个数与 XPI 里的真实内容
+	 * （`build_xpi.py` 之后可以用 Python 同样算一遍）对比：
+	 *   · 三个数都对得上 → Zotero 执行的是磁盘上的新代码；
+	 *   · 对不上 → Zotero 在拿**缓存的旧脚本**喂给我们（startupCache / 字节码缓存），
+	 *     那就要清缓存 —— 安装脚本现在会在 Zotero 关闭时顺带清掉 `startupCache`。
+	 * 之前只打版本号是不够的：版本号来自 extensions.json，改了它就会变，
+	 * 跟"实际执行的字节"完全是两回事。
+	 */
+	codeFingerprint() {
+		try {
+			const ui = (typeof ZIANUI === "undefined")
+				? "undefined"
+				: ("object(THEME_LIMIT=" + ZIANUI.THEME_LIMIT + ")");
+			const stale = (typeof STALE_PREFS === "undefined") ? -1 : STALE_PREFS.length;
+			this.d("代码指纹 tag=" + BUILD_TAG + " ui=" + ui + " STALE_PREFS=" + stale
+				+ " rootURI=" + this.rootURI);
+			for (const rel of ["chrome/content/zian.js", "chrome/content/zian-ui.js"]) {
+				this.d("代码指纹文件 " + rel + " → " + this.fileFingerprint(rel));
+			}
+		}
+		catch (e) {
+			this.d("代码指纹失败: " + ((e && e.message) ? e.message : e));
+		}
+	},
+
+	/** 读出某个相对路径的内容并算指纹：字符数 / UTF-8 字节数 / 32 位滚动哈希 */
+	fileFingerprint(rel) {
+		const url = this.rootURI + rel;
+		// 必须走 getResourceAsync（NetUtil + system principal）：XPI 的 jar: URL 里带 `@`
+		// （zian-papers@local.xpi），同步的 getContentsFromURL/pathToFile 会直接
+		// 报 NS_ERROR_FILE_UNRECOGNIZED_PATH —— 第一次加这段时就是这么失败的。
+		Promise.resolve()
+			.then(() => Zotero.File.getResourceAsync(url))
+			.then((txt) => {
+				if (typeof txt !== "string") {
+					this.d("代码指纹文件 " + rel + " → 读到非字符串（" + typeof txt + "）");
+					return;
+				}
+				let utf8 = -1;
+				try {
+					utf8 = new TextEncoder().encode(txt).length;
+				}
+				catch (e) {}
+				// 32 位滚动哈希 h = h*31 + charCode（保持 uint32）。
+				// Python 侧把文本编成 UTF-16-LE、按 16 位单元同样累加即可复现。
+				let h = 0;
+				for (let i = 0; i < txt.length; i++) {
+					h = (Math.imul(h, 31) + txt.charCodeAt(i)) >>> 0;
+				}
+				this.d("代码指纹文件 " + rel + " → 字符=" + txt.length + " utf8=" + utf8
+					+ " hash=" + h);
+			})
+			.catch((e) => {
+				this.d("代码指纹文件 " + rel + " 读取失败: " + ((e && e.message) ? e.message : e));
+			});
+		return "(异步读取中)";
 	},
 
 	/**
