@@ -3929,27 +3929,6 @@ var ZIAN = {
 	normTitle(t) {
 		return String(t || "").toLowerCase().replace(/[^a-z0-9一-龥]+/g, "").slice(0, 80);
 	},
-
-	/**
-	 * 打开「主题趋势」窗口。
-	 *
-	 * 展示 ZIAN 的 `theme_analysis`（主题调研/趋势分析）。实测共 14 个主题、
-	 * 内容是长篇 Markdown 调研报告（1.7K ~ 28.5K 字符），塞进侧栏面板不现实，
-	 * 所以做成独立窗口（用户原话是"上面有个按钮，点击后可以在下面展示对应的内容"）。
-	 */
-	openTrends(win) {
-		try {
-			const w = win || Zotero.getMainWindow();
-			w.openDialog("chrome://zian-papers/content/trends.xhtml", "zian-trends",
-				"chrome,centerscreen,resizable,width=940,height=700",
-				{ ZIAN: this });
-			this.d("已打开主题趋势窗口");
-		}
-		catch (e) {
-			this.d("openTrends 失败: " + e);
-		}
-	},
-
 	/* ------------------------------------------- 外部论文库检索（Phase 6） */
 
 	/**
@@ -4331,7 +4310,9 @@ var ZIAN = {
 			// 真正需要再搬一次时（换机 / 库丢了）跑那个脚本即可；日常的新论文由
 			// findPaper 的懒导入负责（打开哪篇导哪篇）。
 
-			mk("zian-tools-trends", "ZIAN：主题趋势分析…", () => this.openTrends(win));
+			// 主题趋势的入口现在是**论文区上方横栏**的按钮（见 zian-ui.js），这里不再重复：
+			// 用户明确说过主题部分不要放 tools，而且独立窗口与横栏视图本来是同一份内容的两条入口
+			// （窗口删掉后，它的复制/导出能力搬进了横栏视图）。
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
 
 			// 说明：这里原来还有两个菜单项（「AI 总结（补齐缺失，后台并行）」「停止批量总结」）。

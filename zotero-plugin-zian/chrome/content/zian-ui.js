@@ -412,12 +412,15 @@ var ZIANUI = {
 			() => this.generateReport(zian, win));
 		const bStats = mkBtn("zian-theme-stats", "重算数据集统计",
 			() => this.recomputeStats(zian, win));
+		const bCopy = mkBtn("zian-theme-copy", "复制报告", () => this.copyReport(zian, win));
+		const bExport = mkBtn("zian-theme-export", "导出 Markdown",
+			() => this.exportReport(zian, win));
 		const bClose = mkBtn("zian-theme-close", "关闭", () => this.toggleThemeView(zian, win, false));
 		const status = doc.createXULElement("label");
 		status.id = "zian-theme-status";
 		status.style.fontSize = "11px";
 		status.style.opacity = "0.75";
-		for (const el of [title, spacer, status, bStats, bGen, bClose]) {
+		for (const el of [title, spacer, status, bStats, bCopy, bExport, bGen, bClose]) {
 			bar.appendChild(el);
 		}
 
@@ -671,6 +674,67 @@ var ZIANUI = {
 		this.setThemeStatus(zian, win, "报告已生成（" + res.report.length + " 字符，"
 			+ secs + " 秒，覆盖 " + res.papers + " 篇）");
 		await this.renderThemeView(zian, win);
+	},
+
+	/**
+	 * 复制 / 导出当前主题的 Markdown。
+	 *
+	 * 这两件事原来只有"主题趋势窗口"里有（那个窗口已按用户要求撤掉 —— 主题部分不该放 tools，
+	 * 而且窗口与横栏视图是同一份内容的两条入口）。能力搬到这里，入口只剩一个。
+	 * 导出的是**统计块 + 报告正文**拼起来的完整 markdown（比只导出报告更实用），
+	 * 没有报告时只导出统计块，并在状态行如实说明导出了什么。
+	 */
+	currentMarkdown() {
+		const row = (this._rows || []).find((r) => r.theme === this._selected);
+		if (!row) {
+			return null;
+		}
+		const parts = ["# " + row.theme, ""];
+		if ((row.stats || "").trim()) {
+			parts.push("## 结构化统计", "", String(row.stats).trim(), "");
+		}
+		if ((row.analysis || "").trim()) {
+			parts.push(String(row.analysis).trim(), "");
+		}
+		const md = parts.join("\n").trim();
+		return { theme: row.theme, md: md,
+			what: ((row.stats || "").trim() ? "统计" : "") + ((row.analysis || "").trim() ? "报告" : "") };
+	},
+
+	copyReport(zian, win) {
+		const cur = this.currentMarkdown();
+		if (!cur || !cur.what) {
+			this.setThemeStatus(zian, win, "这个主题还没有可复制的内容。");
+			return;
+		}
+		try {
+			const clip = Cc["@mozilla.org/widget/clipboardhelper;1"]
+				.getService(Ci.nsIClipboardHelper);
+			clip.copyString(cur.md);
+			this.setThemeStatus(zian, win, "已复制「" + cur.theme + "」的" + cur.what
+				+ "（" + cur.md.length + " 字符）到剪贴板。");
+		}
+		catch (e) {
+			this.setThemeStatus(zian, win, "复制失败：" + ((e && e.message) ? e.message : e));
+		}
+	},
+
+	exportReport(zian, win) {
+		const cur = this.currentMarkdown();
+		if (!cur || !cur.what) {
+			this.setThemeStatus(zian, win, "这个主题还没有可导出的内容。");
+			return;
+		}
+		try {
+			const dir = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
+			const safe = String(cur.theme).replace(/[\\/:*?"<>|]/g, "_");
+			const path = zian.joinPath(dir, "zian-theme-" + safe + ".md");
+			Zotero.File.putContents(Zotero.File.pathToFile(path), cur.md);
+			this.setThemeStatus(zian, win, "已导出：" + path);
+		}
+		catch (e) {
+			this.setThemeStatus(zian, win, "导出失败：" + ((e && e.message) ? e.message : e));
+		}
 	},
 
 	async recomputeStats(zian, win) {

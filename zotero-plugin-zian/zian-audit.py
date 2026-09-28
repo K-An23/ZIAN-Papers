@@ -83,10 +83,10 @@ PHASES = [
                  ("extraction_data 有值", "SELECT COUNT(*) FROM papers WHERE extraction_data IS NOT NULL AND TRIM(extraction_data)<>''")],
     }),
     ("Phase 4 主题趋势分析", {
-        "实现": ["zian-theme-analysis.py", "chrome/content/trends.xhtml"],
+        "实现": ["zian-theme-analysis.py", "chrome/content/zian-ui.js"],
         "关键符号": [("zian-theme-analysis.py", "def validate_report"),
-                     ("chrome/content/trends.xhtml", "statsblock")],
-        "测试": ["trends_test.js"],
+                     ("chrome/content/zian-ui.js", "renderThemeView")],
+        "测试": ["ui_test.js"],
         "数据": [("theme_analysis 报告数", "SELECT COUNT(*) FROM theme_analysis"),
                  ("theme_stats 主题数", "SELECT COUNT(*) FROM theme_stats")],
     }),
@@ -184,7 +184,7 @@ for name, spec in PHASES:
         ok = exists(t)
         n_all += 1
         n_ok += 1 if ok else 0
-        print("   %s 测试 %s" % ("✓" if ok else "(共用)", t))
+        print("   %s 测试 %s" % ("✓" if ok else "✗", t))
     for label, sql in spec["数据"]:
         try:
             v = q(sql)
@@ -272,7 +272,7 @@ else:
 print()
 print("── 窗口文件是合法 XML（.xhtml 会被当 XML 解析） ──")
 import xml.etree.ElementTree as _ET
-for _rel in ["chrome/content/trends.xhtml", "chrome/content/prefs.xhtml",
+for _rel in ["chrome/content/prefs.xhtml",
              "chrome/content/search.xhtml"]:
     _p = os.path.join(ROOT, _rel.replace("/", os.sep))
     try:
