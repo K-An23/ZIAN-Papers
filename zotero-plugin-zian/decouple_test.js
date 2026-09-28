@@ -128,6 +128,93 @@ class PoolConn {
 	close() {}
 }
 
+/* ---------------------------------------------------------------- 极简 DOM 桩 */
+
+/**
+ * 面板渲染（paint）必须真跑一遍。
+ *
+ * 为什么值得为它写桩：paint 是**用户唯一看得见**的路径，而且它有一堆
+ * "拿 A 当数组遍历、拿 B 当对象取属性"的地方。实测踩过一次：
+ * renderContent 把 themeCardsFor 的整个返回对象塞进 data.cards，
+ * 而 paint 里 `for (const c of cards)` → 对普通对象 for...of 直接抛
+ * "is not iterable"，表现是**面板整块渲染不出来**。这类错误在 node 里跑一遍就现形。
+ */
+let nodeSeq = 0;
+function makeNode(tag) {
+	const node = {
+		tagName: String(tag).toUpperCase(),
+		_nodeId: ++nodeSeq,
+		children: [],
+		attributes: {},
+		listeners: {},
+		style: {},
+		textContent: "",
+		value: "",
+		rows: 0,
+		ownerDocument: null,
+		setAttribute(k, v) {
+			this.attributes[k] = v;
+			if (k === "class") {
+				this.className = v;
+			}
+			if (k === "style") {
+				for (const part of String(v).split(";")) {
+					const i = part.indexOf(":");
+					if (i > 0) {
+						this.style[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+					}
+				}
+			}
+		},
+		getAttribute(k) { return this.attributes[k]; },
+		appendChild(c) { this.children.push(c); c.parentNode = this; return c; },
+		removeChild(c) {
+			const i = this.children.indexOf(c);
+			if (i >= 0) { this.children.splice(i, 1); }
+			return c;
+		},
+		replaceChildren() {
+			this.children = [];
+			this.textContent = "";
+		},
+		addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+		focus() { this.focused = true; },
+		querySelector(sel) {
+			const cls = sel.replace(/^\./, "");
+			if (this.className === cls) { return this; }
+			return this._find((n) => n.className === cls);
+		},
+		_find(pred) {
+			for (const c of this.children) {
+				if (pred(c)) { return c; }
+				const r = c._find ? c._find(pred) : null;
+				if (r) { return r; }
+			}
+			return null;
+		},
+		_findAll(pred, out) {
+			out = out || [];
+			for (const c of this.children) {
+				if (pred(c)) { out.push(c); }
+				if (c._findAll) { c._findAll(pred, out); }
+			}
+			return out;
+		},
+	};
+	return node;
+}
+
+function makeDoc() {
+	const doc = {
+		createElementNS(ns, tag) {
+			const n = makeNode(tag);
+			n.ownerDocument = doc;
+			return n;
+		},
+	};
+	return doc;
+}
+
 /* ---------------------------------------------------------------- 临时目录与桩件 */
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "zian-decouple-"));
@@ -494,6 +581,63 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 	eq(JSON.stringify(t1.keywords), JSON.stringify(["GRPO", "RLVR"]), "关键词来自主题表");
 	eq(t1.analysis, "# 调研报告\n正文", "调研报告来自主题表");
 
+	/* ------------------------------------------------------------ 7.5 面板渲染 */
+
+	console.log("\n7.5) 面板渲染（paint）：整条路径不抛异常、内容落到正确位置");
+	{
+		const doc = makeDoc();
+		const body = makeNode("div");
+		body.ownerDocument = doc;
+		Z.buildSkeleton(doc, body);
+		Z.container = body;
+		let sectionSummary = null;
+		let noteCall = null;
+		Z.syncNote = async (it, data, cards) => { noteCall = { item: it, data: data, cards: cards }; };
+		prefs.autoNote = true;
+		// 第 6 节为了验证"空壳行会回池子补齐"把这个库行清空过，这里把要断言的内容放回去
+		await Z.store.upsertPaper("2501.12948", {
+			summary: "agent 新写的八点总结",
+			extractionData: JSON.stringify({
+				extract: { metadata: [{ type: "dataset", name: "MATH" }] },
+				meta: { source: "full_text", model: "agent" },
+			}),
+		});
+		await Z.renderContent({
+			body: body, doc: doc, item: itemA,
+			setSectionSummary: (s) => { sectionSummary = s; },
+		});
+		// 注意：桩件的 textContent 是独立属性、appendChild 不会改它，
+		// 所以"内容有没有渲染出来"只能靠遍历子节点（html()）判断，不能看 wrapper 的 textContent。
+		const txt = (sel) => {
+			const el = body.querySelector(sel);
+			return el ? String(el.textContent || "") : "(未找到 " + sel + ")";
+		};
+		const html = (sel) => {
+			const el = body.querySelector(sel);
+			return el ? el._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ") : "";
+		};
+		check("匹配状态行说明数据来自自有库", /自有库/.test(txt(".zian-match")), txt(".zian-match"));
+		check("总结渲染出来", /agent 新写的八点总结/.test(txt(".zian-summary")), txt(".zian-summary"));
+		check("主题区列出了文件夹路径", /DPO|免参考与margin/.test(html(".zian-themes")),
+			html(".zian-themes").slice(0, 120));
+		check("主题卡片带了论文数与关键词", /关键词|论文数|来源/.test(html(".zian-themes")),
+			html(".zian-themes").slice(0, 160));
+		check("AI 抽取区渲染了可编辑字段", /核心问题/.test(html(".zian-extract")),
+			html(".zian-extract").slice(0, 160));
+		check("结构化统计区渲染了数据集", /MATH|数据集/.test(html(".zian-stats")),
+			html(".zian-stats").slice(0, 160));
+		check("库状态行为空（库正常时不该出现警告）", txt(".zian-syncstatus") === "",
+			txt(".zian-syncstatus"));
+		check("section 摘要被设置", sectionSummary !== null);
+		check("自动写笔记被触发，且 data.folders / cards 都是数组",
+			!!noteCall && Array.isArray(noteCall.data.folders) && Array.isArray(noteCall.cards),
+			JSON.stringify(noteCall && {
+				folders: noteCall.data.folders && noteCall.data.folders.length,
+				cards: noteCall.cards && noteCall.cards.length,
+			}));
+		prefs.autoNote = false;
+	}
+
 	/* ------------------------------------------------------------ 8. 主题清单与文件夹补齐 */
 
 	console.log("\n8) 主题清单 = 主题表 ∪ 论文的 theme 字段");
@@ -516,8 +660,13 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 	/* ------------------------------------------------------------ 10. 笔记 */
 
 	console.log("\n10) 笔记仍然带结构化统计与文件夹路径主题");
-	const withStats = await Z.store.getPaper("2501.12948");
-	withStats.stats = Z.parseExtractionData(withStats.extractionData);
+	// 走真实的读路径（findPaper 会补上 stats 等派生字段）——
+	// 早先这里手动给 paper.stats 赋值，结果把"解耦后 stats 不再被补上"这个 bug 掩盖掉了
+	const foundForNote = await Z.findPaper(itemA);
+	const withStats = foundForNote.paper;
+	check("findPaper 补上了派生字段 stats（结构化统计靠它渲染）",
+		!!withStats && !!withStats.stats && Z.statsHasAny(withStats.stats),
+		JSON.stringify(withStats && withStats.stats && withStats.stats.byKind));
 	const html = Z.buildNoteHTML(itemA, {
 		found: { paper: withStats, via: "自有库" },
 		folders: cards.folders,

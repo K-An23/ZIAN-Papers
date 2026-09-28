@@ -1027,18 +1027,42 @@ var ZIAN = {
 			this.d("读自有库失败 " + itemKey + ": " + ((e && e.message) ? e.message : e));
 		}
 		if (row && (row.summary || row.title || row.id)) {
-			return { paper: row, via: "自有库", itemKey: itemKey };
+			return { paper: this.decoratePaper(row), via: "自有库", itemKey: itemKey };
 		}
 		// 库里没有（或只有一行空壳）→ 从论文池导入
 		const imp = await this.importFromPool(item);
 		if (imp && imp.paper) {
-			return { paper: imp.paper, via: imp.via, itemKey: itemKey };
+			return { paper: this.decoratePaper(imp.paper), via: imp.via, itemKey: itemKey };
 		}
 		return {
-			paper: row || null,
+			paper: row ? this.decoratePaper(row) : null,
 			via: (imp && imp.reason) ? imp.reason : "自有库与论文池都没有这篇",
 			itemKey: itemKey,
 		};
+	},
+
+	/**
+	 * 给自有库读出来的 paper 补上**派生字段**。
+	 *
+	 * 为什么不把这些字段存进库：它们是"由某个列解析出来的视图"
+	 * （`extractionData` → `stats`，用于面板的结构化统计段与笔记里的统计块），
+	 * 存进库就等于同一份数据存两遍、还可能不一致。
+	 *
+	 * ⚠️ 这里曾经漏掉过：解耦后 paper 直接来自 zian-store 的 `toPaper()`，
+	 * 而 `stats` 是老的 `paperFromRow()` 里算的 → **结构化统计在面板和笔记里整块消失**，
+	 * 而且不报错（`statsHasAny(undefined)` 直接 false）。所以 findPaper 里统一补。
+	 */
+	decoratePaper(paper) {
+		if (!paper) {
+			return paper;
+		}
+		try {
+			paper.stats = this.parseExtractionData(paper.extractionData);
+		}
+		catch (e) {
+			paper.stats = this.parseExtractionData("");
+		}
+		return paper;
 	},
 
 	/**
@@ -2677,7 +2701,10 @@ var ZIAN = {
 		const cacheKey = item.id + "|" + (item.dateModified || "");
 		const cached = this._cache.get(cacheKey);
 		if (cached && Date.now() - cached.ts < this._cacheTTL) {
-			this.paint({ body, doc, item, setSectionSummary }, cached.data);
+			// ⚠️ 必须 await：paint 是 async，不 await 的话它里面抛的异常会变成
+			// **无人处理的 rejection**（面板静默半渲染，日志里一行都没有），
+			// 而调用方以为已经渲染完了。实测踩过（渲染路径的 bug 因此藏了很久）。
+			await this.paint({ body, doc, item, setSectionSummary }, cached.data);
 			return;
 		}
 
@@ -2686,8 +2713,16 @@ var ZIAN = {
 			// 自有库里没有就从论文池导入一次（findPaper 内部做），
 			// 主题卡片也在这里一次组好 —— 面板与笔记共用同一份（themeCardsFor）
 			const found = await this.findPaper(item);
-			const cards = await this.themeCardsFor(item, found && found.paper);
-			data = { found, inScope: this.inScope(item), cards: cards };
+			const tc = await this.themeCardsFor(item, found && found.paper);
+			// ⚠️ 展开成 folders / cards 两个数组再放进 data：
+			// 早先这里直接塞了 themeCardsFor 的整个返回对象，而 paint 里按数组遍历它
+			// → for...of 一个普通对象会抛 "is not iterable"（面板整个渲染不出来）。
+			data = {
+				found: found,
+				inScope: this.inScope(item),
+				folders: tc.folders,
+				cards: tc.cards,
+			};
 		}
 		catch (e) {
 			this.d("render 失败: " + (e && e.message ? e.message : e));
@@ -2708,13 +2743,12 @@ var ZIAN = {
 			this._lastPaperFor = { itemID: item.id, paper: (data && data.found && data.found.paper) || null };
 		}
 		catch (e) {}
-		this.paint({ body, doc, item, setSectionSummary }, data);
+		await this.paint({ body, doc, item, setSectionSummary }, data);
 	},
 
 	async paint({ body, doc, item, setSectionSummary }, data) {
-		const { found, cards } = data;
+		const { found, cards, folders } = data;
 		const paper = found.paper;
-		const folders = (data.cards && data.cards.folders) || [];
 
 		// 匹配状态行
 		this.setText(body, ".zian-match", "ZIAN 库：" + found.via);
