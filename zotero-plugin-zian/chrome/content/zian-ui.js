@@ -62,6 +62,13 @@ var ZIANUI = {
 			}
 			const spacer = bar.querySelector("spacer") || null;
 
+			// 为什么要这么啰嗦地记日志：界面这东西**我离线测不到真机效果**，
+			// 而"按钮有没有真的插进去"必须有可核对的凭据（诊断文件），
+			// 否则只能靠用户说"没看到"。所以把关键事实逐条写下来。
+			zian.d("ZIANUI.install：横栏 #zotero-items-toolbar 找到（子元素 " + bar.children.length
+				+ " 个），spacer=" + (spacer ? "有" : "无（按钮会追加到末尾）")
+				+ "，已存在按钮=" + (doc.getElementById("zian-tb-summary") ? "是" : "否"));
+
 			if (!doc.getElementById("zian-tb-summary")) {
 				const bSum = this.makeButton(zian, doc, "zian-tb-summary",
 					"ZIAN：AI 总结（走你自己的 cbc 额度）", "menu");
@@ -85,6 +92,7 @@ var ZIANUI = {
 				mi("停止当前的批量任务", () => this.stopBatch(zian, win));
 				bSum.appendChild(pop);
 				bar.insertBefore(bSum, spacer);
+				zian.d("ZIANUI：已创建 AI 总结按钮（下拉 " + pop.children.length + " 项）");
 			}
 
 			if (!doc.getElementById("zian-tb-theme")) {
@@ -92,6 +100,7 @@ var ZIANUI = {
 					"ZIAN：主题趋势与数据集统计（在下方展开）", null);
 				bTheme.addEventListener("command", () => this.toggleThemeView(zian, win));
 				bar.insertBefore(bTheme, spacer);
+				zian.d("ZIANUI：已创建主题趋势按钮");
 			}
 
 			if (!doc.getElementById("zian-tb-progress-box")) {
@@ -112,10 +121,14 @@ var ZIANUI = {
 				box.appendChild(lab);
 				box.appendChild(pr);
 				bar.insertBefore(box, spacer);
+				zian.d("ZIANUI：已创建进度条（默认隐藏）");
 			}
 
-			this.ensureThemeView(zian, win);
-			zian.d("ZIANUI：横栏按钮与主题视图已就绪");
+			const view = this.ensureThemeView(zian, win);
+			zian.d("ZIANUI：横栏按钮与主题视图已就绪"
+				+ (view ? "（主题视图 id=" + view.id + "，父容器="
+					+ (view.parentNode ? (view.parentNode.id || view.parentNode.tagName) : "?")
+					+ "，默认 hidden=" + view.hasAttribute("hidden") + "）" : "（主题视图未创建！）"));
 			return true;
 		}
 		catch (e) {
@@ -373,7 +386,8 @@ var ZIANUI = {
 		const container = doc.getElementById("zotero-items-pane-container");
 		const itemsPane = doc.getElementById("zotero-items-pane");
 		if (!container || !itemsPane) {
-			zian.d("ensureThemeView：找不到容器，跳过");
+			zian.d("ensureThemeView：找不到容器（container=" + (container ? "有" : "无")
+				+ " itemsPane=" + (itemsPane ? "有" : "无") + "），跳过");
 			return null;
 		}
 		const view = doc.createXULElement("vbox");
