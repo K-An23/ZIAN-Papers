@@ -74,28 +74,32 @@ PHASES = [
                   "SELECT COUNT(*) FROM pragma_table_info('papers') WHERE name='manual_phenomena'")],
     }),
     ("Phase 3 AI 总结生产端", {
-        "实现": ["zian-summarize.py", "prompts/zian_summary_prompt.txt"],
-        "关键符号": [("zian-summarize.py", "validate_sections"),
-                     ("zian-summarize.py", "def write_back"),
-                     ("zian-summarize.py", "--fields-only")],
-        "测试": ["edit_test.js"],
+        # 2026-09-28：付费 API 的四个脚本（zian-summarize.py 等）已按用户要求删除。
+        # 生产端现在**只在插件里**：走用户自己的 cbc 通道（agent 额度），不调任何付费 API。
+        "实现": ["chrome/content/zian-agent.js", "prompts/zian_summary_prompt.txt"],
+        "关键符号": [("chrome/content/zian-agent.js", "parseSummary"),
+                     ("chrome/content/zian-agent.js", "normalizeExtract"),
+                     ("chrome/content/zian-agent.js", "async summarizePaper")],
+        "测试": ["agent_test.js", "extract_test.js"],
         "数据": [("八点结构 summary", "SELECT COUNT(*) FROM papers WHERE summary LIKE '%## 1.%' AND summary LIKE '%## 8.%'"),
                  ("extraction_data 有值", "SELECT COUNT(*) FROM papers WHERE extraction_data IS NOT NULL AND TRIM(extraction_data)<>''")],
     }),
     ("Phase 4 主题趋势分析", {
-        "实现": ["zian-theme-analysis.py", "chrome/content/zian-ui.js"],
-        "关键符号": [("zian-theme-analysis.py", "def validate_report"),
-                     ("chrome/content/zian-ui.js", "renderThemeView")],
+        "实现": ["chrome/content/zian-agent.js", "chrome/content/zian-ui.js"],
+        "关键符号": [("chrome/content/zian-agent.js", "async generateThemeReport"),
+                     ("chrome/content/zian-ui.js", "renderThemeDetail"),
+                     ("chrome/content/zian-ui.js", "setTab")],
         "测试": ["ui_test.js"],
         "数据": [("theme_analysis 报告数", "SELECT COUNT(*) FROM theme_analysis"),
                  ("theme_stats 主题数", "SELECT COUNT(*) FROM theme_stats")],
     }),
     ("Phase 5 结构化统计", {
-        "实现": ["zian-theme-stats.py"],
-        "关键符号": [("chrome/content/zian.js", "STAT_KINDS"),
-                     ("chrome/content/zian.js", "renderStats"),
-                     ("chrome/content/zian.js", "parseExtractionData")],
-        "测试": ["edit_test.js"],
+        # 统计是**本地聚合**（themeStats / barGroup），0 次模型调用
+        "实现": ["chrome/content/zian-agent.js", "chrome/content/zian-ui.js"],
+        "关键符号": [("chrome/content/zian-agent.js", "async themeStats"),
+                     ("chrome/content/zian-ui.js", "barGroup"),
+                     ("chrome/content/zian-ui.js", "yearChart")],
+        "测试": ["ui_test.js", "edit_test.js"],
         "数据": [("有 metadata 的论文",
                   "SELECT COUNT(*) FROM papers WHERE extraction_data LIKE '%\"metadata\"%'")],
     }),
@@ -290,9 +294,9 @@ for _rel in ["chrome/content/prefs.xhtml",
 
 print()
 print("── Git 提交记录（主要产物） ──")
-for f in ["zian-summarize.py", "zian-theme-analysis.py", "zian-theme-stats.py",
-          "zian-arxiv.py", "chrome/content/search.xhtml", "chrome/content/zian.js",
-          "chrome/content/zian-store.js", "trends_test.js", "decouple_test.js",
+for f in ["chrome/content/zian-agent.js", "chrome/content/zian-ui.js",
+          "chrome/content/zian-store.js", "zian-arxiv.py", "chrome/content/search.xhtml",
+          "chrome/content/zian.js", "zian-verify-live.py", "decouple_test.js",
           "ARCHITECTURE.md"]:
     print("   %-34s %s" % (f, git_log("zotero-plugin-zian/" + f.replace(chr(92), "/"))))
 

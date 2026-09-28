@@ -1,5 +1,45 @@
 # 变更记录
 
+## 2026-09-28: Zotero 插件 v0.17.0 —— 主题趋势改成页签切换 + 删掉 5 个付费脚本
+
+### 主题趋势：六块内容改成顶部页签（照原 ZIAN 前端的做法）
+用户反馈：「年份趋势、实验模型等这些部分不是下拉排列展示的，而是可以在这个展示页面上方
+有个按键，点一下就能展示对应的部分，类似于之前我们的 zian 系统中前端页面展示的那样」。
+
+原 ZIAN 前端的实现就在仓库里（`backend/static/theme_detail.html`）：顶部一排
+`<button onclick="switchTab('x')">`，选中项加粗 + 底部 2px 蓝边，下面每个
+`<div class="tab-content">` 用 `hidden` 切换。插件里照同一套做法：
+
+- 面板结构变成：概览行（常显，给上下文）→ **页签条**（年份趋势 / 实验模型 / 对比方法 /
+  评估指标 / 数据集 / 调研报告）→ 内容区（只显示当前那一块）。
+- 六块内容在渲染时**一次全部建好**，切页签只改 `hidden` 与按钮高亮 ——
+  **不重新读库、不重画图表**，所以点一下是瞬时的（`ui_test` 里有一条断言专门锁这个：
+  切页签前后 `store.papersByTheme` 的调用次数必须不变）。
+- 记住上次看的页签，换主题时不跳回第一页；没有数据的页签写「暂无数据」而不是空白。
+
+### 删除 5 个付费 API 脚本（用户："如果没有用就删掉"）
+`zian-summarize.py`、`zian-theme-analysis.py`、`zian-theme-stats.py`、
+`zian-extract-backfill.py`、`zian-fill-missing.py` —— 全部删除。
+它们都直接调后端 `backend/runtime_settings.json` 里的 DeepSeek API（**付费**），
+而插件一条都不再调用：八点总结与结构化抽取走 `zian-agent.js#summarizePaper`（用户的 cbc），
+主题报告走 `generateThemeReport`，主题统计走 `themeStats`（纯本地聚合，0 次模型调用）。
+
+- `zian-audit.py` 的 Phase 3/4/5 已经按新的实现位置重写（指向 `zian-agent.js` /
+  `zian-ui.js` 里的真符号），所以审计仍然是全绿：**80/80**。
+- `ARCHITECTURE.md` 的"内容生产端"那张表改成"原脚本 → 现在谁做"，历史参数教训（`max_tokens`
+  陷阱等）保留为"为什么现在这么写"的依据。
+
+### ⚠️ 一并发现的问题（没有擅自改，等你拍板）
+两个 skill（`zian-paper-summary` / `zian-theme-trends`）里都写着落库要走
+`zian-apply.py`，而那个脚本**早已不在仓库里**（删掉这 5 个之前就没了）。
+也就是说 skill 现在"能生成内容、但写入通道是断的"。落库目标也已经从论文池
+`arxiv.db` 换成插件自有库 `zian-store.sqlite`，所以要写哪个库、走哪个脚本，
+需要你定。已记进 `AGENTS.md`。
+
+### 测试
+`ui_test.js` 97 → 114 项：新增页签那一节（页签数量与文字、默认页、互斥显示、
+高亮样式、切页签不重新读库、内容没串块、换主题记住页签、非法页签名回退）。
+
 ## 2026-09-28: Zotero 插件 v0.16.0 —— 主题趋势改成「当前主题」+ 挪到论文列表下方
 
 按使用反馈改的，反馈原话是：「主题趋势以及数据集统计应该是在当前的主题下，而不是展示所有啊，

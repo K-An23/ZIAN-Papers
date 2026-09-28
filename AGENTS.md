@@ -102,9 +102,23 @@ skills 文件夹）。所以这两个技能现在是**两份独立副本**，改
 两边内容必须一致；改完用 sha256 比对确认（历史做法：
 `hashlib.sha256(open(p,'rb').read())` 逐文件比，别只看文件大小）。
 
-这两个 skill 里都写了"绝对不要调 LLM API"。相应地，
-`zian-summarize.py` / `zian-theme-analysis.py` 只保留为**写入通道与兜底**，
-**正常路径是 skill**（agent 读原文 → 自己写 → 走 `zian-apply.py` 落库）。
+这两个 skill 里都写了"绝对不要调 LLM API"。
+
+⚠️ **2026-09-28 的状态更新（用户指示"插件的那 5 个脚本如果没有用就删掉"）**：
+`zian-summarize.py` / `zian-theme-analysis.py` / `zian-theme-stats.py` /
+`zian-extract-backfill.py` / `zian-fill-missing.py` **已删除**（它们都是直接调后端
+DeepSeek API 的付费脚本，插件一条都不再调用）。生产端现在只在插件里：
+八点总结 + 结构化抽取 = `chrome/content/zian-agent.js` 的 `summarizePaper`（走你的 cbc），
+主题报告 = `generateThemeReport`，主题统计 = `themeStats`（**纯本地聚合，0 次模型调用**）。
+
+⚠️ **同时发现 skill 的写入通道断了**：两个 skill 里都还写着走 `zian-apply.py` 落库，
+而那个脚本**也早已不在仓库里**（`Test-Path zotero-plugin-zian/zian-apply.py` = False）。
+也就是说 skill 目前"能读能写报告、但没法落库"。这条**没有擅自改** ——
+落库目标已经从"论文池 arxiv.db"换成"插件自有库 zian-store.sqlite"，
+要写哪个库、走哪个脚本，需要你拍板后再动 skill。
+
+**正常路径仍然是 skill**（agent 读原文 → 自己写 → 走写入通道落库）；
+`cbc` 那条路是插件里的按钮，两者都不产生付费 API 调用。
 
 ## 核心规则：功能改动必须提交 Git
 

@@ -107,7 +107,7 @@
 | 「AI 总结」下拉 · 总结选中的条目 | 论文区横栏 | 只做列表里选中的那些 | 同上 |
 | 「AI 总结」下拉 · 停止 | 论文区横栏 | 不再派发新任务，在跑的跑完即止 | — |
 | 「生成/重写调研报告（agent）」 | 横栏「主题趋势」展开的视图里 | 该主题的调研报告（素材=该主题下所有精读论文） | 几分钟到十几分钟 |
-| 「重算数据集统计」 | 同上 | **纯本地聚合，0 次模型调用** | 毫秒 |
+| 「重算统计」 | 同上 | **纯本地聚合，0 次模型调用** | 毫秒 |
 | 「复制报告 / 导出 Markdown」 | 同上 | 把统计块 + 报告导出（原来是趋势窗口的功能） | — |
 
 #### 怎么把长素材喂给 cbc（实测结论，别改回去）
@@ -179,7 +179,7 @@
 |---|---|
 | 右侧面板（条目侧栏） | 题录（标题/作者/年份·来源/引用/主题）+ ZIAN 字段（**逐条展示，点一条即改**，可增删）+ 结构化统计；**不重复渲染总结正文、不显示主题卡片** |
 | 论文区上方横栏（与「新建条目」同一行，插在 `<spacer>` 之前） | **AI 总结**（带下拉：未总结的 / 全部重来 / 选中的 / 停止）+ **主题趋势** + 批量**进度条** |
-| **论文列表下方**（`#zotero-items-pane-container` 的末尾，v0.16.0 起） | **主题趋势视图**：只显示**当前主题**（概览 + 年份趋势柱状图 + 实验模型/对比方法/评估指标/数据集 四组条形 + 调研报告），顶部有可拖拽 resizer（高度存 pref），视图工具条里有「生成/重写调研报告（agent）」「重算统计」「复制报告」「导出 Markdown」「关闭」 |
+| **论文列表下方**（`#zotero-items-pane-container` 的末尾，v0.16.0 起） | **主题趋势视图**：只看**当前主题**（概览常显 + **页签**切换：年份趋势 / 实验模型 / 对比方法 / 评估指标 / 数据集 / 调研报告），顶部有可拖拽 resizer（高度存 pref），工具行有「生成/重写调研报告（agent）」「重算统计」「复制报告」「导出 Markdown」「关闭」 |
 | 工具菜单 | 只留：设置、补齐缺失的主题文件夹、检索外部论文库…、状态概况 |
 | 设置窗口 | 论文池路径、Python 解释器、cbc 通道、脚本目录、公式模式、自动写笔记、笔记长度上限 |
 
@@ -407,25 +407,29 @@ mainNode.append(container);                  // 挂在条目树里 = 列表下�
 | **Phase 1** | **主题同步**：拖拽换文件夹 / 新建文件夹 / 条目进回收站 → 写回 ZIAN `theme`；三道安全闸门 | **✅ 代码完成（v0.7.0，离线测试 30 项全过，待真机验证）** |
 | **Phase 2（一部分）** | **面板展示 ZIAN 扩展字段**（AI 总结 / 主题 / 抽取状态 / 普遍现象 / 方法方案）+ **三个字段可编辑并写回** | **✅ 已完成（v0.10.2，edit_test.js 全过）** |
 | Phase 2（剩余） | 其余 ZIAN 字段（`general_phenomena` / `method_solutions_json` 等 AI 原值）的独立编辑入口 | 不做，且有理由：这两列是"AI 原值"，人工修订走 `manual_*` 覆盖层（面板与 Info 栏都已提供）。直接编辑 AI 原值会让"这条是 AI 产出的还是人改的"无法区分 |
-| **Phase 3** | **AI 总结的生产端**：八点结构总结 + 结构化抽取 → 写库 → 插件渲染成笔记 | **✅ 已完成（`zian-summarize.py`，单篇/按主题/全量，逐篇写回 + 断点续跑）** |
-| **Phase 4** | **主题趋势分析**：调研报告（`theme_analysis`，由 `zian-theme-analysis.py` 生产）+ 主题级结构化统计（`theme_stats`）在趋势窗口展示 | **✅ 生产端 + 展示端都完成（已生成 15 份调研报告、16 个主题的聚合统计）** |
-| **Phase 5** | **结构化统计**（模型/方法/指标/数据集）：面板 + 笔记 + 主题聚合 | **✅ 已完成（`zian-theme-stats.py` 写 `theme_stats`）** |
+| **Phase 3** | **AI 总结的生产端**：八点结构总结 + 结构化抽取 → 写库 → 插件渲染成笔记 | **✅ 已完成**（v0.16 起生产端**在插件里**：`zian-agent.js` 的 `summarizePaper`，走用户的 cbc；原付费脚本 `zian-summarize.py` 2026-09-28 已删） |
+| **Phase 4** | **主题趋势分析**：调研报告 + 主题级结构化统计在趋势视图展示 | **✅ 生产端 + 展示端都完成**（报告 = `generateThemeReport`；统计 = `themeStats` 本地聚合；原 `zian-theme-analysis.py` 已删） |
+| **Phase 5** | **结构化统计**（模型/方法/指标/数据集）：面板 + 笔记 + 主题视图页签 | **✅ 已完成**（本地聚合，0 次模型调用；原 `zian-theme-stats.py` 已删） |
 | **Phase 6** | **外部论文库检索入库**：本地优先检索 + arXiv 兜底 + 导入 ZIAN + 镜像到 Zotero | **✅ 已完成（`zian-arxiv.py` + `search.xhtml`，端到端验证过）** |
 
 ### 内容生产端（Phase 3/4/5 的"上游"）
 
-展示层只读 ZIAN 库，所以内容得有人产。四个脚本分工（都不依赖后端进程，静态模式下可用）：
+⚠️ **2026-09-28 变更（用户："插件的那 5 个脚本如果没有用就删掉"）**：
+下面这张表是**历史记录**了。`zian-summarize.py` / `zian-theme-stats.py` /
+`zian-theme-analysis.py` / `zian-extract-backfill.py` / `zian-fill-missing.py`
+**已从仓库删除** —— 它们都直接调后端 DeepSeek API（**付费**），而插件一条都不再调用。
+现在生产端全在插件里，且**不产生付费调用**：
 
-| 脚本 | 作用 | 数据落点 |
+| 原来的脚本（已删） | 现在谁做 | 数据落点 |
 |---|---|---|
-| `zian-summarize.py` | 八点结构总结 + 结构化抽取 | `papers.summary` + `papers.extraction_data`（JSON，含 `sections` 八点 + `extract.metadata` 四类） |
-| `zian-theme-stats.py` | 按主题聚合模型/方法/指标/数据集 | `theme_stats`（表：theme / content / generated_at / source_papers） |
-| `zian-theme-analysis.py` | 主题调研报告（跨论文综述） | `theme_analysis`（新增 `paper_count` 列 = 报告基于多少篇精读论文） |
-| `zian-arxiv.py` | 检索（本地优先）+ 导入外部论文 | `papers`（INSERT 新论文 / 补空字段） |
+| `zian-summarize.py` | `chrome/content/zian-agent.js` · `summarizePaper`（走用户的 cbc） | 插件自有库 `zian_papers.summary` + `extraction_data` |
+| `zian-theme-stats.py` | `chrome/content/zian-agent.js` · `themeStats`（**纯本地聚合，0 次模型调用**） | 插件自有库 `zian_themes.stats`（文本）＋ 视图里的图表（实时算） |
+| `zian-theme-analysis.py` | `chrome/content/zian-agent.js` · `generateThemeReport`（走用户的 cbc） | 插件自有库 `zian_themes.analysis` |
+| `zian-arxiv.py` | 保留（检索/导入，不涉及 LLM） | 见 Phase 6 |
 
-依赖顺序：`zian-summarize.py` → `zian-theme-stats.py` / `zian-theme-analysis.py`（后两者的输入
-是前者的产物）。`zian-theme-analysis.py` 对素材不足 `--min-papers`（默认 4 篇）的主题**直接跳过**
-并提示先跑 summarize，而不是让 LLM 凭空编一份"调研报告"。
+即：**LLM 相关的三个脚本全部退场**，插件里的按钮（「AI 总结」/「生成调研报告」）是唯一入口；
+统计与年份趋势永远是本地算的。历史脚本的参数细节（`max_tokens` 陷阱等）见下一节，
+它们仍然是"为什么现在这么写"的依据。
 
 ### 推理模型的 max_tokens 是个真陷阱（实测教训）
 
@@ -460,10 +464,9 @@ mainNode.append(container);                  // 挂在条目树里 = 列表下�
    评估指标"塞进 `general_phenomena` / `method_solutions_json`（那会污染既有语义）。
    新增列 + 一张表是破坏性最小的做法；脚本用 `ALTER TABLE ... ADD COLUMN`（幂等），
    `CREATE TABLE IF NOT EXISTS`，**从不删列/删表**。
-2. **内容生产是渐进的**：跑完一个主题的 `zian-summarize.py` 才有该主题的八点总结，
-   之后 `zian-theme-stats.py` / `zian-theme-analysis.py` 才有素材。
-   1054 篇有主题论文里，八点总结与结构化抽取的覆盖率随时间增长
-   （脚本用状态文件断点续跑，中断不丢已花的 LLM 调用）。
+2. **内容生产是渐进的**：先给该主题的论文做「AI 总结」（插件按钮，走 cbc），才有该主题的
+   八点总结与结构化抽取；主题视图里的年份趋势与四类统计由这些抽取结果**实时聚合**
+   （本地算，0 次模型调用）。1054 篇有主题论文里，八点总结与结构化抽取的覆盖率随时间增长。
 
 ### 面板上"结构化统计"的四类从哪来
 
@@ -578,7 +581,7 @@ mainNode.append(container);                  // 挂在条目树里 = 列表下�
 | 块级公式 `pre.math` 渲染有争议 | 有开发者实测报告称应降级为 `\displaystyle` 的 `span.math` | ⚠️ **未定论，需真机实测**（见下） |
 
 > **外部改库后必须自检 key 合法性。** 任何绕过 Zotero API 直接 INSERT 条目的脚本
-> （如 `zian-fill-missing.py`）都要用 `zian-fix-keys.py` 复核一遍：
+> （历史上是 `zian-fill-missing.py`，该脚本已于 2026-09-28 删除）都要用 `zian-fix-keys.py` 复核一遍：
 > 非法 key 不会当场报错，只会在**之后写笔记时**才暴露，且症状很容易被误判成
 > 「同步坏了」。排查时先看 `zian-diag.json` 里有没有 `key is not valid`。
 
