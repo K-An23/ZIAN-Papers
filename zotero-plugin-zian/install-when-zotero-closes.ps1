@@ -64,6 +64,7 @@ if (Zotero-Alive) {
 #   importTagThemes, pilotTheme, allThemes               -> belonged to the deleted bulk-import flow
 #   maxSummaryChars, showAbstractFallback                -> the panel no longer renders the summary
 #   onceImportFromPool                                   -> one-off migration, already done
+#   selftest, selftestProbe                              -> the old startup self-test probe
 # onceCreateFolders is NOT deleted but forced to false: it is a one-shot that never resets,
 # so it re-scans the theme folders on every single startup.
 if ($CleanStalePrefs) {
@@ -77,7 +78,8 @@ if ($CleanStalePrefs) {
         $dead = @(
             'autoSyncTheme', 'writeEnabled', 'onceReport', 'diagWrite',
             'importTagThemes', 'pilotTheme', 'allThemes',
-            'maxSummaryChars', 'showAbstractFallback', 'onceImportFromPool'
+            'maxSummaryChars', 'showAbstractFallback', 'onceImportFromPool',
+            'selftest', 'selftestProbe'
         )
         $removed = 0
         foreach ($k in $dead) {
