@@ -98,6 +98,26 @@ if (Zotero-Alive) {
 # One-shot flags (onceCreateFolders / onceWriteNotes / onceRefreshNotes) likewise reset
 # themselves now (ZIAN.runOneShot).
 
+# ---- clear the script cache -----------------------------------------------------
+# Gecko keeps a *compiled script* cache in the LOCAL profile (startupCache/*.little).
+# 2026-09-28: after a clean restart Zotero was still executing pre-0.13 code while the
+# installed xpi was 0.14.0 (the diag contained a log line that exists nowhere on disk,
+# and none of the new UI lines). The plugin's own fingerprint line now reports the
+# char/byte/hash of the script it read back through rootURI, so a stale cache is provable.
+# Deleting it is safe: it is a cache, rebuilt on the next start.
+$localProfile = 'C:\Users\hp\AppData\Local\Zotero\Zotero\Profiles\uez5xscs.default'
+$startupCache = Join-Path $localProfile 'startupCache'
+if (Test-Path -LiteralPath $startupCache) {
+    try {
+        Remove-Item -LiteralPath $startupCache -Recurse -Force
+        Write-Host "[install] cleared startupCache (compiled-script cache)"
+    } catch {
+        Write-Host "[install] warning: could not clear startupCache: $($_.Exception.Message)"
+    }
+} else {
+    Write-Host "[install] no startupCache to clear."
+}
+
 # ---- build ---------------------------------------------------------------------
 Write-Host "[install] building xpi..."
 $build = & $py (Join-Path $here 'build_xpi.py') 2>&1 | Out-String
