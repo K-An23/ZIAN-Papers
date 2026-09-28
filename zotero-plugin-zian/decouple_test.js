@@ -537,7 +537,8 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 	const FIELDS = ctx.__EF;
 	const fCore = FIELDS.find((f) => f.key === "coreQuestion");
 	const paper = await Z.store.getPaper("2501.12948");
-	const r = await Z.applyFieldEdit(itemA, paper, fCore, "人工改过的核心问题", null);
+	// 面板现在的写入接口是 saveFieldItems（整列写；核心问题属"单值"形态，用一条表示）
+	const r = await Z.saveFieldItems(itemA, paper, fCore, [{ method: "", solution: "人工改过的核心问题" }]);
 	check("保存成功", r.ok === true, JSON.stringify(r));
 	const after = await Z.store.getPaper("2501.12948");
 	eq(after.coreQuestion, "人工改过的核心问题", "新值落盘");
@@ -547,9 +548,9 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 	eq(after.title, "池里的 DeepSeek-R1", "题录没被动");
 	check("界面快照同步更新", paper.coreQuestion === "人工改过的核心问题");
 	{
-		const r2 = await Z.applyFieldEdit(itemA, after, fCore, "人工改过的核心问题", null);
-		eq(r2.reason, "unchanged", "值没变就不写（省一次无谓写入）");
-		const r3 = await Z.applyFieldEdit({ key: "" }, after, fCore, "x", null);
+		const r2 = await Z.saveFieldItems(itemA, after, fCore, [{ method: "", solution: "人工改过的核心问题" }]);
+		eq(r2.unchanged, true, "值没变就不写（省一次无谓写入）");
+		const r3 = await Z.saveFieldItems({ key: "" }, after, fCore, [{ method: "", solution: "x" }]);
 		eq(r3.reason, "no-item-key", "没有条目 key 时拒绝，而不是写进一条空壳");
 	}
 
@@ -617,15 +618,23 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 			return el ? el._findAll(() => true).map((n) => String(n.textContent || "")).join(" | ") : "";
 		};
 		check("匹配状态行说明数据来自自有库", /自有库/.test(txt(".zian-match")), txt(".zian-match"));
-		check("总结渲染出来", /agent 新写的八点总结/.test(txt(".zian-summary")), txt(".zian-summary"));
-		check("主题区列出了文件夹路径", /DPO|免参考与margin/.test(html(".zian-themes")),
-			html(".zian-themes").slice(0, 120));
-		check("主题卡片带了论文数与关键词", /关键词|论文数|来源/.test(html(".zian-themes")),
-			html(".zian-themes").slice(0, 160));
-		check("AI 抽取区渲染了可编辑字段", /核心问题/.test(html(".zian-extract")),
-			html(".zian-extract").slice(0, 160));
+		// 面板已按用户要求改版：不再重复渲染总结正文、不再有主题卡片，
+		// 改为"题录（含作者）+ ZIAN 字段逐条 + 结构化统计"。
+		check("题录区渲染了作者",
+			/作者/.test(html(".zian-meta")) && /A、B/.test(html(".zian-meta")),
+			html(".zian-meta").slice(0, 160));
+		check("题录区渲染了标题与年份", /标题/.test(html(".zian-meta")) && /2025/.test(html(".zian-meta")),
+			html(".zian-meta").slice(0, 160));
+		check("ZIAN 字段区渲染了三个字段标题",
+			["核心问题", "普遍现象", "方法 / 方案"].every((k) => html(".zian-fields").indexOf(k) >= 0),
+			html(".zian-fields").slice(0, 200));
+		check("字段内容逐条列出（人工修订的那条现象）",
+			/人工修订过的现象/.test(html(".zian-fields")), html(".zian-fields").slice(0, 200));
 		check("结构化统计区渲染了数据集", /MATH|数据集/.test(html(".zian-stats")),
 			html(".zian-stats").slice(0, 160));
+		check("面板不再有 AI 总结正文块与主题卡片容器（已按要求撤掉）",
+			!body.querySelector(".zian-summary") && !body.querySelector(".zian-themes")
+			&& !body.querySelector(".zian-extract"));
 		check("库状态行为空（库正常时不该出现警告）", txt(".zian-syncstatus") === "",
 			txt(".zian-syncstatus"));
 		check("section 摘要被设置", sectionSummary !== null);

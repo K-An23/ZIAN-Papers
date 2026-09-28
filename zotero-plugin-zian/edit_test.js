@@ -65,8 +65,37 @@ function makeNode(tag) {
 			c.parentNode = this;
 			return c;
 		},
+		removeChild(c) {
+			const i = this.children.indexOf(c);
+			if (i >= 0) {
+				this.children.splice(i, 1);
+			}
+			return c;
+		},
+		replaceChild(newNode, oldNode) {
+			const i = this.children.indexOf(oldNode);
+			if (i >= 0) {
+				this.children[i] = newNode;
+			}
+			newNode.parentNode = this;
+			return oldNode;
+		},
+		replaceChildren() {
+			this.children = [];
+			this.textContent = "";
+		},
+		remove() {
+			if (this.parentNode) {
+				this.parentNode.removeChild(this);
+			}
+		},
 		addEventListener(type, fn) {
 			(this.listeners[type] = this.listeners[type] || []).push(fn);
+		},
+		dispatch(type, ev) {
+			for (const fn of (this.listeners[type] || [])) {
+				fn(ev || {});
+			}
 		},
 		focus() {
 			this.focused = true;
@@ -132,8 +161,10 @@ const alerted = [];
 
 const ctx = {
 	console,
-	setTimeout: () => 0,
-	clearTimeout: () => {},
+	// 必须用**真的**定时器：面板里"点＋添加一条就长出输入框"是靠 setTimeout(0) 触发的，
+	// 失焦保存也有 150ms 延迟。桩成空函数的话这两条路径根本不会执行（测试会误报）。
+	setTimeout: (fn, ms) => global.setTimeout(fn, Math.min(ms || 0, 5)),
+	clearTimeout: (id) => global.clearTimeout(id),
 	setInterval: () => 0,
 	clearInterval: () => {},
 	HTML_NS: "http://www.w3.org/1999/xhtml",
@@ -202,10 +233,13 @@ Z.store = {
 	},
 };
 
+const eq2 = (a, b, name) =>
+	check(name, a === b, "期望 " + JSON.stringify(b) + "，实际 " + JSON.stringify(a));
+
 const FIELDS = ctx.__EDIT_FIELDS;
 
 (async () => {
-	console.log("0) EDIT_FIELDS 元数据与 ZIAN 真实列名一致");
+	console.log("0) EDIT_FIELDS 契约（列名 / 界面形态 / 可编辑）");
 	const expect = {
 		coreQuestion: "core_question",
 		manualPhenomena: "manual_phenomena",
@@ -214,17 +248,21 @@ const FIELDS = ctx.__EDIT_FIELDS;
 	check("三个可编辑字段齐全且列名正确",
 		FIELDS.length === 3 && FIELDS.every((f) => expect[f.key] === f.col),
 		JSON.stringify(FIELDS.map((f) => f.key + "=" + f.col)));
-	check("人工修订列都标了 human=true（决定展示优先级与「还原」入口）",
-		FIELDS.filter((f) => f.human).length === 2);
-	// Info 栏的原生行只接受 l10nID（Zotero 拒绝直接给 label 文本），
-	// 所以每个字段都必须有一个 l10n 键、且该键必须真的写在两个 .ftl 里 ——
-	// 这是一条跨文件契约，漏了只会表现为"行注册失败"且很难查，所以在这里锁住。
-	check("每个字段都有 l10n 键", FIELDS.every((f) => typeof f.l10n === "string" && f.l10n.length > 0),
-		JSON.stringify(FIELDS.map((f) => f.l10n)));
+	check("每个字段都声明了界面形态 kind（line/text/solution）",
+		FIELDS.every((f) => ["line", "text", "solution"].indexOf(f.kind) >= 0),
+		JSON.stringify(FIELDS.map((f) => f.key + ":" + f.kind)));
+	check("每个字段都可编辑（用户在面板里点条目即改）",
+		FIELDS.every((f) => f.editable === true));
+	check("方法/方案用 solution 形态（两个输入格，不用冒号拼串）",
+		FIELDS.find((f) => f.key === "manualSolutions").kind === "solution");
+	check("不再依赖 l10n / human / rows 这些旧字段（Info 栏那套已撤掉）",
+		FIELDS.every((f) => f.l10n === undefined && f.human === undefined && f.rows === undefined));
 	{
+		// ftl 里必须留着侧栏区块与竖栏图标两条 —— 少一条表现为"名称不显示"，
+		// 而竖栏那条写成普通消息会让图标旁边多出一段字（实测踩过），所以这里锁住写法。
 		const fsx = require("fs");
 		const pathx = require("path");
-		const missing = [];
+		const problems = [];
 		for (const loc of ["zh-CN", "en-US"]) {
 			const p = pathx.join(__dirname, "locale", loc, "zian.ftl");
 			let txt = "";
@@ -232,152 +270,235 @@ const FIELDS = ctx.__EDIT_FIELDS;
 				txt = fsx.readFileSync(p, "utf8");
 			}
 			catch (e) {
-				missing.push(loc + "(文件缺失)");
+				problems.push(loc + "(文件缺失)");
 				continue;
 			}
-			for (const f of FIELDS) {
-				if (txt.indexOf(f.l10n + " =") < 0) {
-					missing.push(loc + "/" + f.l10n);
-				}
+			if (txt.indexOf("zian-pane-header =") < 0) {
+				problems.push(loc + "/zian-pane-header");
+			}
+			if (!/zian-pane-sidenav =\s*\n\s+\.tooltiptext =/.test(txt)) {
+				problems.push(loc + "/zian-pane-sidenav 必须是 .tooltiptext 属性写法");
+			}
+			// 只看是否还**定义**了这些消息（注释里提到它们是有意保留的历史说明）
+			if (/^zian-info-/m.test(txt)) {
+				problems.push(loc + "/仍有 zian-info-* 定义残留（Info 栏那三行已撤掉）");
 			}
 		}
-		check("l10n 键在 zh-CN 与 en-US 的 .ftl 里都存在", missing.length === 0, missing.join("、"));
+		check("两个语种的 ftl：区块标题在、竖栏用 .tooltiptext、没有 Info 栏残留",
+			problems.length === 0, problems.join("、"));
 	}
 
-	console.log("1) 写回：生成针对真实列名的 UPDATE，且过白名单");
-	console.log("1) 写回：直接写自有库（不再有 outbox / 闸门 / 跨库 UPDATE）");
-	const item = { key: "ABCD2345", id: 101 };
-	const paper = {
-		id: "2501.12948",
-		coreQuestion: "旧的核心问题",
-		manualPhenomena: "",
-		generalPhenomena: "AI 抽的现象",
-		manualSolutions: "",
-		methodSolutionsJson: '[{"method":"M1","solution":"S1"}]',
-	};
+	console.log("\n1) 字段解析：三种存量格式都要能读懂");
+	{
+		const asJson = Z.parseItems('[{"method":"VC-GRPO","solution":"加方差上界"},{"method":"","solution":"纯文本行"}]', "solution");
+		check("JSON 数组 → 两条，方法/方案都在",
+			asJson.length === 2 && asJson[0].method === "VC-GRPO" && asJson[0].solution === "加方差上界"
+			&& asJson[1].method === "" && asJson[1].solution === "纯文本行",
+			JSON.stringify(asJson));
+		const asText = Z.parseItems("现象甲\n- 现象乙\n\n· 现象丙", "text");
+		check("多行纯文本 → 每行一条（去掉 -/·/• 前缀与空行）",
+			asText.length === 3 && asText.map((x) => x.solution).join("|") === "现象甲|现象乙|现象丙",
+			JSON.stringify(asText));
+		const asPairs = Z.parseItems("方法A：方案A\n没有冒号的一行", "solution");
+		check("「方法：方案」文本行 → 拆成方法与方案",
+			asPairs[0].method === "方法A" && asPairs[0].solution === "方案A"
+			&& asPairs[1].method === "" && asPairs[1].solution === "没有冒号的一行",
+			JSON.stringify(asPairs));
+		check("空值 → 空数组（面板显示「空」而不是 (null)）",
+			Z.parseItems("", "text").length === 0 && Z.parseItems(null, "text").length === 0);
+		check("坏 JSON 不抛错，降级当文本处理",
+			Z.parseItems("[不是合法 json", "text").length === 1);
+	}
+	{
+		const items = [{ method: "M1", solution: "S1" }, { method: "", solution: "S2" }];
+		const s = Z.serializeItems(items, "solution");
+		check("方法·方案存成 JSON（避免用冒号拼串丢信息）", s.charAt(0) === "[", s);
+		check("JSON 能原样往返", JSON.stringify(Z.parseItems(s, "solution")) === JSON.stringify(items));
+		const t = Z.serializeItems([{ solution: "甲" }, { solution: "乙" }], "text");
+		check("纯文本字段存成多行", t === "甲\n乙", JSON.stringify(t));
+	}
+
+	console.log("\n2) 保存：写自有库、只写这一列、值没变就不写");
+	storeWrites.length = 0;
+	storeRows["TESTKEY1"] = { coreQuestion: "旧值", manualPhenomena: "甲", theme: "T·1" };
 	const fCore = FIELDS.find((f) => f.key === "coreQuestion");
 	const fPhen = FIELDS.find((f) => f.key === "manualPhenomena");
+	const item = { key: "TESTKEY1", id: 11 };
+	const paper = Object.assign({}, storeRows["TESTKEY1"]);
+	{
+		const r = await Z.saveFieldItems(item, paper, fCore, [{ method: "", solution: "新的核心问题" }]);
+		check("保存成功", r.ok === true, JSON.stringify(r));
+		eq2(storeWrites.length, 1, "只写了一次");
+		check("写的是「条目 key + 单列」",
+			storeWrites[0].key === "TESTKEY1"
+			&& JSON.stringify(storeWrites[0].patch) === JSON.stringify({ coreQuestion: "新的核心问题" }),
+			JSON.stringify(storeWrites[0]));
+		eq2(storeRows["TESTKEY1"].coreQuestion, "新的核心问题", "库里已是新值");
+		eq2(storeRows["TESTKEY1"].manualPhenomena, "甲", "别的字段没被动");
+		eq2(paper.coreQuestion, "新的核心问题", "本地快照同步（界面立刻显示新值）");
+	}
+	{
+		storeWrites.length = 0;
+		const r = await Z.saveFieldItems(item, paper, fCore, [{ method: "", solution: "新的核心问题" }]);
+		check("值没变 → unchanged，且不写库",
+			r.ok === true && r.unchanged === true && storeWrites.length === 0,
+			JSON.stringify([r, storeWrites]));
+	}
+	{
+		storeWrites.length = 0;
+		const r = await Z.saveFieldItems(item, paper, fPhen,
+			[{ method: "", solution: "现象一" }, { method: "", solution: "现象二" }]);
+		eq2(storeRows["TESTKEY1"].manualPhenomena, "现象一\n现象二", "条目列表按多行写入");
+		check("返回条目数", r.ok === true && r.items === 2, JSON.stringify(r));
+	}
+	{
+		storeWrites.length = 0;
+		await Z.saveFieldItems(item, paper, fPhen, []);
+		eq2(storeRows["TESTKEY1"].manualPhenomena, "", "删空列表 = 写空串（清空这一列）");
+	}
+	{
+		storeWrites.length = 0;
+		const r = await Z.saveFieldItems({ key: "" }, paper, fCore, [{ method: "", solution: "x" }]);
+		check("没有条目 key → 拒绝，不写空壳",
+			r.ok === false && r.reason === "no-item-key" && storeWrites.length === 0, JSON.stringify(r));
+	}
+	{
+		const saved = Z.store;
+		Z.store = null;
+		storeWrites.length = 0;
+		const r = await Z.saveFieldItems(item, paper, fCore, [{ method: "", solution: "y" }]);
+		check("自有库不可用 → 如实报错（不假装保存成功）",
+			r.ok === false && r.reason === "no-store" && storeWrites.length === 0, JSON.stringify(r));
+		Z.store = saved;
+	}
 
-	storeWrites.length = 0;
-	let r = await Z.applyFieldEdit(item, paper, fCore, "新的核心问题", null);
-	check("保存成功", r.ok === true, JSON.stringify(r));
-	check("写了 1 次自有库", storeWrites.length === 1, JSON.stringify(storeWrites));
-	check("写的是「条目 key + 该字段」——不是 id，也不是拼接的 SQL",
-		storeWrites[0].key === "ABCD2345"
-		&& JSON.stringify(storeWrites[0].patch) === JSON.stringify({ coreQuestion: "新的核心问题" }),
-		JSON.stringify(storeWrites[0]));
-	check("本地快照被更新（界面立刻显示新值）", paper.coreQuestion === "新的核心问题");
-	check("快照标了更新时间", !!paper.updatedAt);
+	console.log("\n3) 面板渲染：题录含作者、字段逐条、结构化统计在");
+	{
+		const doc = makeDoc();
+		const body = makeNode("div");
+		body.ownerDocument = doc;
+		Z.buildSkeleton(doc, body);
+		const paperFull = {
+			title: "SFT Memorizes, RL Generalizes",
+			authors: '["A. Zhang","B. Li","C. Wang"]',
+			year: "2025", venue: "arXiv", citationCount: 12, influentialCount: 3,
+			summaryAt: "2026-09-28T11:00:00",
+			coreQuestion: "为什么 RL 泛化更好？",
+			manualPhenomena: "现象甲\n现象乙",
+			generalPhenomena: "AI 现象一",
+			manualSolutions: '[{"method":"VC-GRPO","solution":"加方差上界"}]',
+			methodSolutionsJson: "",
+		};
+		const itemFull = {
+			key: "RENDER001", id: 21,
+			getField: (f) => ({ title: "Zotero 标题", creator: "Zotero 作者" }[f] || ""),
+		};
+		// 主题来自文件夹路径（computeThemes），测试里没有集合树，直接钉住一个值，
+		// 这样能验证"题录里主题只占一行"而不是去验证集合解析（那由 decouple_test 覆盖）
+		const realThemes = Z.computeThemes;
+		Z.computeThemes = () => ["GRPO·理论基础"];
+		Z.renderMeta(body, doc, paperFull, itemFull);
+		Z.computeThemes = realThemes;
+		const metaText = (body.querySelector(".zian-meta")._findAll(() => true) || [])
+			.map((n) => String(n.textContent || "")).join(" | ");
+		check("题录里有作者（用户明确要求）",
+			/作者/.test(metaText) && /A\. Zhang/.test(metaText), metaText.slice(0, 200));
+		check("题录里有标题/年份来源/引用", /标题/.test(metaText) && /2025/.test(metaText)
+			&& /引用/.test(metaText), metaText.slice(0, 200));
+		check("题录里主题只占一行（主题卡片整块已撤掉）",
+			/主题/.test(metaText) && metaText.indexOf("主题分析") < 0, metaText.slice(0, 200));
 
-	console.log("2) 无意义写入被拦住（不产生一次多余写）");
-	storeWrites.length = 0;
-	r = await Z.applyFieldEdit(item, paper, fCore, "新的核心问题", null);
-	check("值没变 → unchanged，不写库", r.reason === "unchanged" && storeWrites.length === 0);
-	r = await Z.applyFieldEdit({ key: "" }, paper, fCore, "任意值", null);
-	check("条目还没有 key → 拒绝，而不是写进一条空壳",
-		r.reason === "no-item-key" && storeWrites.length === 0);
+		Z.renderFields(body, doc, paperFull, itemFull);
+		const fieldsText = (body.querySelector(".zian-fields")._findAll(() => true) || [])
+			.map((n) => String(n.textContent || "")).join(" | ");
+		check("三个字段标题都在",
+			["核心问题", "普遍现象", "方法 / 方案"].every((k) => fieldsText.indexOf(k) >= 0),
+			fieldsText.slice(0, 200));
+		check("条目的内容是逐条列出的（不是把整段原文摊上去）",
+			/现象甲/.test(fieldsText) && /现象乙/.test(fieldsText)
+			&& /VC-GRPO：加方差上界/.test(fieldsText), fieldsText.slice(0, 260));
+		check("AI 原值单独标注为只读", /AI 抽取值（只读/.test(fieldsText), fieldsText.slice(0, 260));
+		check("每组都有「＋ 添加一条」", (fieldsText.match(/＋ 添加一条/g) || []).length >= 2,
+			String((fieldsText.match(/＋ 添加一条/g) || []).length));
+		check("没有旧的 AI 总结块与主题卡片容器",
+			!body.querySelector(".zian-summary") && !body.querySelector(".zian-themes"));
+	}
 
-	console.log("3) 清空人工列（还原为 AI 值）就是写一个空串");
-	paper.manualPhenomena = "人工写的现象";
-	storeWrites.length = 0;
-	r = await Z.applyFieldEdit(item, paper, fPhen, "", null);
-	check("传空串表示清空", r.ok === true && storeWrites.length === 1
-		&& storeWrites[0].patch.manualPhenomena === "", JSON.stringify(storeWrites));
-
-	console.log("4) 自有库不可用时如实报错（不能假装保存成功）");
-	const realStore = Z.store;
-	Z.store = null;
-	storeWrites.length = 0;
-	r = await Z.applyFieldEdit(item, paper, fPhen, "写不进去", null);
-	check("返回失败并给出原因", r.ok === false && r.reason === "store-unavailable", JSON.stringify(r));
-	Z.store = realStore;
-
-	console.log("5) UI：编辑按钮切换编辑器、保存按钮触发写回");
-	const doc = makeDoc();
-	const box = makeNode("div");
-	const uiPaper = {
-		id: "2402.03300",
-		coreQuestion: "",
-		manualPhenomena: "",
-		generalPhenomena: "AI 现象",
-		manualSolutions: "",
-		methodSolutionsJson: "",
-	};
-	const uiItem = { key: "EFGH6789", id: 102 };
-	Z.renderEditableField(box, doc, uiPaper, uiItem, fPhen);
-	// 结构：row > head(含按钮) + valWrap + editor(textarea + bar)
-	const row = box.children[0];
-	const head = row.children[0];
-	const spans = head.children;
-	check("标题旁有编辑入口", spans.length >= 2 && /添加|改/.test(spans[1].textContent), JSON.stringify(spans.map((s) => s.textContent)));
-	const editor = row.querySelector(".zian-edit");
-	check("编辑器默认隐藏", !!(editor && editor.style.display === "none"),
-		editor ? JSON.stringify(editor.style.display) : "未找到 .zian-edit");
-	const ta = editor.children.find((c) => c.tagName === "TEXTAREA");
-	check("编辑器里有 textarea，行数取自字段定义", !!ta && ta.rows === fPhen.rows);
-	check("textarea 预填当前值（空）", ta.value === "");
-	spans[1].click();
-	check("点「＋ 添加」后编辑器显示", editor.style.display === "", JSON.stringify(editor.style.display));
-	check("打开时 textarea 拿到焦点", ta.focused === true);
-	// 找到保存按钮并点它
-	const bar = editor.querySelector(".zian-edit-bar");
-	const okBtn = bar.children[0];
-	ta.value = "手动补充的现象";
-	storeWrites.length = 0;
-	okBtn.click();
-	// click 里的处理是 async，等一拍
-	await new Promise((res) => setTimeout(res, 0));
-	await new Promise((res) => setTimeout(res, 0));
-	check("保存按钮真的写库了", storeWrites.length === 1, JSON.stringify(storeWrites));
-	check("写的是 textarea 里的新值、且只写这一个字段",
-		storeWrites.length === 1
-		&& JSON.stringify(storeWrites[0].patch) === JSON.stringify({ manualPhenomena: "手动补充的现象" }),
-		JSON.stringify(storeWrites[0]));
-	check("界面快照已更新", uiPaper.manualPhenomena === "手动补充的现象");
-
-	console.log("6) UI：人工值存在时提供「还原为 AI 值」入口");
-	const box2 = makeNode("div");
-	const uiPaper2 = {
-		id: "2402.03300",
-		coreQuestion: "",
-		manualPhenomena: "人工改过",
-		generalPhenomena: "AI 现象",
-		manualSolutions: "",
-		methodSolutionsJson: "",
-	};
-	Z.renderEditableField(box2, doc, uiPaper2, { key: "IJKL3456" }, fPhen);
-	const head2 = box2.children[0].children[0];
-	const labels = head2.children.map((s) => s.textContent);
-	check("标题标出「人工修订」", labels.some((t) => /人工修订/.test(t)), JSON.stringify(labels));
-	check("有「还原为 AI 值」", labels.some((t) => /还原/.test(t)), JSON.stringify(labels));
-	const revBtn = head2.children.find((s) => /还原/.test(s.textContent));
-	storeWrites.length = 0;
-	revBtn.click();
-	await new Promise((res) => setTimeout(res, 0));
-	await new Promise((res) => setTimeout(res, 0));
-	check("还原 = 把人工列写成空串（保留 AI 值不动）",
-		storeWrites.length === 1 && storeWrites[0].patch.manualPhenomena === "",
-		JSON.stringify(storeWrites));
-
-	console.log("7) UI：AI 抽取值以可读形式给参考，不让人直接编辑 JSON");
-	const box3 = makeNode("div");
-	const uiPaper3 = {
-		id: "2402.03300",
-		coreQuestion: "",
-		manualPhenomena: "",
-		generalPhenomena: "",
-		manualSolutions: "人工方案",
-		methodSolutionsJson: '[{"method":"对比法","solution":"与 baseline 对比"}]',
-	};
-	const fSol = FIELDS.find((f) => f.key === "manualSolutions");
-	Z.renderEditableField(box3, doc, uiPaper3, null, fSol);
-	const row3 = box3.children[0];
-	const editor3 = row3.querySelector(".zian-edit");
-	const text3 = editor3._findAll(() => true).map((n) => n.textContent).join(" | ");
-	check("参考区列出了 AI 抽取的方法与方案（可读形式）",
-		/对比法/.test(text3) && /与 baseline 对比/.test(text3), text3.slice(0, 160));
-	check("textarea 里是人工值，不是 JSON 原文",
-		editor3.children.find((c) => c.tagName === "TEXTAREA").value === "人工方案");
+	console.log("\n4) 交互：点条目就变输入框，Enter 保存，× 删除，＋ 添加");
+	{
+		const doc = makeDoc();
+		const body = makeNode("div");
+		body.ownerDocument = doc;
+		Z.buildSkeleton(doc, body);
+		storeRows["INTERACT1"] = { manualPhenomena: "原始现象" };
+		const paper2 = { manualPhenomena: "原始现象" };
+		const item2 = { key: "INTERACT1", id: 31, getField: () => "" };
+		Z.renderFields(body, doc, paper2, item2);
+		const list = body.querySelector(".zian-items");
+		const row = list.children[0];
+		const textEl = row.children[1];
+		eq2(textEl.textContent, "原始现象", "先显示成文本");
+		textEl.click();
+		const inputs = row._findAll((n) => n.tagName === "INPUT");
+		check("点一下就出现输入框（不再需要先点「改」）", inputs.length === 1,
+			String(inputs.length));
+		eq2(inputs[0].value, "原始现象", "输入框预填当前值");
+		storeWrites.length = 0;
+		inputs[0].value = "改过的现象";
+		inputs[0].dispatch("keydown", { key: "Enter", preventDefault() {} });
+		await new Promise((r) => setTimeout(r, 30));
+		check("Enter 即保存到库",
+			storeWrites.length === 1 && storeWrites[0].patch.manualPhenomena === "改过的现象",
+			JSON.stringify(storeWrites));
+	}
+	{
+		const doc = makeDoc();
+		const body = makeNode("div");
+		body.ownerDocument = doc;
+		Z.buildSkeleton(doc, body);
+		storeRows["INTERACT2"] = { manualPhenomena: "甲\n乙" };
+		const paper3 = { manualPhenomena: "甲\n乙" };
+		const item3 = { key: "INTERACT2", id: 32, getField: () => "" };
+		Z.renderFields(body, doc, paper3, item3);
+		const list = body.querySelector(".zian-items");
+		eq2(list.children.length, 2, "两条各占一行");
+		storeWrites.length = 0;
+		list.children[0].children[2].click();   // × 删除第一条
+		await new Promise((r) => setTimeout(r, 30));
+		check("点 × 删掉那一条（写回剩下的）",
+			storeWrites.length === 1 && storeWrites[0].patch.manualPhenomena === "乙",
+			JSON.stringify(storeWrites));
+	}
+	{
+		const doc = makeDoc();
+		const body = makeNode("div");
+		body.ownerDocument = doc;
+		Z.buildSkeleton(doc, body);
+		storeRows["INTERACT3"] = { manualSolutions: "" };
+		const paper4 = { manualSolutions: "" };
+		const item4 = { key: "INTERACT3", id: 33, getField: () => "" };
+		Z.renderFields(body, doc, paper4, item4);
+		const wrap = body.querySelector(".zian-fields").children[2];
+		const addBtn = wrap._findAll((n) => n.textContent === "＋ 添加一条")[0];
+		check("方法·方案那组有「＋ 添加一条」", !!addBtn);
+		addBtn.click();
+		await new Promise((r) => setTimeout(r, 30));
+		// ⚠️ 必须在**这一组**里找输入框：每个字段组各有一个 .zian-items，
+		// body.querySelector 只会拿到第一个（普遍现象那组）。
+		const list = wrap.querySelector(".zian-items");
+		const newRow = list._findAll((n) => n.tagName === "INPUT");
+		check("点「＋ 添加一条」直接在末尾长出输入框（两个格：方法 / 方案）",
+			newRow.length === 2, String(newRow.length));
+		storeWrites.length = 0;
+		newRow[0].value = "方法X";
+		newRow[1].value = "方案Y";
+		newRow[1].dispatch("keydown", { key: "Enter", preventDefault() {} });
+		await new Promise((r) => setTimeout(r, 30));
+		check("方法·方案成对写入（不用冒号拼串）",
+			storeWrites.length === 1
+			&& storeWrites[0].patch.manualSolutions === '[{"method":"方法X","solution":"方案Y"}]',
+			JSON.stringify(storeWrites));
+	}
 
 	console.log("8) extraction_data 解析：结构化统计的四类（模型/方法/指标/数据集）");
 	check("空值 → 空结果且不抛错", (function () {

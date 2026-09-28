@@ -64,8 +64,10 @@ q = lambda s: con.execute(s).fetchone()[0]
 PHASES = [
     ("Phase 2 面板展示+可编辑", {
         "实现": ["chrome/content/zian.js"],
-        "关键符号": [("chrome/content/zian.js", "EDIT_FIELDS"), ("chrome/content/zian.js", "renderEditableField"),
-                     ("chrome/content/zian.js", "applyFieldEdit"), ("chrome/content/zian.js", "registerInfoRows")],
+        "关键符号": [("chrome/content/zian.js", "EDIT_FIELDS"),
+                     ("chrome/content/zian.js", "renderFields"),
+                     ("chrome/content/zian.js", "saveFieldItems"),
+                     ("chrome/content/zian.js", "renderMeta")],
         "测试": ["edit_test.js"],
         "数据": [("有主题论文", "SELECT COUNT(*) FROM papers WHERE theme IS NOT NULL AND TRIM(theme)<>''"),
                  ("可编辑列 manual_phenomena 存在",
