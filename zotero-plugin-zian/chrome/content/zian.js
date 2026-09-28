@@ -212,18 +212,55 @@ var ZIAN = {
 		if (this.pref("onceWriteNotes", false) === true) {
 			setTimeout(() => this.bulkWriteMissingNotes(), 25000);
 		}
+
+		// 一次性动作：pref `extensions.zian.onceRefreshNotes` = true 时，
+		// **把已有的笔记全部按当前版面重写一遍**（overwrite 模式）。
+		//
+		// 为什么需要：`onceWriteNotes` 是"补缺失的笔记"，命中已有笔记就 skip。
+		// 所以改了笔记版面之后，1054 条旧笔记一条都不会更新（实测：0.10.4 启动后
+		// 日志是"新写 0，跳过 1054"，库里仍是旧版面）。刷新必须显式用 overwrite。
+		//
+		// ⚠️ 跑完**自动复位该 pref**：这是从"这类 flag 要外部脚本关掉、于是长期为 true"
+		// 的旧毛病里学的教训（`onceWriteNotes` 就一直没被复位，每次启动都白跑一遍）。
+		if (this.pref("onceRefreshNotes", false) === true) {
+			setTimeout(async () => {
+				try {
+					this.d("一次性任务：刷新全部笔记版面");
+					try {
+						this.setPref("onceRefreshNotes", false);
+						this.d("已自动复位 onceRefreshNotes（避免每次启动都重跑）");
+					}
+					catch (e) {
+						this.d("复位 onceRefreshNotes 失败（下次启动会再跑一次）: " + e);
+					}
+					await this.bulkWriteMissingNotes({ overwrite: true });
+				}
+				catch (e) {
+					this.d("刷新笔记失败: " + ((e && e.message) ? e.message : e));
+				}
+				this.flushDiag();
+			}, 30000);
+		}
 	},
 
 	/**
 	 * 批量补写缺失的 ZIAN 笔记（一次性任务，也可手动触发）。
 	 * 分批处理并让出主线程，避免卡住 Zotero 界面。
 	 */
-	async bulkWriteMissingNotes() {
+	async bulkWriteMissingNotes(opts) {
+		// opts.overwrite=true：**连已有的笔记也重写**（走 writeNote 的内容比对，
+		//   内容相同则返回 unchanged，不会做无谓 saveTx）。
+		// 为什么需要这个模式：默认逻辑是"补**缺失**的笔记"——命中已有笔记就 skip，
+		//   于是改了笔记版面之后，1054 条旧笔记一条都不会更新（实测踩过：
+		//   升到 0.10.4 后日志是"新写 0，跳过 1054"，库里仍是旧版面）。
+		//   所以"刷新版面"必须显式用 overwrite 模式。
+		const overwrite = !!(opts && opts.overwrite);
 		const t0 = Date.now();
 		try {
 			const items = await this.collectScopeItems();
 			const withZid = items.filter((it) => this.zianIdOfItem(it));
-			this.d("批量补笔记：作用域内 " + items.length + " 篇，其中带 ZIAN 标记 " + withZid.length);
+			this.d((overwrite ? "批量刷新笔记" : "批量补笔记")
+				+ "：作用域内 " + items.length + " 篇，其中带 ZIAN 标记 " + withZid.length);
 			let wrote = 0;
 			let skipped = 0;
 			let failed = 0;
@@ -231,9 +268,10 @@ var ZIAN = {
 			for (const item of withZid) {
 				done++;
 				try {
-					// 已有 ZIAN 笔记就跳过（findZianNote 认前缀，跨版本不重复建）
+					// 已有 ZIAN 笔记：默认跳过（findZianNote 认前缀，跨版本不重复建）；
+					// overwrite 模式下不跳过，由 writeNote 比对内容决定是否真写
 					const existing = await this.findZianNote(item);
-					if (existing) {
+					if (existing && !overwrite) {
 						skipped++;
 						continue;
 					}
@@ -291,13 +329,16 @@ var ZIAN = {
 				}
 				catch (e) {
 					failed++;
-					this.d("批量补笔记失败 " + item.id + ": " + ((e && e.message) ? e.message : e));
+					this.d("批量" + (overwrite ? "刷新" : "补") + "笔记失败 " + item.id + ": "
+						+ ((e && e.message) ? e.message : e));
 				}
 				if (done % 20 === 0) {
 					await new Promise((r) => setTimeout(r, 0));
 				}
 			}
-			this.d("批量补笔记完成：新写 " + wrote + "，跳过 " + skipped + "，失败 " + failed
+			this.d("批量" + (overwrite ? "刷新" : "补") + "笔记完成："
+				+ (overwrite ? "改写" : "新写") + " " + wrote + "，跳过 " + skipped
+				+ "，失败 " + failed
 				+ "，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
 		}
 		catch (e) {
