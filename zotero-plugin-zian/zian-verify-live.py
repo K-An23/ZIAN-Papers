@@ -29,8 +29,13 @@ import sys
 import zipfile
 
 PROFILE = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
+DATA_DIR = r"D:\zotero_data"
+ZIAN_DIR = os.path.join(DATA_DIR, "zian")
 XPI = os.path.join(PROFILE, "extensions", "zian-papers@local.xpi")
-DIAG = os.path.join(PROFILE, "zian-diag.json")
+# 诊断文件 2026-09-28 起改放**数据目录**（D 盘）——用户要求"任何中间产物不要存 C 盘"。
+# 仍兼容老的 profile 位置（启动极早期数据目录拿不到时会退回那里）。
+DIAG = os.path.join(ZIAN_DIR, "zian-diag.json")
+DIAG_OLD = os.path.join(PROFILE, "zian-diag.json")
 EXTJSON = os.path.join(PROFILE, "extensions.json")
 PREFS = os.path.join(PROFILE, "prefs.js")
 
@@ -98,13 +103,16 @@ check("extensions.json 的版本与 XPI 里的 manifest 一致",
 
 # ---------------------------------------------------------------- 2. 跑的是什么
 print("\n2) 跑的是什么（诊断文件自报的字节 vs XPI 里的字节）")
+if not os.path.exists(DIAG) and os.path.exists(DIAG_OLD):
+    print(f"  注意：诊断文件还在老位置（C 盘 profile）：{DIAG_OLD}")
+    DIAG = DIAG_OLD
 if not os.path.exists(DIAG):
     check("诊断文件存在", False, DIAG + "（Zotero 还没启动过？）")
     lines = []
 else:
     with open(DIAG, encoding="utf-8") as f:
         lines = json.load(f).get("lines", [])
-    check("诊断文件存在", True, f"{len(lines)} 行")
+    check("诊断文件存在", True, f"{len(lines)} 行 @ {DIAG}")
 
 joined = "\n".join(lines)
 check("有构建指纹行（代码指纹 tag=…）", "代码指纹 tag=" in joined)
@@ -152,6 +160,23 @@ if os.path.exists(PREFS):
     check("prefs.js 里没有残留键", not left, "，".join(left))
 else:
     check("prefs.js 存在", False, PREFS)
+
+# ---------------------------------------------------------------- 5. 依赖的 API
+print("\n5) 依赖的 Zotero API 是否真的存在（2026-09-28 的翻车点）")
+check("有 API 自检行", "Zotero API 自检" in joined)
+check("PDFWorker.getFullText 存在（抽全文靠它）",
+      "PDFWorker.getFullText=有" in joined,
+      next((l for l in lines if "API 自检" in l), "")[:200])
+check("确认 Fulltext.getItemContent 不存在（就是它把上一版坑了）",
+      "Fulltext.getItemContent=**没有**" in joined)
+
+# ---------------------------------------------------------------- 6. 中间产物位置
+print("\n6) 中间产物是否都在 D 盘（C 盘 profile 不留东西）")
+rest = [n for n in os.listdir(PROFILE) if n.startswith("zian")]
+check("C 盘 profile 里没有插件的中间产物", not rest, "，".join(rest))
+check("诊断文件在数据目录（D 盘）", os.path.exists(DIAG) and DIAG.startswith(DATA_DIR), DIAG)
+check("PDF 中间目录在数据目录下", os.path.isdir(os.path.join(ZIAN_DIR, "pdf")),
+      os.path.join(ZIAN_DIR, "pdf"))
 
 # ---------------------------------------------------------------- 汇总
 print("\n" + "=" * 78)

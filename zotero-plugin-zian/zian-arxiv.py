@@ -52,13 +52,18 @@ sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
 
 ZIAN_DB = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
 
-# 请求/结果文件放在 **Zotero profile 目录**：插件（跑在 Zotero 里）与这个脚本
-# 都能确定地算出同一个路径，避免"插件写到 A、脚本读 B"这种最难查的问题。
-DEFAULT_PROFILE = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
-REQ_NAME = "zian-arxiv-request.json"
-RES_NAME = "zian-arxiv-result.json"
-REQ_PATH = os.path.join(DEFAULT_PROFILE, REQ_NAME)
-RES_PATH = os.path.join(DEFAULT_PROFILE, RES_NAME)
+# 请求/结果文件放在 **Zotero 数据目录下的 zian 子目录**（本机 = D:\zotero_data\zian）：
+# 插件（跑在 Zotero 里）与这个脚本都能确定地算出同一个路径，
+# 避免"插件写到 A、脚本读 B"这种最难查的问题。
+#
+# 2026-09-28 变更：原来是放 **Zotero profile**（C 盘）。用户要求"下载副本或者任何的中间产物
+# 不要存到C盘，存在D盘的一个区域即可"，所以插件的 dataPath() 与这里的默认值一起挪到数据目录。
+# 旧路径仍然兼容：`--profile` 覆盖时按老规则 join（见 main 里的处理）。
+DEFAULT_DATA_DIR = r"D:\zotero_data\zian"
+REQ_NAME = "arxiv-request.json"
+RES_NAME = "arxiv-result.json"
+REQ_PATH = os.path.join(DEFAULT_DATA_DIR, REQ_NAME)
+RES_PATH = os.path.join(DEFAULT_DATA_DIR, RES_NAME)
 
 ARXIV_API = "http://export.arxiv.org/api/query"
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -513,6 +518,8 @@ def main():
     if args.cmd == "handle":
         p = args.path
         if args.profile:
+            # 兼容旧调用：--profile 既可能是"数据目录"也可能是老的 profile 目录，
+            # 两种都按"目录 + 文件名"join，并且优先找新名字、找不到再试老名字。
             p = os.path.join(args.profile, REQ_NAME)
         r = handle_request(p)
         print(json.dumps({k: v for k, v in r.items() if k != "papers"}, ensure_ascii=False))

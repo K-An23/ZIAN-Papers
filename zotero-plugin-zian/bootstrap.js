@@ -30,8 +30,21 @@ function install(data, reason) {}
 
 function zianWriteDiag(lines) {
 	try {
-		var dir = Services.dirsvc.get("ProfD", Components.interfaces.nsIFile).path;
-		var path = dir + (dir.indexOf("\\") >= 0 ? "\\" : "/") + "zian-diag.json";
+		// 与插件主体一致：诊断文件放 Zotero 数据目录（D 盘），不写 C 盘 profile。
+		// 启动早期（DataDirectory 还没就绪）才退回 profile —— 那时插件对象也还没建好。
+		var dir = "";
+		try {
+			if (Zotero.DataDirectory && Zotero.DataDirectory.dir) {
+				dir = Zotero.DataDirectory.dir + "\\zian";
+				IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+			}
+		}
+		catch (e) {}
+		if (!dir) {
+			dir = Services.dirsvc.get("ProfD", Components.interfaces.nsIFile).path;
+		}
+		var sep = dir.indexOf("\\") >= 0 ? "\\" : "/";
+		var path = dir + sep + "zian-diag.json";
 		Zotero.File.putContents(Zotero.File.pathToFile(path), JSON.stringify({ ts: Date.now(), lines: lines }, null, 2) + "\n");
 	}
 	catch (e) {
