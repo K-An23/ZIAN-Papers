@@ -179,13 +179,37 @@
 |---|---|
 | 右侧面板（条目侧栏） | 题录（标题/作者/年份·来源/引用/主题）+ ZIAN 字段（**逐条展示，点一条即改**，可增删）+ 结构化统计；**不重复渲染总结正文、不显示主题卡片** |
 | 论文区上方横栏（与「新建条目」同一行，插在 `<spacer>` 之前） | **AI 总结**（带下拉：未总结的 / 全部重来 / 选中的 / 停止）+ **主题趋势** + 批量**进度条** |
-| 横栏正下方（`#zotero-toolbar-item-tree` 与 `#zotero-items-pane` 之间） | **主题趋势视图**：左侧主题清单，右侧数据集统计 + 调研报告，视图工具条里有「生成/重写调研报告（agent）」「重算数据集统计」「复制报告」「导出 Markdown」「关闭」 |
+| **论文列表下方**（`#zotero-items-pane-container` 的末尾，v0.16.0 起） | **主题趋势视图**：只显示**当前主题**（概览 + 年份趋势柱状图 + 实验模型/对比方法/评估指标/数据集 四组条形 + 调研报告），顶部有可拖拽 resizer（高度存 pref），视图工具条里有「生成/重写调研报告（agent）」「重算统计」「复制报告」「导出 Markdown」「关闭」 |
 | 工具菜单 | 只留：设置、补齐缺失的主题文件夹、检索外部论文库…、状态概况 |
 | 设置窗口 | 论文池路径、Python 解释器、cbc 通道、脚本目录、公式模式、自动写笔记、笔记长度上限 |
 
 **为什么删掉"主题趋势窗口"（原来是工具菜单里的一项）**：它与横栏视图是同一份内容的两条入口，
 而用户明确说主题部分不要放 tools。删窗口时把它的「复制 / 导出 Markdown」搬进了横栏视图
 （能力不减，入口只剩一个）。诊断日志里那句 `已打开主题趋势窗口` 从来没出现过 —— 说明它没被用过。
+
+**为什么视图从"横栏下方"挪到"论文列表下方"、为什么只看当前主题（v0.16.0）**：
+用户反馈「主题趋势以及数据集统计应该是在当前的主题下，而不是展示所有啊，参考 graph view
+这个插件的做法。然后展示也是在最下面而不是最上面，要像 graph view」。
+
+做法是**读出来的**，不是猜的 —— 从本机装的 `zoterostyle@polygon.org.xpi` 里读到
+`chrome/content/scripts/zoterostyle.js` 的 `createContainer()`：
+
+```js
+const getTreeNode = () => document.querySelector("#item-tree-main") || …;
+const container = ztoolkit.UI.createElement(document, "div", { id: "graph", styles: { width:"100%", minHeight:"200px", height: <pref> } });
+const resizer = ztoolkit.UI.createElement(document, "div", { styles: { height:"1px", cursor:"ns-resize" } });
+container.insertBefore(resizer, frame);      // 顶部拖拽条
+mainNode.append(container);                  // 挂在条目树里 = 列表下方
+// 拖动时：frame.style.display = "none"     // 先藏内容，避免每帧重排
+```
+
+我们照做的部分：挂在论文列表**下方**（`#zotero-items-pane-container` 末尾）、
+顶部可拖拽 resizer、拖动时先藏内容、高度存 pref。
+唯一不同的是父节点选择：Graph View 挂 `#item-tree-main`，而那个节点是虚拟表格**动态重建**的，
+挂上去有被清掉的风险，所以挂它的静态父容器。
+丝滑的其余部分（年份柱、统计条）用**纯 CSS transition**（先 0、下一帧设值），不引库、不逐帧跑 JS。
+⚠️ Graph View 的丝滑另有一半来自 pixi.js(WebGL) 的力导向图 —— 那是"节点图"这一形态的产物，
+统计图表用不上，也没有为此扩需求。
 
 **横栏按钮怎么插进去的**（查 `omni.ja` 里的 `zoteroPane.xhtml` 得到，不是猜的）：
 
@@ -194,9 +218,12 @@
   <toolbar id="zotero-toolbar-item-tree">
     <hbox id="zotero-items-toolbar"> …新建条目等… <spacer flex="1"/> <quick-search-textbox/> </hbox>
   </toolbar>
-  ← 主题趋势视图插在这里（横栏正下方；论文列表是 flex="1"，会自动让出空间）
-  <hbox id="zotero-items-pane" class="virtualized-table-container" flex="1">…</hbox>
+  <hbox id="zotero-items-pane" class="virtualized-table-container" flex="1">…论文列表…</hbox>
+  ← 主题趋势视图插在这里（容器末尾 = 论文列表下方）
 </vbox>
+<!-- 注意：容器的兄弟节点才是 #zotero-items-splitter 与 <item-pane>，
+     所以插在容器"内部末尾"不会干扰 Zotero 自己的 splitter 语义
+     （那个 splitter 是 resizebefore="closest" = 调它前面的兄弟）。 -->
 ```
 
 ### 0.5.8 偏好键与一次性开关（v0.14.0）
