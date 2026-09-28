@@ -629,7 +629,8 @@ var ZIANAgent = {
 		catch (e) {
 			return { ok: false, error: "建临时目录失败：" + ((e && e.message) ? e.message : e) };
 		}
-		sysFile = zian.joinPath(dir, (o.tag || "prompt") + "-" + Date.now() + ".txt");
+		sysFile = zian.joinPath(dir, (o.tag || "prompt") + "-" + Date.now()
+			+ "-" + (this._seq = (this._seq || 0) + 1) + ".txt");
 		try {
 			await IOUtils.writeUTF8(sysFile, String(o.system || ""));
 		}
