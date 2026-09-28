@@ -582,8 +582,9 @@ var ZIANUI = {
 			body.appendChild(this.html(doc, "div", "font-size:11px;opacity:0.7;margin-bottom:4px;",
 				"关键词：" + row.keywords.join("、")));
 		}
-		// 先放数据集统计（分子标题），再放调研报告 —— 与趋势窗口同一套阅读顺序
-		if ((row.stats || "").trim()) {
+		const hasStats = !!(row.stats || "").trim();
+		const hasReport = !!(row.analysis || "").trim();
+		if (hasStats) {
 			const box = this.html(doc, "div",
 				"border:1px solid rgba(128,128,128,0.4);border-radius:5px;padding:4px 10px 8px;"
 				+ "margin-bottom:10px;background:rgba(128,128,128,0.06);font-size:12px;", null);
@@ -593,13 +594,20 @@ var ZIANUI = {
 			box.appendChild(this.mdBox(doc, row.stats));
 			body.appendChild(box);
 		}
-		if ((row.analysis || "").trim()) {
+		if (hasReport) {
 			body.appendChild(this.mdBox(doc, row.analysis));
 		}
-		if (!(row.stats || "").trim() && !(row.analysis || "").trim()) {
+		// 三种"缺内容"的情况都要说清楚，否则用户看到空荡荡的右半边只能猜
+		// （已删除的趋势窗口里有这句提示，搬到横栏视图时漏过一次，被 ui_test 抓住）
+		if (!hasStats && !hasReport) {
 			body.appendChild(this.html(doc, "div", "font-size:12px;opacity:0.75;",
 				"这个主题还没有调研报告与统计。可以点上面的「生成/重写调研报告（agent）」"
 				+ "（走 cbc 额度），或先给这个主题下的论文做 AI 总结。"));
+		}
+		else if (!hasReport) {
+			body.appendChild(this.html(doc, "div", "font-size:11px;opacity:0.7;margin-top:6px;",
+				"（这个主题还没有调研报告，只有上面的结构化统计 —— 可以点上面的"
+				+ "「生成/重写调研报告（agent）」补一份）"));
 		}
 	},
 

@@ -48,11 +48,32 @@ function makeEl(tag) {
 		textContent: "",
 		firstChild: null,
 		parentNode: null,
+		// 真 DOM 里 innerHTML 会解析成子节点；桩件照做（塞一个承载它的子节点），
+		// 否则 zian-ui 的 mdBox 渲染出来的内容会整块看不见 —— 断言就变成"永远失败"。
+		set innerHTML(v) {
+			this.children = [];
+			this.firstChild = null;
+			const holder = makeEl("div");
+			holder.textContent = String(v == null ? "" : v);
+			this.appendChild(holder);
+		},
+		get innerHTML() { return ""; },
 		setAttribute(k, v) { this.attributes[k] = v; },
 		getAttribute(k) { return this.attributes[k]; },
 		removeAttribute(k) { delete this.attributes[k]; },
 		hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
-		appendChild(c) { this.children.push(c); c.parentNode = this; if (!this.firstChild) { this.firstChild = c; } return c; },
+		appendChild(c) {
+			// 真 DOM 里 appendChild 会把节点从原父节点**摘下来**（移动而不是复制）；
+			// 桩件也必须这样：mdBox 靠 `while (tmp.firstChild) wrap.appendChild(tmp.firstChild)`
+			// 把 innerHTML 的内容搬进 wrapper，不摘就等于死循环（实测跑到 Invalid array length）。
+			if (c.parentNode && c.parentNode !== this && c.parentNode.removeChild) {
+				c.parentNode.removeChild(c);
+			}
+			this.children.push(c);
+			c.parentNode = this;
+			if (!this.firstChild) { this.firstChild = c; }
+			return c;
+		},
 		insertBefore(c, ref) {
 			const i = ref ? this.children.indexOf(ref) : -1;
 			if (i < 0) { return this.appendChild(c); }
@@ -70,6 +91,15 @@ function makeEl(tag) {
 		addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); },
 		dispatch(t) { for (const fn of (this.listeners[t] || [])) { fn({}); } },
 		querySelector(sel) { return this._find(sel); },
+		// 断言用：把一棵子树里的文字全收集起来（真 DOM 里没有这个方法，仅测试桩需要）
+		_findAll(pred, out) {
+			out = out || [];
+			for (const c of this.children) {
+				if (pred(c)) { out.push(c); }
+				if (c._findAll) { c._findAll(pred, out); }
+			}
+			return out;
+		},
 		_find(sel) {
 			const tag = String(sel).toUpperCase();
 			for (const c of this.children) {
@@ -170,23 +200,48 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 sandbox.ZIAN = { mdToHTML: (s) => "<p>" + String(s) + "</p>", escapeHTML: (s) => String(s) };
+// 剪贴板 / profile 目录 / 文件写入：复制报告与导出 Markdown 要用
+const clipboard = [];
+let exported = null;
+sandbox.Cc = {
+	"@mozilla.org/widget/clipboardhelper;1": {
+		getService: () => ({ copyString: (s) => clipboard.push(String(s)) }),
+	},
+};
+sandbox.Ci = { nsIClipboardHelper: function () {}, nsIFile: function () {} };
+sandbox.Services = {
+	dirsvc: { get: () => ({ path: "C:\\fake-profile" }) },
+};
+sandbox.Zotero = Object.assign(sandbox.Zotero, {
+	File: {
+		pathToFile: (p) => ({ path: p }),
+		putContents: (f, s) => { exported = { path: f.path, text: String(s) }; },
+	},
+});
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, "utf8") + "\n;globalThis.__UI = ZIANUI;", sandbox, { filename: SRC });
 const UI = sandbox.__UI;
 
 /** 假的 zian 实例：只实现 ZIANUI 用到的那几个方法 */
 const logs = [];
+let themeRows = [];
+let themeCounts = new Map();
+let alerted = [];
+let confirmed = true;
 const zian = {
 	d: (m) => logs.push(String(m)),
 	pref: (k, d) => d,
-	alert: () => {},
-	confirm: () => true,
+	alert: (w, m) => alerted.push(String(m)),
+	confirm: (w, m) => confirmed,
 	storeReady: () => true,
 	store: {
 		getPaper: async (k) => storeRows[k] || null,
-		themes: async () => [],
-		countByTheme: async () => new Map(),
+		themes: async () => themeRows,
+		countByTheme: async () => new Map(themeCounts),
 	},
+	parseKeywords: (raw) => (raw ? String(raw).split(",").filter(Boolean) : []),
+	joinPath: (dir, name) => String(dir).replace(/[\\/]+$/, "") + "\\" + name,
+	agent: null,
 	collectionIndex: () => makeIndex(),
 	resolveScope: () => ({ id: 85, name: "ZIAN-Papers", libraryID: 1 }),
 	scopeIDs: () => new Set(COLS.map((c) => c.id)),
@@ -297,6 +352,193 @@ const zian = {
 	check("进度条可见", !doc.getElementById("zian-tb-progress-box").hasAttribute("hidden"));
 	UI.setProgress(zian, win, null);
 	check("传 null 时隐藏", doc.getElementById("zian-tb-progress-box").hasAttribute("hidden"));
+
+	console.log("\n7) 主题视图渲染：左侧清单 + 右侧统计/报告");
+	themeRows = [
+		{ theme: "在线策略蒸馏", analysis: "## 一、主题概览\n报告正文在此。", analysisAt: "2026-09-28T10:00:00",
+			stats: "### 实验模型（2 个不同项）\n- Qwen2.5-32B — 5 篇", statsAt: "2026-09-28T10:05:00",
+			paperCount: 98, keywords: "GRPO,RLVR" },
+		{ theme: "只有统计的主题", analysis: "", stats: "### 数据集（1 个不同项）\n- MATH — 2 篇",
+			statsAt: "2026-09-28T09:00:00", paperCount: 30, keywords: "" },
+		{ theme: "什么都没有的主题", analysis: "", stats: "", paperCount: 0, keywords: "" },
+	];
+	themeCounts = new Map([["在线策略蒸馏", 98], ["只有统计的主题", 30], ["什么都没有的主题", 0]]);
+
+	/** 列表按 localeCompare("zh") 排序，位置不固定 → 一律**按主题名找行**（第一版测试写死了下标，被真实排序打脸） */
+	function themeRow(d, theme) {
+		return d.getElementById("zian-theme-list").children.find((r) => r._findAll(() => true)
+			.some((n) => String(n.textContent || "").indexOf(theme) >= 0));
+	}
+	function bodyTextOf(d) {
+		return d.getElementById("zian-theme-body")._findAll(() => true)
+			.map((n) => String(n.textContent || "")).join(" | ");
+	}
+	function listTextOf(d) {
+		return d.getElementById("zian-theme-list")._findAll(() => true)
+			.map((n) => String(n.textContent || "")).join(" | ");
+	}
+	function mkWin() {
+		const d = makeDoc();
+		const bar = makeEl("hbox");
+		d._register("zotero-items-toolbar", bar);
+		bar.appendChild(makeEl("spacer"));
+		const cont = makeEl("vbox");
+		d._register("zotero-items-pane-container", cont);
+		const ip = makeEl("hbox");
+		d._register("zotero-items-pane", ip);
+		cont.appendChild(makeEl("toolbar"));
+		cont.appendChild(ip);
+		const w = { document: d };
+		UI.install(zian, w);
+		return { d: d, w: w };
+	}
+
+	{
+		const { d, w } = mkWin();
+		await UI.renderThemeView(zian, w);
+		check("左侧列出全部主题", d.getElementById("zian-theme-list").children.length === 3,
+			String(d.getElementById("zian-theme-list").children.length));
+		check("每行带论文数", /98 篇/.test(listTextOf(d)), listTextOf(d).slice(0, 160));
+		check("有报告的行显示体量（k）、没有报告的行写「无报告」",
+			/listTextOf/.test("x") || (listTextOf(d).indexOf("无报告") >= 0 && listTextOf(d).indexOf("k") >= 0),
+			listTextOf(d).slice(0, 200));
+		const firstName = String(d.getElementById("zian-theme-list")
+			.children[0].children[0].textContent);
+		check("默认选中列表第一行",
+			d.getElementById("zian-theme-title").getAttribute("value").indexOf(firstName) > 0,
+			d.getElementById("zian-theme-title").getAttribute("value") + " vs " + firstName);
+
+		// 点"在线策略蒸馏"那一行
+		themeRow(d, "在线策略蒸馏").dispatch("click");
+		await new Promise((r) => setTimeout(r, 20));
+		check("点某一行会切换选中（标题跟着变）",
+			/在线策略蒸馏/.test(d.getElementById("zian-theme-title").getAttribute("value")),
+			d.getElementById("zian-theme-title").getAttribute("value"));
+		const bt = bodyTextOf(d);
+		check("右侧渲染了统计块（含数据项）", /结构化统计/.test(bt) && /Qwen2\.5-32B/.test(bt), bt.slice(0, 200));
+		check("右侧渲染了报告正文", /报告正文在此/.test(bt), bt.slice(0, 200));
+		check("关键词也显示出来", /关键词/.test(bt) && /GRPO/.test(bt), bt.slice(0, 160));
+
+		// 只有统计的主题
+		themeRow(d, "只有统计的主题").dispatch("click");
+		await new Promise((r) => setTimeout(r, 20));
+		const bt2 = bodyTextOf(d);
+		check("没有报告时显示统计并明确提示", /MATH/.test(bt2) && /还没有调研报告/.test(bt2), bt2.slice(0, 200));
+
+		// 什么都没有的主题
+		themeRow(d, "什么都没有的主题").dispatch("click");
+		await new Promise((r) => setTimeout(r, 20));
+		check("什么都没有的主题给出可执行提示",
+			/还没有调研报告与统计/.test(bodyTextOf(d)), bodyTextOf(d).slice(0, 220));
+	}
+
+	console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来后仍然可用");
+	{
+		const { d, w } = mkWin();
+		await UI.toggleThemeView(zian, w);   // 打开并渲染
+		check("点主题趋势按钮会展开视图", !d.getElementById("zian-theme-view").hasAttribute("hidden"));
+
+		themeRow(d, "在线策略蒸馏").dispatch("click");
+		await new Promise((r) => setTimeout(r, 20));
+		const cur = UI.currentMarkdown();
+		check("能取出当前主题的 markdown（主题名 + 统计 + 报告）",
+			!!cur && cur.md.indexOf("# 在线策略蒸馏") === 0
+			&& /## 结构化统计/.test(cur.md) && /报告正文在此/.test(cur.md),
+			cur ? cur.md.slice(0, 120) : "null");
+		clipboard.length = 0;
+		UI.copyReport(zian, w);
+		eq(clipboard.length, 1, "复制了一次到剪贴板");
+		check("剪贴板内容就是那份 markdown", clipboard[0] === cur.md);
+		check("状态行说明复制了什么",
+			/已复制/.test(d.getElementById("zian-theme-status").getAttribute("value"))
+			&& /在线策略蒸馏/.test(d.getElementById("zian-theme-status").getAttribute("value")),
+			d.getElementById("zian-theme-status").getAttribute("value"));
+
+		exported = null;
+		UI.exportReport(zian, w);
+		check("导出的文件落在 profile 目录、文件名带主题名",
+			!!exported && exported.path.indexOf("zian-theme-在线策略蒸馏.md") > 0,
+			exported ? exported.path : "null");
+		check("导出内容与复制内容一致", !!exported && exported.text === cur.md);
+
+		themeRow(d, "什么都没有的主题").dispatch("click");
+		await new Promise((r) => setTimeout(r, 20));
+		clipboard.length = 0;
+		exported = null;
+		UI.copyReport(zian, w);
+		check("没有内容时不会往剪贴板塞东西", clipboard.length === 0, String(clipboard.length));
+		check("复制时状态行如实说没有内容",
+			/没有可复制的内容/.test(d.getElementById("zian-theme-status").getAttribute("value")),
+			d.getElementById("zian-theme-status").getAttribute("value"));
+		UI.exportReport(zian, w);
+		check("没有内容时不会导出文件", exported === null);
+		check("导出时状态行如实说没有内容",
+			/没有可导出的内容/.test(d.getElementById("zian-theme-status").getAttribute("value")),
+			d.getElementById("zian-theme-status").getAttribute("value"));
+
+		await UI.toggleThemeView(zian, w);
+		check("再点一次按钮会收起视图", d.getElementById("zian-theme-view").hasAttribute("hidden"));
+	}
+
+
+	console.log("\n9) 生成报告 / 重算统计（假 agent，不真的调 cbc）");
+	{
+		const doc4 = makeDoc();
+		const bar4 = makeEl("hbox");
+		doc4._register("zotero-items-toolbar", bar4);
+		bar4.appendChild(makeEl("spacer"));
+		const c4 = makeEl("vbox");
+		doc4._register("zotero-items-pane-container", c4);
+		const ip4 = makeEl("hbox");
+		doc4._register("zotero-items-pane", ip4);
+		c4.appendChild(makeEl("toolbar"));
+		c4.appendChild(ip4);
+		const win4 = { document: doc4 };
+		UI.install(zian, win4);
+
+		// 没有 agent：应弹提示而不是静默失败
+		zian.agent = null;
+		alerted = [];
+		await UI.generateReport(zian, win4);
+		check("AI 通道缺失时提示用户（不静默）", alerted.length === 1 && /AI 通道未加载/.test(alerted[0]),
+			JSON.stringify(alerted));
+
+		let genCalled = 0;
+		let statsCalled = 0;
+		zian.agent = {
+			startTicker: () => ({ stop: () => 7, say: () => {} }),
+			generateThemeReport: async (z, theme, o) => {
+				genCalled++;
+				if (o && o.onProgress) { o.onProgress("已提交给 cbc，已 5 秒…"); }
+				return { ok: true, report: "x".repeat(700), secs: 250, papers: 98 };
+			},
+			refreshThemeStats: async () => {
+				statsCalled++;
+				return { ok: true, stats: { papers: 98, withSummary: 90, withExtract: 88 } };
+			},
+		};
+		confirmed = true;
+		await UI.toggleThemeView(zian, win4);   // 打开并渲染，_selected = 第一个主题
+		alerted = [];
+		await UI.generateReport(zian, win4);
+		eq(genCalled, 1, "确实调了一次生成（走 cbc）");
+		const st = doc4.getElementById("zian-theme-status").getAttribute("value");
+		check("状态行给出结果（字符数/耗时/覆盖篇数）",
+			/报告已生成/.test(st) && /700 字符/.test(st) && /\d+ 秒/.test(st) && /98 篇/.test(st), st);
+
+		// 取消确认 → 什么都不做
+		genCalled = 0;
+		confirmed = false;
+		await UI.generateReport(zian, win4);
+		eq(genCalled, 0, "用户在确认框选取消 → 不调用 cbc（不白花额度）");
+
+		confirmed = true;
+		await UI.recomputeStats(zian, win4);
+		eq(statsCalled, 1, "重算统计调了一次本地聚合");
+		check("状态行说明这是本地聚合、没调模型",
+			/本地聚合/.test(doc4.getElementById("zian-theme-status").getAttribute("value")),
+			doc4.getElementById("zian-theme-status").getAttribute("value"));
+	}
 
 	console.log("\n6) 卸载把插进去的东西都拆掉");
 	UI.uninstall(zian, win);
