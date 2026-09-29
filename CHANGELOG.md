@@ -1,5 +1,45 @@
 # 变更记录
 
+## 2026-09-29: Zotero 插件 v0.23.0 —— 模型/推理强度做成下拉可选 + 「测试当前设置」按钮（已实机验证生效）
+
+用户要求：「要不 effort 和 model 也在对应的设置中可以选择吧 / 你帮我测试一下」。
+
+### 设置里改成"可选"
+- **模型**：文本框 → **下拉**，候选来自 `cbc --help` 里 `--model` 的 "Currently supported"
+  （实测本机 2.158.0 共 **17 个**：deepseek-v4.1-flash / deepseek-v4-pro / hy4-preview / hy3 /
+  hy3-x / glm-5.3 / glm-5.3-flash / glm-5.3-flashx / glm-5.2 / glm-5.1 / glm-5v-turbo /
+  minimax-m3-pay / minimax-m2.7 / kimi-k3-2 / kimi-k2.8-preview / kimi-k2.7 / kimi-k2.6），
+  外加「其他（手动填写模型 ID）」与「不指定（用 cbc 自己的默认）」两项。
+- **推理强度**：7 档下拉（不指定 / minimal / low / medium / high / xhigh / max）。
+- 界面提示里带上实测数据（见下），避免"选哪个"只能靠猜。
+
+### 新增「测试当前模型与强度（1 次调用）」按钮
+点一下就用**当前设置**真跑一次最小调用（约 10~30 秒、**消耗 1 次额度**），把
+**实际生效的模型 + thinking tokens + api 耗时**显示在设置窗口里，并写进诊断。
+为什么需要：cbc 既不暴露"默认推理强度"，也不会主动告诉你它到底用了哪个模型 ——
+只有 `--output-format json` 的返回里有 `providerData.model` 与
+`rawUsage.completion_tokens_details.reasoning_tokens`。
+（同一个动作也有一次性开关 `onceProbeModel`，便于我这种没有 GUI 通道的场景。）
+
+### 实机验证（真机、走插件的完整链路，各 1 次调用）
+
+```text
+[模型自检] 设置=deepseek-v4.1-flash / 强度=（cbc 默认） → 实际模型=deepseek-v4.1-flash，
+          thinking=0 tokens，api=2460ms，总耗时 9s，回答="2"
+[模型自检] 设置=hy4-preview / 强度=max              → 实际模型=hy4-preview，
+          thinking=510 tokens，api=12596ms，总耗时 18s，回答="2"
+```
+
+→ 设置**确实生效**（换模型、加强度两件事都反映到了真实请求上）：
+`deepseek-v4.1-flash` 不思考、2.5 秒；`hy4-preview` + `max` 思考 510 tokens、12.6 秒（约 5 倍）。
+
+验证完已把用户层设置清掉，回到插件默认（`deepseek-v4.1-flash` / 不指定强度）。
+
+### 测试
+`ui_test` 121 → 126：模型必须是下拉且**候选正好 17 个**、留空项存在、「其他（手动填写）」出口存在、
+推理强度 7 档、以及「测试当前设置」按钮存在。
+`agent_test` 156：模型/强度参数抽成**唯一来源** `cbcModelArgs()`（正式调用与探针共用一份，避免两处走样）。
+
 ## 2026-09-29: Zotero 插件 v0.22.2 —— 默认改用 deepseek-v4.1-flash，模型与推理强度可在设置里调
 
 用户要求：「使用 deepseek-v4.1-flash，然后默认的推理强度是多少？你帮我测试一下吧」。

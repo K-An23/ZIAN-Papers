@@ -234,8 +234,23 @@ const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(
 | `total_cost_usd` 恒为 0 | 走的是用户 CodeBuddy 额度，不是按美元计费 |
 
 因此插件默认 `--model deepseek-v4.1-flash`（pref `cbcModel`），
-`--effort` 默认**不传**（pref `cbcEffort` 留空 = 用 cbc 默认）；两者都在设置里可改，
-调用日志里也会写"模型 X，推理强度 Y"。
+`--effort` 默认**不传**（pref `cbcEffort` 留空 = 用 cbc 默认）；两者都在设置里**下拉可选**
+（模型 17 个候选 + 「其他（手动填写）」+「不指定」，强度 7 档），调用日志里也会写
+"模型 X，推理强度 Y"。
+
+**改完怎么确认生效**：设置窗口里有「测试当前模型与强度（1 次调用）」按钮
+（等价动作：pref `onceProbeModel=true` 启动跑一次）。它用**当前设置**真跑一次最小调用，
+把"实际模型 + thinking tokens + api 耗时"打回界面与诊断。实机验证（2026-09-29）：
+
+```text
+[模型自检] 设置=deepseek-v4.1-flash / 强度=（cbc 默认） → 实际模型=deepseek-v4.1-flash，
+          thinking=0 tokens，api=2460ms，总耗时 9s，回答="2"
+[模型自检] 设置=hy4-preview / 强度=max              → 实际模型=hy4-preview，
+          thinking=510 tokens，api=12596ms，总耗时 18s，回答="2"
+```
+
+参数只有一个来源：`ZIANAgent.cbcModelArgs(zian)` —— 正式调用与探针共用，
+**别在别处再拼一遍**（两处走样就会出现"设置改了但实际没变"这种最难查的问题）。
 
 **想自己复现这套测量**：`zotero-plugin-zian/.probe-omni/probe-model-effort2.py`（模型识别）
 与 `probe-effort.py` / `probe-effort2.py`（推理强度对比），都用 `--output-format json`
