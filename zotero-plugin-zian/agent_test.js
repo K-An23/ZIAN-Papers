@@ -829,6 +829,34 @@ function goodSummary() {
 			JSON.stringify(sections.filter((h) => summarySys.indexOf(h) < 0)));
 		check("EXTRACT 协议写在总结提示词里（结构化抽取靠它）",
 			grab("ZIAN_AGENT_SUMMARY_SYS").indexOf("<<<EXTRACT>>>") >= 0);
+		/*
+		 * 详细版提示词（v0.23.5）：用户要求"按原来的提示词中的详细要求改默认提示词，
+		 * 格式要求可以保留"。这里把**详细要求的要点**逐条钉住 —— 以后谁再动提示词，
+		 * 只要把这些实质性要求删掉就会红，而不是等到总结质量下降才发现。
+		 */
+		const themeSys = evalSys("ZIAN_AGENT_THEME_SYS");
+		check("单篇提示词给八节都写了写作指导（第 1~8 节各一条）",
+			[1, 2, 3, 4, 5, 6, 7, 8].every((n) => summarySys.indexOf("第 " + n + " 节：") >= 0),
+			JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8].filter((n) => summarySys.indexOf("第 " + n + " 节：") < 0)));
+		check("单篇提示词保留了「细到能照着写」的硬要求（数据集列全/基线列全/第 8 节写完整）",
+			summarySys.indexOf("列出**所有**数据集名称") >= 0
+			&& summarySys.indexOf("列出**所有**基线") >= 0
+			&& summarySys.indexOf("**这一节必须写完整。**") >= 0);
+		check("单篇提示词的抽取规则仍然保守（只抽原文出现的名字 / 空数组是正确的）",
+			summarySys.indexOf("只抽**原文明确出现的名字**") >= 0
+			&& summarySys.indexOf("空数组") >= 0
+			&& summarySys.indexOf("同一个名字只算一次") >= 0);
+		check("主题提示词要求引用具体计数、并如实写「材料中无记录」",
+			themeSys.indexOf("**必须引用具体计数**") >= 0
+			&& themeSys.indexOf("材料中无记录") >= 0
+			&& themeSys.indexOf("不要") >= 0 && themeSys.indexOf("凑计数") >= 0);
+		check("主题提示词要求说明口径差异、且年份不足时不许编长期趋势",
+			themeSys.indexOf("说明口径差异") >= 0 && themeSys.indexOf("长期趋势") >= 0);
+		check("主题提示词有「代表性论文速查」一节且标明材料少时可省略",
+			themeSys.indexOf("## 六、代表性论文速查") >= 0 && themeSys.indexOf("可省略") >= 0);
+		check("主题提示词的写作要求仍在（具体可核对 / 避免空话 / 专有名词留英文 / 不输出思考过程）",
+			themeSys.indexOf("具体、可核对") >= 0 && themeSys.indexOf("避免空话") >= 0
+			&& themeSys.indexOf("保留英文原文") >= 0 && themeSys.indexOf("不要输出思考过程") >= 0);
 	}
 
 	console.log("\n11) keepPrompt：默认删临时提示词文件，开了就保留（让用户能核对「喂了什么」）");
