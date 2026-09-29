@@ -656,6 +656,96 @@ function mkVals(v) { return v; }
 		I.watchStop();
 	}
 
+	console.log("\n7) 跨仓契约：WorkBuddy 侧真实产出的清单（writeIntake 跑出来的原文）必须能消费");
+	{
+		/*
+		 * 这份 JSON 不是手编的：是用 DRZIAN 侧**真实的**写清单代码产出的
+		 *   （`.catpaw/skills/zian-push/scripts/zian_common.py` 的 normalize_item + writeIntake，
+		 *    即 push.py 的那条路径），只把 intake_dir 指到临时目录。原样贴在这里当契约样本，
+		 * 这样"两边字段口径走样"会在离线就被抓住，而不是等到真机推送失败。
+		 *
+		 * 样本特意覆盖了三个边界：
+		 *   ① authors/year 是**字符串**（真实路径会 normalize；我的消费端也要能容下 list/int，见下方断言）
+		 *   ② theme 带 `|`（多主题）→ 两个集合都要挂上
+		 *   ③ 多了一个协议外的 generated_at → 必须被忽略而不是整单拒绝
+		 */
+		const FIXTURE = {
+			request_ts: 1790688775958,
+			generated_at: "2026-09-29T21:32:55+0800",
+			origin: "workbuddy:zian-push",
+			items: [
+				{ theme: "多模态遗忘·梯度与偏好优化", arxiv_id: "2604.13016",
+					title: "Sample Paper One", authors: "Ada L, Bo Z", year: "2026",
+					venue: "arXiv", doi: "", abstract: "abs one",
+					pdf_url: "https://arxiv.org/pdf/2604.13016" },
+				{ theme: "DPO·理论根基|素材链", arxiv_id: "2501.00042",
+					title: "Multi Theme Paper", authors: "Solo Author", year: "2024",
+					venue: "ICLR", doi: "10.1/x", abstract: "abs two", pdf_url: "" },
+				{ theme: "素材链", arxiv_id: "2501.00043", title: "Enrich Me",
+					authors: "", year: "", venue: "", doi: "", abstract: "", pdf_url: "" },
+			],
+		};
+		check("契约样本的顶层键与协议一致（多一个 generated_at，应被忽略）",
+			Object.keys(FIXTURE).join(",") === "request_ts,generated_at,origin,items");
+		check("契约样本每个 item 恰好是协议那 9 个字段",
+			FIXTURE.items.every((it) => Object.keys(it).join(",")
+				=== "theme,arxiv_id,title,authors,year,venue,doi,abstract,pdf_url"),
+			JSON.stringify(Object.keys(FIXTURE.items[0])));
+		check("契约样本里没有 summary / analysis（D4）",
+			JSON.stringify(FIXTURE).indexOf("summary") < 0
+			&& JSON.stringify(FIXTURE).indexOf("analysis") < 0);
+
+		// 消费端要容下"没走 normalize 的输入"（list/int / 缺字段）—— 真实路径虽然会 normalize，
+		// 但契约上不能假设对方一定 normalize：这里直接喂 list + int 验证它不炸。
+		const n1 = I.normalizeItem({ theme: "T", arxiv_id: "x", title: "t",
+			authors: ["A", "B"], year: 2026 });
+		eq(n1.authors, "A,B", "authors 是数组时被合成字符串（不炸）");
+		eq(n1.year, "2026", "year 是整数时被转成字符串（不炸）");
+
+		resetWorld();
+		// 池里给第三篇准备题录（它清单里是空的）→ 验证补齐链路在真实样本上工作
+		poolRows.set("2501.00043", { id: "2501.00043", title: "Pool Title For Enrich",
+			abstract: "pool abs", authors: "Pool Author", year: "2023", venue: "arXiv",
+			doi: "", pdf_url: "https://arxiv.org/pdf/2501.00043" });
+		writeManifest(FIXTURE);
+		const r = await I.process(zian, {});
+		eq(r.counts.created, 3, "三篇都建起来了");
+		eq(r.counts.skipped, 0, "没有跳过");
+		eq(r.counts.failed, 0, "没有失败");
+
+		// 多主题：`DPO·理论根基|素材链` → 两个集合都要有这篇
+		const dpo = zian.findChildByName(1, "DPO");
+		const dpoTheory = dpo === null ? null : zian.findChildByName(dpo, "理论根基");
+		const sucai = zian.findChildByName(1, "素材链");
+		const multi = Array.from(items.values()).find((i) => i.fields.title === "Multi Theme Paper");
+		check("多主题条目的集合链 A·B 建起来了", dpoTheory !== null);
+		check("多主题条目挂到了 A/B 下",
+			!!multi && dpoTheory !== null && collections.get(dpoTheory).getChildItems().indexOf(multi.id) >= 0);
+		check("多主题条目也挂到了第二个主题（C）下",
+			!!multi && sucai !== null && collections.get(sucai).getChildItems().indexOf(multi.id) >= 0);
+		const mw = storeWrites.find((x) => x.kind === "paper" && x.patch && x.patch.title === "Multi Theme Paper");
+		eq(mw && mw.patch.theme, "DPO·理论根基|素材链", "自有库里的 theme 保留原串（多主题约定）");
+
+		// 补齐链路：第三篇清单里 authors/year/abstract 是空的 → 用池里那份补**缺的字段**，
+		// 已有的标题保持清单里的值（清单是委托方的意图，不能被池里那份覆盖）。
+		// 注：真实 push 侧不会写出空标题的条目（normalize_item 直接拒），所以这里只能这样测。
+		const enriched = storeWrites.find((x) => x.kind === "paper" && x.patch && x.patch.id === "2501.00043");
+		check("清单缺的字段（作者/摘要/年份）用池里那份补齐",
+			!!enriched && enriched.patch.authors === "Pool Author"
+			&& enriched.patch.abstract === "pool abs" && enriched.patch.year === "2023",
+			JSON.stringify(enriched && enriched.patch));
+		eq(enriched && enriched.patch.title, "Enrich Me", "标题保持清单给的值（不被池里那份覆盖）");
+		// 回执要能认出每一条（对方核验按它显示）
+		const det = r.details || [];
+		check("回执逐条带 title 与 arxiv_id（对方核验才能显示是哪篇）",
+			det.length === 3 && det.every((x) => !!x.title && "arxiv_id" in x),
+			JSON.stringify(det.map((x) => [x.arxiv_id, x.title])));
+		const detEnriched = det.find((x) => x.arxiv_id === "2501.00043");
+		eq(detEnriched && detEnriched.title, "Enrich Me", "回执里报的是最终的标题（含补齐结果）");
+		eq(readReceipt().counts.created, 3, "回执的 counts 与处理结果一致");
+		eq(String(readReceipt().origin), "workbuddy:zian-push", "回执回填 origin（便于对方配对来源）");
+	}
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {

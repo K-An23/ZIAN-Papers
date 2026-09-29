@@ -427,6 +427,17 @@ var ZIANIntake = {
 	SOURCE_TAG: "intake",
 
 	/**
+	 * 一个主题串 → 集合链清单。**多主题用 `|` 分隔**（插件既有约定，自有库里有 3 行这样的数据）：
+	 *   `A·B|C` → 要挂 [`A/B`, `C`] 两个集合。
+	 * 自有库里的 `theme` 字段仍写**原串**（与既有约定一致，不要自作主张拆开）。
+	 * WorkBuddy 侧目前每篇只给一个主题，但契约上这里必须容得下 `|`
+	 * （对方在交付报告里专门问过这一点）。
+	 */
+	themeList(theme) {
+		return String(theme || "").split("|").map((s) => s.trim()).filter(Boolean);
+	},
+
+	/**
 	 * 「已在库」也要保证它在**目标文件夹**下 —— 用户明确要的能力：
 	 * 「或者直接在已有的文件夹下进行对应的文献写入」。
 	 *
@@ -435,7 +446,8 @@ var ZIANIntake = {
 	 * 找不到条目对象就不动（不算失败，原因照旧报 skipped）。
 	 */
 	async ensureAttached(zian, ctx, it, itemKey, out) {
-		if (!it.theme || !ctx.colFor) {
+		const themes = this.themeList(it.theme);
+		if (!themes.length || !ctx.colFor) {
 			return;
 		}
 		let item = null;
@@ -458,17 +470,23 @@ var ZIANIntake = {
 		if (!item) {
 			return;
 		}
-		const colId = await ctx.colFor(it.theme);
-		if (!colId) {
-			return;
-		}
-		try {
-			if (await this.attachToCollection(zian, ctx, colId, item)) {
-				out.reason += "；已补挂到「" + it.theme + "」";
+		const attached = [];
+		for (const theme of themes) {
+			const colId = await ctx.colFor(theme);
+			if (!colId) {
+				continue;
+			}
+			try {
+				if (await this.attachToCollection(zian, ctx, colId, item)) {
+					attached.push(theme);
+				}
+			}
+			catch (e) {
+				out.reason += "；补挂「" + theme + "」失败：" + ((e && e.message) ? e.message : e);
 			}
 		}
-		catch (e) {
-			out.reason += "；补挂集合失败：" + ((e && e.message) ? e.message : e);
+		if (attached.length) {
+			out.reason += "；已补挂到「" + attached.join("」「") + "」";
 		}
 	},
 
@@ -545,13 +563,25 @@ var ZIANIntake = {
 			out.reason = "拿不到标题（清单没给，论文池与 arXiv 也没查到）—— 不建条目，避免建出无法辨认的条目";
 			return out;
 		}
+		// 回执里要带上**补齐之后**的标题与 id：WorkBuddy 侧的核验/汇报按它显示条目，
+		// 只给 reason 的话那边只能显示 "-"（对方在交付报告里专门提了这一点）。
+		out.title = it.title;
+		out.arxiv_id = it.arxivId || out.arxiv_id;
 
-		// 建条目 + 挂集合
-		let colId = null;
-		if (it.theme && ctx.colFor) {
-			colId = await ctx.colFor(it.theme);
-			if (!colId) {
-				out.reason = "主题文件夹没建起来（作用域根缺失？）";
+		// 建条目 + 挂集合（多主题 `A·B|C` → 每一段都挂）
+		const themes = this.themeList(it.theme);
+		const colIds = [];
+		for (const theme of themes) {
+			if (!ctx.colFor) {
+				break;
+			}
+			const colId = await ctx.colFor(theme);
+			if (colId) {
+				colIds.push(colId);
+			}
+			else {
+				out.reason = (out.reason ? out.reason + "；" : "")
+					+ "主题「" + theme + "」的文件夹没建起来（作用域根缺失？）";
 			}
 		}
 		let item = null;
@@ -563,7 +593,7 @@ var ZIANIntake = {
 			return out;
 		}
 		out.item_key = item.key;
-		if (colId) {
+		for (const colId of colIds) {
 			try {
 				await this.attachToCollection(zian, ctx, colId, item);
 			}
