@@ -537,6 +537,15 @@ function mkVals(v) { return v; }
 		eq(r2.counts.created, 0, "短路时不建条目");
 		const metaTs = await store.getMeta("intake_last_ts");
 		eq(String(metaTs), "1759163000000", "request_ts 记进了自有库 meta（便于排查）");
+
+		// 模拟"插件重启"：内存里的 _lastTs 清空，但 meta 里记着 → 不该重复处理
+		const writesBefore = storeWrites.length;
+		I._lastTs = null;
+		const r3 = await I.process(zian, {});
+		check("重启后第一次扫描也会短路（读自有库 meta，不白跑一遍）",
+			r3.ok === true && String(r3.reason).indexOf("本次会话之前已处理过") >= 0,
+			JSON.stringify(r3.reason));
+		eq(storeWrites.length, writesBefore, "短路时不写自有库");
 	}
 
 	/* ------------------------------------------------------------ 4. 元数据补齐 */
@@ -604,6 +613,14 @@ function mkVals(v) { return v; }
 			ioLog.some((l) => l.indexOf("move:") === 0 && l.indexOf("原子写测试.json") >= 0),
 			JSON.stringify(ioLog));
 		fs.rmSync(target, { force: true });
+
+		// 回执要写到一个**还不存在**的目录里时，也必须自己建目录 ——
+		// 少了这一步，表现就是"推送成功但没有回执"，而对方只认回执 ⇒ 判定失败。
+		const deepDir = path.join(TMP, "还不存在的目录", "更深");
+		const deepPath = path.join(deepDir, "zian-intake-result.json");
+		const w2 = await I.writeAtomic(deepPath, "{\"ok\":true}\n");
+		check("目标目录不存在时会自己建目录（否则永远没有回执）", w2.ok === true, JSON.stringify(w2));
+		check("深层路径的文件真的写出来了", fs.existsSync(deepPath));
 	}
 
 	/* ------------------------------------------------------------ 6. 轮询 */

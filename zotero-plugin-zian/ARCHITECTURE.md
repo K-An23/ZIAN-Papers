@@ -652,10 +652,22 @@ arXiv 限流与大量磁盘写入。
 留空则用 `<数据目录>/zian/zian-intake.json`）。手动入口：工具菜单
 「ZIAN：处理推送清单（WorkBuddy 推送）」。
 
-离线测试 `intake_test.js`（74 项）：三级查重、幂等、集合链、主题行只登记不写报告、
+离线测试 `intake_test.js`（78 项）：三级查重、幂等、集合链、主题行只登记不写报告、
 元数据补齐链路（清单 → 池 → arXiv → 都没有就判失败且不建条目）、回执内容、原子写、
 轮询注册与 mtime 判定。**其中一条断言专门证明"假 store 与真 store 同语义"**
 （未知字段必须抛，与 `zian-store.js` 一致）—— 这个仓库吃过两次"桩件比真实现宽松"的亏。
+
+**依赖的 API 都有本机凭据**（照 `apiSelfCheck` 的规矩：桩件只能实现核对过真实存在的 API）。
+在装的 Zotero 10.0.3（`F:\Zotero\omni.ja` 与 `F:\Zotero\app\omni.ja`）里逐个找到调用点：
+
+| 依赖 | 凭据（本机自带代码里的调用点） |
+|---|---|
+| `Zotero.Items.getByLibraryAndKey(libID, key)` | `chrome/content/zotero/.../relatedBox.js:238`、`noteEditor.js:283` 等 |
+| `item.setCreators([{creatorType, name}])` | `xpcom/data/item.js:5769`、`renameFiles.mjs:264` |
+| `collection.addItem(id)` + `saveTx()` | `zoteroPane.js:1462`（`ref.addItem(itemID)`）；插件自身的 `mirrorPapersToZotero` 已用此路建过 1000+ 条目 |
+| `IOUtils.move(` / `IOUtils.stat(` / `IOUtils.remove(` / `IOUtils.makeDirectory(` | `modules/DownloadCore.sys.mjs:727`、`modules/osfile.mjs:139`、`chrome/content/scaffold/translators.js:36` 等 |
+| `(await IOUtils.stat(p)).lastModified` 的返回形状 | `scaffold/translators.js`（`fmtime = (await IOUtils.stat(entry.path)).lastModified`）、`crashes.js` 同款用法 |
+| `preprint` 条目类型 | `lib/zoteroTypeSchemaData.js`（类型表里有 `preprint`） |
 
 ## 1. 三个决定性事实（实测，不是推测）
 

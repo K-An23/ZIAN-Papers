@@ -106,6 +106,16 @@ var ZIANIntake = {
 	/** 写文件：先写临时文件再搬过去，避免对方读到半个文件（清单与回执都走这里） */
 	async writeAtomic(path, text) {
 		const tmp = path + ".tmp-" + Date.now();
+		// 父目录可能还不存在（pref 可以指到任意路径；WorkBuddy 那边目录是它自己建的，
+		// 但回执是我们写的，所以这里必须自己保证目录在）——少了这一步会表现为
+		// "推送成功但没有回执"，而那正是对方判定失败的理由。
+		try {
+			const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+			if (cut > 0) {
+				await IOUtils.makeDirectory(path.slice(0, cut), { ignoreExisting: true, createAncestors: true });
+			}
+		}
+		catch (e) {}
 		let wrote = false;
 		try {
 			Zotero.File.putContents(Zotero.File.pathToFile(tmp), text);
@@ -592,17 +602,23 @@ var ZIANIntake = {
 	/** 登记主题行（**不写 analysis_md**）：source=intake + 当前篇数 */
 	async registerThemes(zian, themes) {
 		const done = [];
+		if (!themes.length) {
+			return done;
+		}
+		// 篇数只查一次（countByTheme 是全表聚合；每个主题查一遍纯属浪费）
+		let counts = null;
+		try {
+			counts = await zian.store.countByTheme();
+		}
+		catch (e) {
+			counts = null;
+		}
 		for (const theme of themes) {
 			if (!theme) {
 				continue;
 			}
 			try {
-				let n = null;
-				try {
-					const counts = await zian.store.countByTheme();
-					n = counts.has(theme) ? counts.get(theme) : null;
-				}
-				catch (e) {}
+				const n = (counts && counts.has(theme)) ? counts.get(theme) : null;
 				const patch = { source: "intake" };
 				if (n !== null) {
 					patch.paperCount = n;
@@ -667,6 +683,21 @@ var ZIANIntake = {
 			out.ok = true;
 			out.reason = "这份清单（request_ts=" + ts + "）已经处理过，未重复处理";
 			return out;
+		}
+		// 重启后第一次扫描：内存里的 _lastTs 是空的，但自有库 meta 里记着上次处理的是哪一份。
+		// 不读它的话，插件每次重启都会把最后那份清单再走一遍（幂等所以不会建重复条目，
+		// 但白跑一遍、还会覆盖回执的时间戳）。
+		if (!o.force && this._lastTs === null) {
+			try {
+				const last = await zian.store.getMeta("intake_last_ts");
+				if (last !== null && last !== undefined && String(last) === ts) {
+					this._lastTs = ts;
+					out.ok = true;
+					out.reason = "这份清单（request_ts=" + ts + "）在本次会话之前已处理过（自有库 meta 记着），未重复处理";
+					return out;
+				}
+			}
+			catch (e) {}
 		}
 
 		zian.d("[intake] 开始处理清单：" + manPath + "，request_ts=" + ts
