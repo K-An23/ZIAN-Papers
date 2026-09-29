@@ -223,6 +223,24 @@ const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(
 **中转副本不是"最终那份"**：正式那份是 `importFromFile` 复制进 Zotero storage 的附件
 （永久保留、论文下可见），中转副本在附件确认存在后才删。
 
+#### 模型与推理强度：实测数据（v0.22.2）
+
+| 事实 | 证据 |
+|---|---|
+| cbc 不指定 `--model` 时用 **`hy4-preview-f`** | 加 `--output-format json` 后，返回数组里 assistant 消息的 `providerData.model` |
+| **默认推理强度没有官方值**，只能实测 | 同一道小题，`reasoning_tokens`：默认 147/580/177、minimal 233/184、high 290、max 558 → 默认与 minimal 同档但方差极大，只有 max 稳定变慢 |
+| **`deepseek-v4.1-flash` 快约 3 倍**、思考少一个量级 | api 2.9 s vs hy4 的 8.4~11.4 s；reasoning_tokens 57 vs 147~580；且它理会 `--effort`（max→109） |
+| 每次调用有约 **6.4k 输入 token** 的固定开销 | 返回 JSON 的 `usage.input_tokens`（cbc 自身的基础提示词，与我们塞的素材无关） |
+| `total_cost_usd` 恒为 0 | 走的是用户 CodeBuddy 额度，不是按美元计费 |
+
+因此插件默认 `--model deepseek-v4.1-flash`（pref `cbcModel`），
+`--effort` 默认**不传**（pref `cbcEffort` 留空 = 用 cbc 默认）；两者都在设置里可改，
+调用日志里也会写"模型 X，推理强度 Y"。
+
+**想自己复现这套测量**：`zotero-plugin-zian/.probe-omni/probe-model-effort2.py`（模型识别）
+与 `probe-effort.py` / `probe-effort2.py`（推理强度对比），都用 `--output-format json`
+把结果存盘，零额度复查。
+
 #### cbc 的完整经验已沉淀到知识库
 
 本文件只留结论要点；**可复用的一手经验**（零额度自检三步、延迟与并行的实测数据、
