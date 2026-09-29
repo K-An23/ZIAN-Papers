@@ -900,6 +900,24 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 	check("ZIANUI.install 进入时就记日志（能分辨「没被调用」与「调用后失败」）",
 		/ZIANUI\.install 进入/.test(uiSrc));
 
+
+	console.log("\n12) 设置窗口：提示词与并行数可配置（源码级契约）");
+	{
+		const prefsSrc = fs.readFileSync(path.join(__dirname, "chrome", "content", "prefs.xhtml"), "utf8");
+		check("有「单篇总结提示词」输入框", /id="summaryPrompt"/.test(prefsSrc));
+		check("有「主题趋势提示词」输入框", /id="themePrompt"/.test(prefsSrc));
+		check("有「总结并行数」输入框", /id="batchParallel"/.test(prefsSrc));
+		check("保存时写进 pref（留空 = 回落内置默认）",
+			/this\.set\("summaryPrompt"/.test(prefsSrc) && /this\.set\("themePrompt"/.test(prefsSrc));
+		check("并行数被夹在 1~10（太高会一起排队/限流反而更慢）",
+			/if \(!?\(?par >= 1\)?\) par = 4;/.test(prefsSrc) && /if \(par > 10\) par = 10;/.test(prefsSrc),
+			"");
+		check("有「填入内置默认」与「清空」按钮",
+			/btnFillSummary/.test(prefsSrc) && /btnClearSummary/.test(prefsSrc));
+		check("缺小节时给出可执行的提示（自定义提示词最容易踩的坑）",
+			/个小节标题/.test(prefsSrc) && /<<<EXTRACT>>>/.test(prefsSrc));
+	}
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {

@@ -8,8 +8,14 @@ pref("extensions.zian.scopeEnabled", true);
 pref("extensions.zian.scopeCollectionName", "ZIAN-Papers");
 pref("extensions.zian.themePathMode", "relative");
 pref("extensions.zian.mathMode", "native");
-// 批量 AI 总结的并行数（走 cbc 时同时跑几个进程；上限 10，太高会一起撞限流反而更慢）
+// 批量 AI 总结的并行数（走 cbc 时同时跑几个进程；上限 10，太高会一起排队/撞限流反而更慢）
 pref("extensions.zian.batchParallel", 4);
+// AI 系统提示词：留空 = 用代码里的内置默认（设置窗口里可以「填入内置默认」再改）。
+// 改这里等同于在「ZIAN：设置 → AI 提示词」里改（同一批 pref）。
+pref("extensions.zian.summaryPrompt", "");
+pref("extensions.zian.themePrompt", "");
+// 保留每次调用发给 cbc 的完整提示词文件（含论文全文，默认关；排查时才开）
+pref("extensions.zian.keepPrompt", false);
 // 外部检索/总结要拉起的进程。dbPath 那个库（论文池）只读，插件自己的数据在
 // <Zotero 数据目录>\zian\zian-store.sqlite（见 chrome/content/zian-store.js）。
 pref("extensions.zian.pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");

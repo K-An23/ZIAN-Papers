@@ -76,6 +76,52 @@
       </html:fieldset>
 
       <html:fieldset>
+        <html:legend>AI 提示词（留空 = 用内置默认）</html:legend>
+        <html:div class="hint" style="margin-left:0">
+          这两份就是发给 cbc 的<b>系统提示词</b>；运行时还会在末尾接上素材（该论文的 PDF 全文 / 该主题的所有精读笔记）。
+          内置默认的原文在插件目录 <code>prompts/runtime-summary-prompt.txt</code> 与
+          <code>runtime-theme-prompt.txt</code>（与代码里的常量逐字一致，由测试锁住）。
+        </html:div>
+
+        <html:div class="row" style="align-items:flex-start">
+          <html:label for="summaryPrompt">单篇总结提示词</html:label>
+          <html:textarea id="summaryPrompt" rows="7" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
+        </html:div>
+        <html:div class="row" style="margin-left:140px">
+          <html:button type="button" id="btnFillSummary">填入内置默认</html:button>
+          <html:button type="button" id="btnClearSummary">清空（回到内置默认）</html:button>
+          <html:span class="hint" id="summaryPromptHint" style="margin:0"></html:span>
+        </html:div>
+        <html:div class="hint">⚠️ 校验要求<b>八个小节标题逐字出现</b>：<code>## 1. 问题与场景定义</code> …
+          <code>## 8. 评估指标与关键发现</code>，少了任何一节这篇就会被判不合格（两次重试都不行就不写库）。
+          另外末尾的机器可读抽取段（<code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</code>）也要留着，否则结构化统计会缺数据。</html:div>
+
+        <html:div class="row" style="align-items:flex-start">
+          <html:label for="themePrompt">主题趋势提示词</html:label>
+          <html:textarea id="themePrompt" rows="6" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
+        </html:div>
+        <html:div class="row" style="margin-left:140px">
+          <html:button type="button" id="btnFillTheme">填入内置默认</html:button>
+          <html:button type="button" id="btnClearTheme">清空（回到内置默认）</html:button>
+          <html:span class="hint" id="themePromptHint" style="margin:0"></html:span>
+        </html:div>
+      </html:fieldset>
+
+      <html:fieldset>
+        <html:legend>AI 并发</html:legend>
+        <html:div class="row">
+          <html:label for="batchParallel">总结并行数</html:label>
+          <html:input type="text" id="batchParallel" style="max-width:70px"/>
+          <html:span class="hint" style="margin:0">1 ~ 10，默认 4</html:span>
+        </html:div>
+        <html:div class="hint">每篇论文各自起一个 cbc 进程，所以是<b>真并行</b>：N 篇的总耗时 ≈ 最慢那一篇
+          （实测 3 篇并行 4 路共 520 秒，而三条单独耗时之和是 953 秒）。
+          代价与上限（都不是"无限"）：每个 cbc 都是一个 Node 进程（占内存/CPU）；
+          请求最终打到 CodeBuddy 服务端，**同时并发太高会一起排队或撞限流，反而更慢**；
+          并行数超过篇数没有意义。建议先按 4 用，觉得够快就别往上加。</html:div>
+      </html:fieldset>
+
+      <html:fieldset>
         <html:legend>笔记</html:legend>
         <html:div class="row">
           <html:label for="autoNote">自动写入子笔记</html:label>
@@ -223,9 +269,93 @@
       document.getElementById("scriptDir").value = this.get("scriptDir", "E:\\ZIAN-Papers-system\\zotero-plugin-zian");
       document.getElementById("noteMaxChars").value = String(this.get("noteMaxChars", 20000));
 
+      // 提示词：留空表示用内置默认；这里显示当前是"自定义"还是"内置默认"。
+      // ⚠️ 整段包 try/catch：这一段万一出错（例如某个控件没找到），**不能让设置窗口整个崩掉**
+      // —— 前面的数据/笔记等设置必须还能用。
+      try {
+        document.getElementById("summaryPrompt").value = this.get("summaryPrompt", "");
+        document.getElementById("themePrompt").value = this.get("themePrompt", "");
+        this.parallelPref = this.get("batchParallel", 4);
+        document.getElementById("batchParallel").value = String(this.parallelPref);
+        this.refreshPromptHints();
+      } catch (e) {
+        try {
+          document.getElementById("status").textContent = "提示词/并行数控件加载失败：" + e;
+        } catch (e2) {}
+      }
+
       var self = this;
       document.getElementById("btnSave").addEventListener("click", function () { self.save(); });
       document.getElementById("btnCancel").addEventListener("click", function () { window.close(); });
+      // 「填入内置默认」：把内置文本灌进输入框（用户在此基础上改，比从零写靠谱）
+      document.getElementById("btnFillSummary").addEventListener("click", function () {
+        document.getElementById("summaryPrompt").value = self.builtinPrompt("summary");
+        self.refreshPromptHints();
+      });
+      document.getElementById("btnFillTheme").addEventListener("click", function () {
+        document.getElementById("themePrompt").value = self.builtinPrompt("theme");
+        self.refreshPromptHints();
+      });
+      document.getElementById("btnClearSummary").addEventListener("click", function () {
+        document.getElementById("summaryPrompt").value = "";
+        self.refreshPromptHints();
+      });
+      document.getElementById("btnClearTheme").addEventListener("click", function () {
+        document.getElementById("themePrompt").value = "";
+        self.refreshPromptHints();
+      });
+      document.getElementById("summaryPrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+      document.getElementById("themePrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+    },
+
+    /** 内置提示词原文（拿不到插件对象时返回空串，UI 会提示） */
+    builtinPrompt: function (kind) {
+      var Z = this.zotero();
+      try {
+        if (Z && Z.ZIAN && Z.ZIAN.agent) {
+          return kind === "theme" ? String(Z.ZIAN.agent.THEME_SYS || "") : String(Z.ZIAN.agent.SUMMARY_SYS || "");
+        }
+      } catch (e) {}
+      return "";
+    },
+
+    /** 刷新"当前用哪一份 + 缺哪些小节"的提示（自定义提示词最容易踩的坑就在这） */
+    refreshPromptHints: function () {
+      var heads = [];
+      try {
+        var Z = this.zotero();
+        if (Z && Z.ZIAN && Z.ZIAN.agent && Z.ZIAN.agent.SECTIONS) {
+          heads = Z.ZIAN.agent.SECTIONS;
+        }
+      } catch (e) {}
+      var self = this;
+      var check = function (id, hintId, label, prefKey) {
+        var v = document.getElementById(id).value;
+        var el = document.getElementById(hintId);
+        if (!String(v).trim()) {
+          el.textContent = "当前：内置默认";
+          el.style.color = "#666";
+          return "";
+        }
+        var missing = [];
+        for (var i = 0; i < heads.length; i++) {
+          if (String(v).indexOf(heads[i]) < 0) missing.push(heads[i]);
+        }
+        var hasExtract = String(v).indexOf("<<<EXTRACT>>>") >= 0;
+        if (missing.length || !hasExtract) {
+          var parts = [];
+          if (missing.length) parts.push("缺 " + missing.length + " 个小节标题（" + missing[0] + " …）");
+          if (!hasExtract) parts.push("没有 <<<EXTRACT>>> 抽取段");
+          el.textContent = "当前：自定义（保存前请先补齐：" + parts.join("；") + "）";
+          el.style.color = "#b45309";
+          return prefKey;
+        }
+        el.textContent = "当前：自定义（" + String(v).length + " 字符，八节与抽取段齐全）";
+        el.style.color = "#0a7d28";
+        return prefKey;
+      };
+      this._customSummary = check("summaryPrompt", "summaryPromptHint", "单篇总结", "summaryPrompt");
+      this._customTheme = check("themePrompt", "themePromptHint", "主题趋势", "themePrompt");
     },
 
     save: function () {
@@ -241,13 +371,36 @@
       this.set("autoNote", document.getElementById("autoNote").checked);
       this.set("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
 
+      // 提示词：写进 pref（空串 = 回落到内置默认，这样"清空"就是真的回到默认）
+      try {
+        this.set("summaryPrompt", this.val("summaryPrompt"));
+        this.set("themePrompt", this.val("themePrompt"));
+        var par = parseInt(this.val("batchParallel"), 10);
+        if (!(par >= 1)) par = 4;
+        if (par > 10) par = 10;            // 上限 10：再高一起排队/限流反而更慢
+        this.set("batchParallel", par);
+        document.getElementById("batchParallel").value = String(par);
+      } catch (e) {
+        var par = this.parallelPref || 4;
+      }
+
       var Z = this.zotero();
       if (Z && Z.ZIAN) {
         try { Z.ZIAN._colIdx = null; } catch (e) {}
       }
-      document.getElementById("status").textContent = "已保存，切换条目后生效。";
+      // 自定义提示词缺小节时如实提示（仍然保存：用户可能就是想先存着再补）
+      var warn = "";
+      try {
+        this.refreshPromptHints();
+        var sHint = document.getElementById("summaryPromptHint").textContent || "";
+        var tHint = document.getElementById("themePromptHint").textContent || "";
+        if (sHint.indexOf("请先补齐") >= 0 || tHint.indexOf("请先补齐") >= 0) {
+          warn = " ⚠️ 提示词还缺小节/抽取段，补齐前这类任务会判不合格。";
+        }
+      } catch (e) {}
+      document.getElementById("status").textContent = "已保存（并行数 " + par + "），切换条目后生效。" + warn;
       var self = this;
-      setTimeout(function () { window.close(); }, 700);
+      setTimeout(function () { window.close(); }, warn ? 4000 : 700);
     }
   };
   ]]></html:script>

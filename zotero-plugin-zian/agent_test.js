@@ -167,6 +167,18 @@ function resetPdfBoard() {
 	pdfDownloadFail = null;
 }
 
+/**
+ * runCbc 会把系统提示词写进临时文件再交给 cbc —— 这里把那条写入记下来，
+ * 用来核对"真正发出去的是哪一份提示词"（不靠代码自述）。
+ */
+let sysFileBody = null;
+IOUtilsStub.writeUTF8 = async (p, s) => {
+	if (String(p).indexOf("summary-") >= 0 || String(p).indexOf("theme-") >= 0) {
+		sysFileBody = String(s);
+	}
+	fs.writeFileSync(p, s, "utf8");
+};
+
 const logs = [];
 const prefs = {};
 const sandbox = {
@@ -900,6 +912,70 @@ function goodSummary() {
 			String(dp).indexOf(DATA_DIR) === 0 && String(dp).indexOf("zian") > 0, dp);
 		check("拿不到数据目录时才退回 profile（不会直接失效）",
 			/externalPath\(name\)/.test(zianSrc) && /拿不到 Zotero 数据目录/.test(zianSrc));
+	}
+
+
+	console.log("\n14) 系统提示词可自定义（设置窗口里的 summaryPrompt / themePrompt）");
+	{
+		// 留空 → 内置默认
+		prefs.summaryPrompt = "";
+		let sys = A.systemPromptFor(zian, "summary");
+		check("留空时用内置默认", sys.custom === false && sys.source === "内置默认",
+			JSON.stringify(sys.source));
+		check("内置默认里含八个小节标题与 EXTRACT 协议",
+			A.SECTIONS.every((h) => sys.text.indexOf(h) >= 0)
+			&& sys.text.indexOf("<<<EXTRACT>>>") >= 0);
+		check("暴露了内置原文供设置窗口「填入内置默认」用",
+			String(A.SUMMARY_SYS).indexOf("## 1. 问题与场景定义") >= 0
+			&& String(A.THEME_SYS).indexOf("## 一、主题概览") >= 0);
+
+		// 填了 → 优先用自定义，并如实标注来源与 pref 键名
+		prefs.summaryPrompt = "这是我自定义的提示词。\n" + A.SECTIONS.join("\n")
+			+ "\n<<<EXTRACT>>>\n<<<END>>>";
+		sys = A.systemPromptFor(zian, "summary");
+		check("填了就优先用自定义的", sys.custom === true && /自定义/.test(sys.source),
+			JSON.stringify(sys.source));
+		check("来源里带 pref 键名（便于排查「改了没生效」）",
+			sys.source.indexOf("summaryPrompt") >= 0, sys.source);
+
+		// 主题报告是独立的一份
+		prefs.themePrompt = "自主题报告提示词";
+		const tsys = A.systemPromptFor(zian, "theme");
+		check("主题报告有独立的一份自定义提示词",
+			tsys.text === "自主题报告提示词" && tsys.prefKey === "themePrompt",
+			JSON.stringify(tsys));
+		prefs.themePrompt = "";
+
+		// 真发出去的是自定义那份（从临时提示词文件核对）
+		await S.upsertPaper("KEYMMMM12", { title: "提示词用例", id: "2501.00012", theme: "素材链" });
+		{
+			const att = mkPdfAttachment(9301, PDF_BODY);
+			const it = itemFor("KEYMMMM12", { attachments: [att.id] });
+			sysFileBody = null;
+			nextResult = { code: 0, out: goodSummary(), err: "" };
+			const r = await A.summarizePaper(zian, it, {});
+			check("自定义提示词下也能正常生成", r.ok === true, JSON.stringify(r && r.error));
+			check("临时文件里发出去的正是自定义提示词 + 素材",
+				!!sysFileBody && sysFileBody.indexOf("这是我自定义的提示词") === 0
+				&& sysFileBody.indexOf("完整正文内容") > 0,
+				String(sysFileBody).slice(0, 100));
+		}
+		prefs.summaryPrompt = "";
+
+		// 缺小节 → 错误要指明"是自定义提示词的问题"，并告诉怎么修
+		await S.upsertPaper("KEYNNNN13", { title: "缺节用例", id: "2501.00013", theme: "素材链" });
+		{
+			const att = mkPdfAttachment(9302, PDF_BODY);
+			const it = itemFor("KEYNNNN13", { attachments: [att.id] });
+			prefs.summaryPrompt = "我删掉了所有小节标题，只留一句话。";
+			nextResult = { code: 0, out: "## 1. 问题与场景定义\n只有一节。", err: "" };
+			const r = await A.summarizePaper(zian, it, {});
+			check("缺节时判失败", r.ok === false, JSON.stringify(r));
+			check("错误里指出是自定义提示词的问题并给出修法",
+				/自定义了总结提示词/.test(r.error || "") && /清空/.test(r.error || ""),
+				String(r.error).slice(0, 220));
+			prefs.summaryPrompt = "";
+		}
 	}
 
 	console.log("\n== 结果 ==");

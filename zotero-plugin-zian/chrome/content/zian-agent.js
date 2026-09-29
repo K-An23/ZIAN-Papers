@@ -120,6 +120,37 @@ const ZIAN_AGENT_THEME_SYS = `你是学术领域的调研分析助手。下面�
 var ZIANAgent = {
 	SECTIONS: ZIAN_AGENT_SECTIONS,
 
+	/** 内置的两条系统提示词也暴露出来：设置窗口要能"填入内置默认"，测试也要能比对 */
+	get SUMMARY_SYS() {
+		return ZIAN_AGENT_SUMMARY_SYS;
+	},
+	get THEME_SYS() {
+		return ZIAN_AGENT_THEME_SYS;
+	},
+
+	/**
+	 * 实际使用的系统提示词：**设置里填了就用它，留空回落到内置默认**。
+	 *
+	 * 偏好键：`extensions.zian.summaryPrompt`（单篇八点总结）/ `extensions.zian.themePrompt`（主题报告）。
+	 * 返回 {text, source}，source 会写进诊断 —— 用户改了提示词没生效时，一眼能看出用的是哪一份。
+	 */
+	systemPromptFor(zian, kind) {
+		const isTheme = (kind === "theme");
+		const prefKey = isTheme ? "themePrompt" : "summaryPrompt";
+		let custom = "";
+		try {
+			custom = String(zian.pref(prefKey, "") || "");
+		}
+		catch (e) {
+			custom = "";
+		}
+		const builtin = isTheme ? ZIAN_AGENT_THEME_SYS : ZIAN_AGENT_SUMMARY_SYS;
+		if (custom.trim()) {
+			return { text: custom, source: "自定义（设置里的 " + prefKey + "）", custom: true, prefKey: prefKey };
+		}
+		return { text: builtin, source: "内置默认", custom: false, prefKey: prefKey };
+	},
+
 	/* ------------------------------------------------------------ 输出解析 */
 
 	/**
@@ -991,6 +1022,8 @@ var ZIANAgent = {
 		const ticker = this.startTicker(o.onProgress, "已提交给 cbc");
 		let lastProblems = [];
 		try {
+			const sys = this.systemPromptFor(zian, "summary");
+			zian.d("[agent] 单篇总结用" + sys.source + "的系统提示词（" + sys.text.length + " 字符）");
 			for (let attempt = 1; attempt <= 2; attempt++) {
 				const user = attempt === 1
 					? "按系统提示词的要求，为素材里这篇论文输出八点总结与 EXTRACT JSON。"
@@ -998,7 +1031,7 @@ var ZIANAgent = {
 						+ "。请严格按系统提示词的格式**重新输出一遍完整内容**，"
 						+ "八个 `## N. 标题` 一个都不能少，末尾的 <<<EXTRACT>>> JSON 也要有。");
 				const r = await this.runCbc(zian, {
-					system: ZIAN_AGENT_SUMMARY_SYS + mat.text,
+					system: sys.text + mat.text,
 					user: user,
 					tag: "summary",
 					timeoutMs: o.timeoutMs || ZIAN_AGENT_TIMEOUT,
@@ -1062,10 +1095,17 @@ var ZIANAgent = {
 				zian.d("[agent] 第 " + attempt + " 次输出不合要求：" + fatal.join("；"));
 			}
 			ticker.stop();
+			// 自定义提示词最常见的坑：把八个小节标题删了/改了 → 每次都被"缺小节"拦下。
+			// 这里直接把原因指出来，别让用户对着"缺小节"猜。
+			const customHint = (sys.custom && lastProblems.some((p) => p.indexOf("缺少小节") === 0))
+				? "；提示：你在设置里自定义了总结提示词，但校验要求八个小节标题**逐字出现**"
+					+ "（## 1. 问题与场景定义 … ## 8. 评估指标与关键发现），"
+					+ "请补齐它们，或在设置里点「清空」回到内置默认"
+				: "";
 			return {
 				ok: false,
 				error: "cbc 两次输出都不合格式：" + lastProblems.join("；")
-					+ "（没有写库，避免把半截内容存进库）",
+					+ "（没有写库，避免把半截内容存进库）" + customHint,
 				problems: lastProblems, source: mat.source,
 			};
 		}
@@ -1091,9 +1131,11 @@ var ZIANAgent = {
 			};
 		}
 		const ticker = this.startTicker(o.onProgress, "已提交给 cbc");
+		const sys = this.systemPromptFor(zian, "theme");
+		zian.d("[agent] 主题报告用" + sys.source + "的系统提示词（" + sys.text.length + " 字符）");
 		try {
 			const r = await this.runCbc(zian, {
-				system: ZIAN_AGENT_THEME_SYS + mat.text,
+				system: sys.text + mat.text,
 				user: "按系统提示词的要求，为这个主题写一份调研报告（覆盖材料里的 "
 					+ mat.count + " 篇论文）。",
 				tag: "theme",
