@@ -124,19 +124,41 @@
       <html:fieldset>
         <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
         <html:div class="row">
-          <html:label for="cbcModel">模型</html:label>
-          <html:input type="text" id="cbcModel" list="cbcModelList"/>
-          <html:datalist id="cbcModelList">
-            <html:option value="deepseek-v4.1-flash"/>
-            <html:option value="hy4-preview"/>
-            <html:option value="hy3"/>
-            <html:option value="hy3-x"/>
-            <html:option value="glm-5.3"/>
-            <html:option value="glm-5.3-flash"/>
-          </html:datalist>
+          <html:label for="cbcModelSelect">模型</html:label>
+          <html:select id="cbcModelSelect">
+            <html:option value="deepseek-v4.1-flash">deepseek-v4.1-flash（默认，实测最快）</html:option>
+            <html:option value="hy4-preview">hy4-preview（实为 cbc 默认的 hy4-preview-f）</html:option>
+            <html:option value="deepseek-v4-pro">deepseek-v4-pro</html:option>
+            <html:option value="hy3">hy3</html:option>
+            <html:option value="hy3-x">hy3-x</html:option>
+            <html:option value="glm-5.3">glm-5.3</html:option>
+            <html:option value="glm-5.3-flash">glm-5.3-flash</html:option>
+            <html:option value="glm-5.3-flashx">glm-5.3-flashx</html:option>
+            <html:option value="glm-5.2">glm-5.2</html:option>
+            <html:option value="glm-5.1">glm-5.1</html:option>
+            <html:option value="glm-5v-turbo">glm-5v-turbo</html:option>
+            <html:option value="minimax-m3-pay">minimax-m3-pay</html:option>
+            <html:option value="minimax-m2.7">minimax-m2.7</html:option>
+            <html:option value="kimi-k3-2">kimi-k3-2</html:option>
+            <html:option value="kimi-k2.8-preview">kimi-k2.8-preview</html:option>
+            <html:option value="kimi-k2.7">kimi-k2.7</html:option>
+            <html:option value="kimi-k2.6">kimi-k2.6</html:option>
+            <html:option value="__custom__">其他（手动填写模型 ID）</html:option>
+            <html:option value="">不指定（用 cbc 自己的默认）</html:option>
+          </html:select>
+          <html:input type="text" id="cbcModelCustom" placeholder="模型 ID" style="display:none;max-width:220px"/>
         </html:div>
-        <html:div class="hint">留空 = 不传 <code>--model</code>，用 cbc 自己的默认（实测是
-          <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
+        <html:div class="row" style="margin-left:140px">
+          <html:button type="button" id="btnProbeModel">测试当前模型与强度（1 次调用）</html:button>
+          <html:span class="hint" id="probeResult" style="margin:0"></html:span>
+        </html:div>
+        <html:div class="hint">点这个按钮会用<b>当前设置真跑一次最小调用</b>（约 10~30 秒、消耗 1 次额度），
+          把"实际用的模型 + 思考 token 数 + api 耗时"显示出来并写进诊断 —— cbc 不会主动告诉你它用了哪个模型。
+          注意：它用的是<b>已保存</b>的设置，改完请先点「保存」再测。</html:div>
+
+        <html:div class="hint">候选列表来自 <code>cbc --help</code> 里 <code>--model</code> 的"Currently supported"
+          （实测本机 2.158.0 共 17 个）。选「不指定」就不传 <code>--model</code>，用 cbc 自己的默认
+          （实测是 <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
           <b>2.9 秒</b>、思考 57 tokens；而 hy4-preview-f 是 <b>8.4~11.4 秒</b>、思考 147~580 tokens
           → 快约 3 倍、思考少一个量级。（真实总结单篇仍按 3~10 分钟估。）</html:div>
 
@@ -319,7 +341,7 @@
         try {
           defModel = (Z && Z.ZIAN && Z.ZIAN.agent && Z.ZIAN.agent.DEFAULT_MODEL) || "deepseek-v4.1-flash";
         } catch (e) { defModel = "deepseek-v4.1-flash"; }
-        document.getElementById("cbcModel").value = this.get("cbcModel", defModel);
+        this.setModelUI(this.get("cbcModel", defModel));
         document.getElementById("cbcEffort").value = this.get("cbcEffort", "");
         this.refreshPromptHints();
       } catch (e) {
@@ -349,7 +371,75 @@
         self.refreshPromptHints();
       });
       document.getElementById("summaryPrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+      document.getElementById("cbcModelSelect").addEventListener("change", function () { self.syncModelCustom(); });
+      document.getElementById("btnProbeModel").addEventListener("click", function () { self.probeModel(); });
       document.getElementById("themePrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+    },
+
+    /** 测当前（已保存的）模型与推理强度：真跑一次最小调用，结果写进状态行 */
+    probeModel: async function () {
+      var el = document.getElementById("probeResult");
+      var Z = this.zotero();
+      if (!Z || !Z.ZIAN || !Z.ZIAN.probeModelSetup) {
+        el.textContent = "拿不到插件对象，无法测试。";
+        el.style.color = "#b45309";
+        return;
+      }
+      el.textContent = "正在测试（约 10~30 秒）…";
+      el.style.color = "#666";
+      try {
+        var r = await Z.ZIAN.probeModelSetup();
+        if (r.ok) {
+          el.textContent = "实际模型 " + r.model + "，thinking " + r.reasoningTokens
+            + " tokens，api " + r.apiMs + "ms，总 " + r.seconds + "s（回答：" + r.answer + "）";
+          el.style.color = "#0a7d28";
+        } else {
+          el.textContent = "测试失败（退出码 " + r.code + "）：" + String(r.stderr || "").slice(0, 160);
+          el.style.color = "#b91c1c";
+        }
+      } catch (e) {
+        el.textContent = "测试出错：" + e;
+        el.style.color = "#b91c1c";
+      }
+    },
+
+    /** 把模型值写进下拉：命中候选就选中它，没命中就切到"其他"并填进文本框 */
+    setModelUI: function (value) {
+      var v = String(value === undefined || value === null ? "" : value);
+      var sel = document.getElementById("cbcModelSelect");
+      var custom = document.getElementById("cbcModelCustom");
+      var found = false;
+      for (var i = 0; i < sel.options.length; i++) {
+        if (String(sel.options[i].value) === v && v !== "__custom__") { found = true; break; }
+      }
+      if (found) {
+        sel.value = v;
+        custom.value = "";
+      } else if (v) {
+        sel.value = "__custom__";
+        custom.value = v;
+      } else {
+        sel.value = "";
+        custom.value = "";
+      }
+      this.syncModelCustom();
+    },
+
+    /** 「其他（手动填写）」时显示文本框 */
+    syncModelCustom: function () {
+      var sel = document.getElementById("cbcModelSelect");
+      var custom = document.getElementById("cbcModelCustom");
+      custom.style.display = (sel.value === "__custom__") ? "" : "none";
+      if (sel.value === "__custom__") { custom.focus(); }
+    },
+
+    /** 从界面读出模型值（__custom__ → 文本框内容） */
+    readModel: function () {
+      var sel = document.getElementById("cbcModelSelect");
+      if (sel.value === "__custom__") {
+        return String(document.getElementById("cbcModelCustom").value || "").trim();
+      }
+      return String(sel.value || "").trim();
     },
 
     /** 内置提示词原文（拿不到插件对象时返回空串，UI 会提示） */
@@ -424,7 +514,7 @@
         if (par > 10) par = 10;            // 上限 10：再高一起排队/限流反而更慢
         this.set("batchParallel", par);
         document.getElementById("batchParallel").value = String(par);
-        this.set("cbcModel", this.val("cbcModel").trim());   // 留空 = 不传 --model
+        this.set("cbcModel", this.readModel());              // 留空 = 不传 --model
         this.set("cbcEffort", this.val("cbcEffort"));        // 留空 = 不传 --effort
       } catch (e) {
         var par = this.parallelPref || 4;

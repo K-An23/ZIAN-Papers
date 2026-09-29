@@ -131,6 +131,26 @@ const ZIAN_AGENT_THEME_SYS = `你是学术领域的调研分析助手。下面�
 var ZIANAgent = {
 	SECTIONS: ZIAN_AGENT_SECTIONS,
 
+	/**
+	 * 模型与推理强度的命令行参数（**唯一来源**：正式调用与"测当前设置"都走这里，避免两处走样）。
+	 * 留空 = 不传该参数（用 cbc 自己的默认）。
+	 */
+	cbcModelArgs(zian) {
+		const out = [];
+		try {
+			const model = String(zian.pref("cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
+			if (model) {
+				out.push("--model", model);
+			}
+			const effort = String(zian.pref("cbcEffort", "") || "").trim();
+			if (effort) {
+				out.push("--effort", effort);
+			}
+		}
+		catch (e) {}
+		return out;
+	},
+
 	/** 从参数里读回模型/强度（日志与设置窗口都要用，避免各写一遍） */
 	modelInArgs(args) {
 		const i = (args || []).indexOf("--model");
@@ -986,17 +1006,9 @@ var ZIANAgent = {
 			"--output-format", "text",
 		];
 		// 模型与推理强度可在设置里改（v0.22.2）。留空 = 不传该参数（用 cbc 自己的默认）。
-		try {
-			const model = String(zian.pref("cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
-			if (model) {
-				args.push("--model", model);
-			}
-			const effort = String(zian.pref("cbcEffort", "") || "").trim();
-			if (effort) {
-				args.push("--effort", effort);
-			}
+		for (const extra of this.cbcModelArgs(zian)) {
+			args.push(extra);
 		}
-		catch (e) {}
 		args.push("--system-prompt-file", sysFile);
 		args.push(String(o.user || "按系统提示词的要求输出。"));
 		this.lastArgs = args.slice();

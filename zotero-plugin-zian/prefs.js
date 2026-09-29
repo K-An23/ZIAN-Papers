@@ -20,6 +20,8 @@ pref("extensions.zian.keepPrompt", false);
 // 而 deepseek-v4.1-flash 快约 3 倍、思考少一个量级；effort 留空 = 用 cbc 自己的默认。
 pref("extensions.zian.cbcModel", "deepseek-v4.1-flash");
 pref("extensions.zian.cbcEffort", "");
+// 一次性开关：onceProbeModel=true 时启动后用当前设置真跑一次最小调用（花 1 次额度），
+// 把"实际用的模型 + 思考 token 数"写进诊断。设置窗口里也有同名按钮。
 // 外部检索/总结要拉起的进程。dbPath 那个库（论文池）只读，插件自己的数据在
 // <Zotero 数据目录>\zian\zian-store.sqlite（见 chrome/content/zian-store.js）。
 pref("extensions.zian.pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");

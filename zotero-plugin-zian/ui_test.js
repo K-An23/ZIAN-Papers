@@ -914,6 +914,20 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 			"");
 		check("有「填入内置默认」与「清空」按钮",
 			/btnFillSummary/.test(prefsSrc) && /btnClearSummary/.test(prefsSrc));
+		// 模型与推理强度：都必须是**可选的下拉**（用户要求"在对应的设置中可以选择"）
+		check("模型是下拉选择（cbcModelSelect）且候选来自 cbc --help 的 17 个模型",
+			/id="cbcModelSelect"/.test(prefsSrc)
+			&& (prefsSrc.match(/<html:option value="(deepseek-v4\.1-flash|hy4-preview|deepseek-v4-pro|hy3|hy3-x|glm-5\.3|glm-5\.3-flash|glm-5\.3-flashx|glm-5\.2|glm-5\.1|glm-5v-turbo|minimax-m3-pay|minimax-m2\.7|kimi-k3-2|kimi-k2\.8-preview|kimi-k2\.7|kimi-k2\.6)"/g) || []).length === 17,
+			String((prefsSrc.match(/<html:option value="[^"]+"\/>/g) || []).length));
+		check("模型留空 = 不传 --model（下拉里有一项空值）",
+			/<html:option value="">不指定/.test(prefsSrc));
+		check("有「其他（手动填写）」出口", /__custom__/.test(prefsSrc) && /id="cbcModelCustom"/.test(prefsSrc));
+		check("推理强度是 7 档下拉（不指定 + 六档）",
+			["minimal", "low", "medium", "high", "xhigh", "max"].every((e) =>
+				prefsSrc.indexOf('value="' + e + '"') >= 0)
+			&& prefsSrc.indexOf('id="cbcEffort"') >= 0);
+		check("有「测试当前设置」按钮（1 次调用，能看到实际用了哪个模型）",
+			/btnProbeModel/.test(prefsSrc) && /probeModel/.test(prefsSrc));
 		check("缺小节时给出可执行的提示（自定义提示词最容易踩的坑）",
 			/个小节标题/.test(prefsSrc) && /<<<EXTRACT>>>/.test(prefsSrc));
 	}

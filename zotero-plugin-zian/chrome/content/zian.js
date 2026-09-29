@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-29-fp14";
+const BUILD_TAG = "2026-09-29-fp15";
 
 var ZIAN = {
 	id: null,
@@ -328,7 +328,12 @@ var ZIAN = {
 		this.runOneShot("onceTestCbc", 12000, "测试 cbc 通道（零额度）",
 			() => this.testCbcChannel());
 
-		// 5) 清理自己下载出来的重复 PDF 附件与中转副本（一次性；也可从工具菜单再点）。
+		// 5) 模型/推理强度自检（**会花 1 次额度**，约 10~30 秒）：
+		//    用当前设置真跑一次最小调用，把"实际用的模型 + 思考 token 数"写进诊断。
+		this.runOneShot("onceProbeModel", 14000, "测当前模型与推理强度（1 次调用）",
+			() => this.probeModelSetup());
+
+		// 6) 清理自己下载出来的重复 PDF 附件与中转副本（一次性；也可从工具菜单再点）。
 		//    为什么要做成动作：批量失败后没清理，用户实测发现 3 篇各挂了 2 份 PDF。
 		this.runOneShot("onceCleanupPdfDupes", 15000, "清理重复 PDF 与中转副本",
 			() => this.cleanupPdfDupes());
@@ -4499,6 +4504,101 @@ var ZIAN = {
 		}
 		catch (e) {}
 		return false;
+	},
+
+
+	/**
+	 * 「测试当前模型与推理强度」：用**当前设置**真跑一次最小调用（1 次额度，约 10~30 秒），
+	 * 把**实际生效的东西**写进诊断：真实模型名、思考 token 数、api 耗时、返回内容。
+	 *
+	 * 为什么值得有：cbc 不暴露"默认推理强度"，也不告诉你它到底用了哪个模型 ——
+	 * 只有 `--output-format json` 的返回里有 `providerData.model` 与
+	 * `rawUsage.completion_tokens_details.reasoning_tokens`。改完设置跑一次就能确认生效。
+	 */
+	async probeModelSetup() {
+		const agent = this.agent;
+		if (!agent) {
+			return { ok: false, error: "AI 通道未加载（zian-agent.js）" };
+		}
+		const cbc = this.cbcExe();
+		if (!(await this.fileExists(cbc))) {
+			return { ok: false, error: "找不到 cbc：" + cbc };
+		}
+		// 极小的系统提示词 + 极短提示：只为看"谁在回答、想了多少"
+		const dir = this.dataPath("tmp");
+		try {
+			await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+		}
+		catch (e) {}
+		const sysFile = this.joinPath(dir, "probe-" + Date.now() + ".txt");
+		try {
+			await IOUtils.writeUTF8(sysFile, "你是测试助手。严格按用户要求回答。\n");
+		}
+		catch (e) {
+			return { ok: false, error: "写探针提示词文件失败：" + e };
+		}
+		const extras = agent.cbcModelArgs(this);
+		const args = ["/c", cbc, "-p", "--tools=", "--max-turns", "1",
+			"--no-session-persistence", "--output-format", "json"].concat(extras)
+			.concat(["--system-prompt-file", sysFile, "只回复一个数字：1+1 等于几？"]);
+		const comspec = (function () {
+			try {
+				const e = Services.env.get("COMSPEC");
+				if (e) {
+					return e;
+				}
+			}
+			catch (err) {}
+			return "C:\\Windows\\System32\\cmd.exe";
+		})();
+		const t0 = Date.now();
+		let r = null;
+		try {
+			r = await this.runProcess(comspec, args, 300000);
+		}
+		catch (e) {
+			r = { code: -1, out: "", err: String(e) };
+		}
+		const secs = Math.round((Date.now() - t0) / 1000);
+		try {
+			await IOUtils.remove(sysFile);
+		}
+		catch (e) {}
+
+		// 解析返回的 JSON 数组，取出真实模型与思考 token 数
+		let info = { model: "", reasoningTokens: null, apiMs: null, answer: "" };
+		try {
+			const arr = JSON.parse(String(r.out || ""));
+			for (const el of (Array.isArray(arr) ? arr : [])) {
+				const pd = (el && el.providerData) || {};
+				if (pd.rawUsage) {
+					info.model = pd.model || info.model;
+					const det = pd.rawUsage.completion_tokens_details || {};
+					info.reasoningTokens = det.reasoning_tokens;
+				}
+				if (el && el.type === "result") {
+					info.apiMs = el.duration_api_ms;
+					info.answer = String(el.result || "").slice(0, 40);
+				}
+			}
+		}
+		catch (e) {
+			this.d("[模型自检] 返回不是 JSON，原文前 200 字：" + String(r.out || "").slice(0, 200));
+		}
+		const wantModel = agent.modelInArgs(args) || "（cbc 默认）";
+		const wantEffort = agent.effortInArgs(args) || "（cbc 默认）";
+		const ok = (r.code === 0) && !!info.model;
+		this.d("[模型自检] 设置=" + wantModel + " / 强度=" + wantEffort
+			+ " → 实际模型=" + (info.model || "?") + "，thinking=" + info.reasoningTokens
+			+ " tokens，api=" + info.apiMs + "ms，总耗时 " + secs + "s，回答="
+			+ JSON.stringify(info.answer));
+		if (!ok) {
+			this.d("[模型自检] 失败（退出码 " + r.code + "）："
+				+ String(r.err || "").slice(0, 300));
+		}
+		return { ok: ok, code: r.code, seconds: secs, wantModel: wantModel,
+			wantEffort: wantEffort, model: info.model, reasoningTokens: info.reasoningTokens,
+			apiMs: info.apiMs, answer: info.answer, stderr: String(r.err || "") };
 	},
 
 	/** Python 解释器：优先用配置里指定的（默认 anaconda 的 zian-papers 环境） */
