@@ -16,6 +16,10 @@ pref("extensions.zian.summaryPrompt", "");
 pref("extensions.zian.themePrompt", "");
 // 保留每次调用发给 cbc 的完整提示词文件（含论文全文，默认关；排查时才开）
 pref("extensions.zian.keepPrompt", false);
+// AI 模型与推理强度。实测（2026-09-29）：cbc 不指定 --model 时用 hy4-preview-f，
+// 而 deepseek-v4.1-flash 快约 3 倍、思考少一个量级；effort 留空 = 用 cbc 自己的默认。
+pref("extensions.zian.cbcModel", "deepseek-v4.1-flash");
+pref("extensions.zian.cbcEffort", "");
 // 外部检索/总结要拉起的进程。dbPath 那个库（论文池）只读，插件自己的数据在
 // <Zotero 数据目录>\zian\zian-store.sqlite（见 chrome/content/zian-store.js）。
 pref("extensions.zian.pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");

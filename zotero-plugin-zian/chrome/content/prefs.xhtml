@@ -122,6 +122,44 @@
       </html:fieldset>
 
       <html:fieldset>
+        <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
+        <html:div class="row">
+          <html:label for="cbcModel">模型</html:label>
+          <html:input type="text" id="cbcModel" list="cbcModelList"/>
+          <html:datalist id="cbcModelList">
+            <html:option value="deepseek-v4.1-flash"/>
+            <html:option value="hy4-preview"/>
+            <html:option value="hy3"/>
+            <html:option value="hy3-x"/>
+            <html:option value="glm-5.3"/>
+            <html:option value="glm-5.3-flash"/>
+          </html:datalist>
+        </html:div>
+        <html:div class="hint">留空 = 不传 <code>--model</code>，用 cbc 自己的默认（实测是
+          <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
+          <b>2.9 秒</b>、思考 57 tokens；而 hy4-preview-f 是 <b>8.4~11.4 秒</b>、思考 147~580 tokens
+          → 快约 3 倍、思考少一个量级。（真实总结单篇仍按 3~10 分钟估。）</html:div>
+
+        <html:div class="row">
+          <html:label for="cbcEffort">推理强度</html:label>
+          <html:select id="cbcEffort">
+            <html:option value="">不指定（用 cbc 默认）</html:option>
+            <html:option value="minimal">minimal（最省）</html:option>
+            <html:option value="low">low</html:option>
+            <html:option value="medium">medium</html:option>
+            <html:option value="high">high</html:option>
+            <html:option value="xhigh">xhigh</html:option>
+            <html:option value="max">max（最认真，明显更慢）</html:option>
+          </html:select>
+        </html:div>
+        <html:div class="hint">cbc <b>不暴露"默认推理强度"是多少</b>，只能实测：同一道鸡兔同笼题，
+          不指定时思考 147 / 580 / 177 tokens，<code>minimal</code> 是 233 / 184，
+          <code>high</code> 290，<code>max</code> 558 且耗时翻倍（29 秒 vs 12 秒）。
+          结论：<b>默认与 minimal 同档但方差极大</b>；只有 <code>max</code> 会稳定变慢。
+          想稳一点就显式选一个档位。</html:div>
+      </html:fieldset>
+
+      <html:fieldset>
         <html:legend>笔记</html:legend>
         <html:div class="row">
           <html:label for="autoNote">自动写入子笔记</html:label>
@@ -277,6 +315,12 @@
         document.getElementById("themePrompt").value = this.get("themePrompt", "");
         this.parallelPref = this.get("batchParallel", 4);
         document.getElementById("batchParallel").value = String(this.parallelPref);
+        var defModel = "";
+        try {
+          defModel = (Z && Z.ZIAN && Z.ZIAN.agent && Z.ZIAN.agent.DEFAULT_MODEL) || "deepseek-v4.1-flash";
+        } catch (e) { defModel = "deepseek-v4.1-flash"; }
+        document.getElementById("cbcModel").value = this.get("cbcModel", defModel);
+        document.getElementById("cbcEffort").value = this.get("cbcEffort", "");
         this.refreshPromptHints();
       } catch (e) {
         try {
@@ -380,6 +424,8 @@
         if (par > 10) par = 10;            // 上限 10：再高一起排队/限流反而更慢
         this.set("batchParallel", par);
         document.getElementById("batchParallel").value = String(par);
+        this.set("cbcModel", this.val("cbcModel").trim());   // 留空 = 不传 --model
+        this.set("cbcEffort", this.val("cbcEffort"));        // 留空 = 不传 --effort
       } catch (e) {
         var par = this.parallelPref || 4;
       }

@@ -978,6 +978,43 @@ function goodSummary() {
 		}
 	}
 
+
+	console.log("\n15) 模型与推理强度：命令行参数按设置拼（默认 deepseek-v4.1-flash）");
+	{
+		eq(A.DEFAULT_MODEL, "deepseek-v4.1-flash", "默认模型 = 实测更快的那一个");
+
+		// 默认：不带 pref → 用默认模型；effort 留空 → 不传
+		delete prefs.cbcModel;
+		delete prefs.cbcEffort;
+		nextResult = { code: 0, out: "x", err: "" };
+		await A.runCbc(zian, { system: "s", tag: "m1", user: "u" });
+		eq(A.modelInArgs(lastCall.args), "deepseek-v4.1-flash", "默认拼上 --model deepseek-v4.1-flash");
+		eq(A.effortInArgs(lastCall.args), "", "effort 留空时不传 --effort（用 cbc 自己的默认）");
+
+		// 设了 effort 才传
+		prefs.cbcEffort = "minimal";
+		await A.runCbc(zian, { system: "s", tag: "m2", user: "u" });
+		eq(A.effortInArgs(lastCall.args), "minimal", "设了 effort 就传 --effort minimal");
+
+		// 模型留空 = 不传 --model（回到 cbc 自己的默认 hy4-preview-f）
+		prefs.cbcModel = "";
+		await A.runCbc(zian, { system: "s", tag: "m3", user: "u" });
+		eq(A.modelInArgs(lastCall.args), "", "留空则不传 --model（用 cbc 默认）");
+		check("不传时参数里没有 --model 这两个元素",
+			lastCall.args.indexOf("--model") < 0, JSON.stringify(lastCall.args.slice(0, 12)));
+
+		// 诊断里要能看到用了哪个模型（用户排查"换模型没生效"）
+		prefs.cbcModel = "glm-5.3";
+		logs.length = 0;
+		nextResult = { code: 0, out: "x", err: "" };
+		await A.runCbc(zian, { system: "s", tag: "m4", user: "u" });
+		check("成功日志里写明模型与推理强度",
+			logs.some((l) => l.indexOf("模型 glm-5.3") >= 0 && l.indexOf("推理强度") >= 0),
+			JSON.stringify(logs.filter((l) => l.indexOf("cbc 返回") >= 0)));
+		delete prefs.cbcModel;
+		delete prefs.cbcEffort;
+	}
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {

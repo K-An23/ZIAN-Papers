@@ -63,6 +63,17 @@ const ZIAN_AGENT_TIMEOUT = 20 * 60 * 1000;
 /** 主题报告超时 */
 const ZIAN_AGENT_THEME_TIMEOUT = 45 * 60 * 1000;
 
+/**
+ * 默认模型。实测（2026-09-29，本机）：
+ *   · cbc **不指定 `--model`** 时用的是 `hy4-preview-f`（从 `--output-format json` 的
+ *     `providerData.model` 里读出来的），默认推理强度 CLI **不暴露**，
+ *     实测其思考量与 `--effort minimal` 同档但方差极大（同一题三次 147/580/177 thinking tokens）；
+ *   · `--model deepseek-v4.1-flash` 实测**快约 3 倍**（api 2.9s vs 8.4~11.4s）、
+ *     思考量少一个量级（reasoning_tokens 57 vs 147~580），且它理会 `--effort`（max → 109）。
+ * 所以插件默认用它；设置里可以改回别的模型。
+ */
+const ZIAN_AGENT_DEFAULT_MODEL = "deepseek-v4.1-flash";
+
 const ZIAN_AGENT_SUMMARY_SYS = `你是一篇学术论文的精读助手。下面给你一篇论文的素材，请严格依据原文信息生成审阅笔记。
 
 【硬性要求】
@@ -119,6 +130,19 @@ const ZIAN_AGENT_THEME_SYS = `你是学术领域的调研分析助手。下面�
 
 var ZIANAgent = {
 	SECTIONS: ZIAN_AGENT_SECTIONS,
+
+	/** 从参数里读回模型/强度（日志与设置窗口都要用，避免各写一遍） */
+	modelInArgs(args) {
+		const i = (args || []).indexOf("--model");
+		return (i >= 0 && args[i + 1]) ? String(args[i + 1]) : "";
+	},
+	effortInArgs(args) {
+		const i = (args || []).indexOf("--effort");
+		return (i >= 0 && args[i + 1]) ? String(args[i + 1]) : "";
+	},
+	get DEFAULT_MODEL() {
+		return ZIAN_AGENT_DEFAULT_MODEL;
+	},
 
 	/** 内置的两条系统提示词也暴露出来：设置窗口要能"填入内置默认"，测试也要能比对 */
 	get SUMMARY_SYS() {
@@ -960,9 +984,22 @@ var ZIANAgent = {
 			"--max-turns", "1",               // 只允许一轮，杜绝"先探索再答"
 			"--no-session-persistence",       // 不把这上千次调用写进用户会话历史
 			"--output-format", "text",
-			"--system-prompt-file", sysFile,
-			String(o.user || "按系统提示词的要求输出。"),
 		];
+		// 模型与推理强度可在设置里改（v0.22.2）。留空 = 不传该参数（用 cbc 自己的默认）。
+		try {
+			const model = String(zian.pref("cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
+			if (model) {
+				args.push("--model", model);
+			}
+			const effort = String(zian.pref("cbcEffort", "") || "").trim();
+			if (effort) {
+				args.push("--effort", effort);
+			}
+		}
+		catch (e) {}
+		args.push("--system-prompt-file", sysFile);
+		args.push(String(o.user || "按系统提示词的要求输出。"));
+		this.lastArgs = args.slice();
 		const t0 = Date.now();
 		const keep = this.keepPrompt(zian);
 		zian.d("[agent] 调用 cbc：" + cbc + " tag=" + (o.tag || "-")
@@ -997,7 +1034,9 @@ var ZIANAgent = {
 			}).join(" "));
 			return { ok: false, error: why, secs: secs };
 		}
-		zian.d("[agent] cbc 返回 " + String(r.out).length + " 字符，耗时 " + secs + "s");
+		zian.d("[agent] cbc 返回 " + String(r.out).length + " 字符，耗时 " + secs + "s"
+			+ "（模型 " + (this.modelInArgs(args) || "cbc 默认") + "，推理强度 "
+			+ (this.effortInArgs(args) || "cbc 默认") + "）");
 		return { ok: true, text: String(r.out), secs: secs };
 	},
 
