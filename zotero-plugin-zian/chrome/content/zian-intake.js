@@ -177,12 +177,26 @@ var ZIANIntake = {
 
 	/* ------------------------------------------------------------ 清单归一化 */
 
+	/**
+	 * arXiv id 归一化：去掉 `vN` 版本后缀。
+	 *
+	 * 为什么必须有（复核 WorkBuddy 侧代码时发现的**口径差异**）：对方 `norm_arxiv()` 会剥版本号，
+	 * 而这里原来按原样比对 —— 清单里写 `2401.00001v2`、自有库里存 `2401.00001` 时，
+	 * 第一级查重（arxiv_id）就会漏，接着只能靠标题兜底；标题再被改写过就会**重复建条目**。
+	 * 而且插件的身份标记是 `ZIAN:<id>`，`findZoteroItem` 按它精确匹配 ——
+	 * 带 vN 的标记与既有条目的标记对不上，下一次推送又会建一遍。
+	 * 池里的 id 实测也不带 vN（1054 行），所以剥掉后缀是与既有数据一致的写法。
+	 */
+	normArxivId(aid) {
+		return String(aid === undefined || aid === null ? "" : aid).trim().replace(/v\d+$/i, "");
+	},
+
 	/** 清单里的一条 → 内部对象（字段缺失一律留空，**绝不猜**） */
 	normalizeItem(raw) {
 		const s = (v) => String(v === undefined || v === null ? "" : v).trim();
 		const o = {
 			theme: s(raw.theme),
-			arxivId: s(raw.arxiv_id),
+			arxivId: this.normArxivId(s(raw.arxiv_id)),
 			title: s(raw.title),
 			authors: s(raw.authors),
 			year: s(raw.year),
@@ -215,7 +229,8 @@ var ZIANIntake = {
 			rows = [];
 		}
 		for (const r of rows) {
-			const aid = String(r.id || "").trim();
+			// 两边都按"剥掉 vN"的形态存/查，否则 `2401.00001v2` 与 `2401.00001` 会互相看不见
+			const aid = this.normArxivId(r.id);
 			if (aid && !byArxiv.has(aid)) {
 				byArxiv.set(aid, r);
 			}

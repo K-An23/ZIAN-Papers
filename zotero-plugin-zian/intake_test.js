@@ -753,6 +753,49 @@ function mkVals(v) { return v; }
 		eq(String(readReceipt().origin), "workbuddy:zian-push", "回执回填 origin（便于对方配对来源）");
 	}
 
+	console.log("\n8) arXiv id 版本后缀（vN）：两边口径必须一致，否则会重复建条目");
+	{
+		// 复核 WorkBuddy 侧代码时发现的差异：它的 norm_arxiv() 剥 vN，插件原来看原样。
+		// 场景：清单带 `2401.00001v2`、自有库存 `2401.00001`。
+		eq(I.normArxivId("2401.00001v2"), "2401.00001", "剥掉 vN 后缀");
+		eq(I.normArxivId(" cs/9901001V3 "), "cs/9901001", "老式 id 与大小写 V 也剥");
+		eq(I.normArxivId("2401.00001"), "2401.00001", "没有后缀时不动");
+
+		resetWorld();
+		await store.upsertPaper("K0000007", { id: "2401.00001", title: "Versioned Paper" });
+		writeManifest(manifestOf([
+			{ theme: "素材链", arxiv_id: "2401.00001v2", title: "Versioned Paper" },
+		], 1759163000006));
+		const r = await I.process(zian, {});
+		eq(r.counts.created, 0, "带 vN 的清单条目不会重复建（第一级查重命中）");
+		eq(r.counts.skipped, 1, "被跳过");
+		eq(items.size, 0, "库里没有新条目");
+
+		// 反向：清单不带 vN、自有库带 vN（历史数据可能有）→ 也要命中
+		resetWorld();
+		await store.upsertPaper("K0000008", { id: "2401.00002v1", title: "Legacy Versioned" });
+		writeManifest(manifestOf([
+			{ theme: "素材链", arxiv_id: "2401.00002", title: "Legacy Versioned" },
+		], 1759163000007));
+		const r2 = await I.process(zian, {});
+		eq(r2.counts.skipped, 1, "自有库那行带 vN 时也能命中（索引侧也归一化）");
+
+		// 真的新建时，写进 extra 的身份标记也不能带 vN（否则与既有条目对不上）
+		resetWorld();
+		writeManifest(manifestOf([
+			{ theme: "素材链", arxiv_id: "2401.00003v4", title: "Fresh Versioned" },
+		], 1759163000008));
+		const r3 = await I.process(zian, {});
+		eq(r3.counts.created, 1, "库里真没有时照常新建");
+		const fresh = Array.from(items.values()).find((i) => i.fields.title === "Fresh Versioned");
+		check("条目 extra 里的身份标记写的是剥掉 vN 的 id",
+			!!fresh && String(fresh.fields.extra).indexOf("ZIAN:2401.00003") >= 0
+			&& String(fresh.fields.extra).indexOf("v4") < 0,
+			fresh && fresh.fields.extra);
+		const w = storeWrites.find((x) => x.kind === "paper" && x.patch && x.patch.title === "Fresh Versioned");
+		eq(w && w.patch.id, "2401.00003", "自有库里的 arxiv_id 也不带 vN");
+	}
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {
