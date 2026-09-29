@@ -942,6 +942,23 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		check("按 value 显式选中项（setPickerVal → selectedItem），不靠 value 赋值",
 			/setPickerVal: function/.test(prefsSrc) && /el\.selectedItem = items\[i\]/.test(prefsSrc)
 			&& !/cbcModelSelect"\)\.value =/.test(prefsSrc));
+		// ⚠️ 弹出层必须自己铺不透明底。用户 2026-09-29 实测「弹出的字和页面其他的字混在一起」= 弹层透明：
+		// UA 表（xul.css）只给 menupopup 定位与顶层（position:fixed / -moz-top-layer / z-index），
+		// 外观在 **skin** 表（skin/classic/global/popup.css 的 menupopup::part(content)），
+		// 而 skin 表不会自动进插件窗口 → 弹层只剩一个透明的壳。所以这三条必须同时存在。
+		check("弹出层自己铺了不透明底（宿主 + ::part(content) + --panel-* 变量三保险）",
+			/menupopup \{[^}]*background-color: Menu/.test(prefsSrc)
+			&& /menupopup::part\(content\)/.test(prefsSrc)
+			&& /--panel-background: Menu/.test(prefsSrc));
+		// menulist 自己那张皮肤表用的是 var(--button-background-color)（本窗口未定义 → 透明），
+		// 所以收起状态的下拉也必须显式给底色，否则同样是"字和页面混在一起"。
+		check("收起状态的下拉也显式给了不透明底色（Field/FieldText）",
+			/menulist \{[^}]*background-color: Field/.test(prefsSrc)
+			&& /menulist \{[^}]*color: FieldText/.test(prefsSrc));
+		check("候选项有悬停/选中样式（否则看不出选中了哪一项）",
+			/menuitem:hover/.test(prefsSrc) && /menuitem\[selected="true"\]/.test(prefsSrc)
+			&& /_moz-menuactive/.test(prefsSrc));
+		check("深色系统主题下另给一套弹层底色", /prefers-color-scheme: dark/.test(prefsSrc));
 		// 命名空间：正文里不许出现不带 html: 前缀的内联标签。
 		// 本文件根是 XUL 的 window（默认命名空间 = XUL），裸 b / code 会被解析成 XUL 元素，
 		// 而 xul.css 里有 `* { display: flex }` → 一句解释被切成好几段（用户实测报过）。
