@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-29-fp16";
+const BUILD_TAG = "2026-09-29-fp17";
 
 var ZIAN = {
 	id: null,
@@ -780,6 +780,33 @@ var ZIAN = {
 				return fallback;
 			}
 			return v;
+		}
+		catch (e) {
+			return fallback;
+		}
+	},
+
+	/**
+	 * 读偏好，**但把"用户显式写成的空串"当成一个真实的值返回**。
+	 *
+	 * 为什么需要这个（2026-09-29 查出来的真 bug）：
+	 * `pref()` 把空串一律当"没设"→ 返回 fallback。可设置里有几个选项**特意用空串表示
+	 * "不指定"**（模型 = 不传 `--model`、推理强度 = 不传 `--effort`），于是
+	 * 「不指定（用 cbc 自己的默认）」在真机上会被静默替换成默认模型 deepseek-v4.1-flash：
+	 * 用户在设置里明明选了"不指定"，跑起来还是默认模型 —— 也就是他说的"我没法选择"。
+	 *
+	 * ⚠️ 这个 bug 能藏住，是因为 **测试桩比真实现宽松**：agent_test 里的
+	 * `pref: (k,d) => (prefs[k] === undefined ? d : prefs[k])` 把 "" 原样返回，
+	 * 于是"留空 = 不传 --model"这条断言一直是绿的，真机却不是。
+	 * 修法：agent 侧改读 prefRaw（下面的桩也改成与真实现一致），并补一条断言钉住。
+	 */
+	prefRaw(key, fallback) {
+		try {
+			const v = Zotero.Prefs.get("extensions.zian." + key);
+			if (v === undefined || v === null) {
+				return fallback;
+			}
+			return v;          // "" 也原样返回：它表示"用户选了不指定"
 		}
 		catch (e) {
 			return fallback;

@@ -248,7 +248,20 @@ let lastCall = null;
 let nextResult = { code: 0, out: "", err: "" };
 const zian = {
 	store: S,
-	pref: (k, d) => (prefs[k] === undefined ? d : prefs[k]),
+	/*
+	 * ⚠️ 桩件必须与真实现**同语义**（2026-09-29 的教训）。
+	 *
+	 * 真实现 ZIAN.pref()（chrome/content/zian.js）里是
+	 *     if (v === undefined || v === null || v === "") return fallback;
+	 * 也就是**空串也算"没设"**。这里原来写的是 `prefs[k] === undefined ? d : prefs[k]`，
+	 * 把 "" 原样返回 —— 比真实现宽松，于是
+	 *     prefs.cbcModel = ""; → assert 不传 --model   这条断言一直是绿的，
+	 * 而真机上"不指定（用 cbc 自己的默认）"被静默换成了默认模型 deepseek-v4.1-flash。
+	 * 现在两边一致，并且额外提供 prefRaw（只把 undefined/null 当"没设"），
+	 * agent 侧读模型/强度必须走 prefRaw（见 zian-agent.js 的 cbcModelArgs）。
+	 */
+	pref: (k, d) => (prefs[k] === undefined || prefs[k] === null || prefs[k] === "" ? d : prefs[k]),
+	prefRaw: (k, d) => (prefs[k] === undefined || prefs[k] === null ? d : prefs[k]),
 	d: (m) => logs.push(String(m)),
 	joinPath: (dir, name) => String(dir).replace(/[\\/]+$/, "") + "\\" + name,
 	externalPath: (n) => path.join(PROFILE, n),
@@ -1002,6 +1015,40 @@ function goodSummary() {
 		eq(A.modelInArgs(lastCall.args), "", "留空则不传 --model（用 cbc 默认）");
 		check("不传时参数里没有 --model 这两个元素",
 			lastCall.args.indexOf("--model") < 0, JSON.stringify(lastCall.args.slice(0, 12)));
+
+		/*
+		 * ⭐ 「不指定（用 cbc 自己的默认）」这条路径单独钉死。
+		 *
+		 * 为什么必须单列：2026-09-29 之前的 agent 代码读的是 `zian.pref("cbcModel", 默认模型)`，
+		 * 而**真实现的 pref() 把空串当"没设"→ 返回默认模型**，于是用户在设置里选「不指定」，
+		 * 真机上仍然发 `--model deepseek-v4.1-flash` —— 也就是用户说的"我没法选择"。
+		 * 这个 bug 之所以能瞒过测试，是因为**桩件比真实现宽松**（旧桩把 "" 原样返回）。
+		 * 所以这里同时钉两件事：桩件与真实现同语义 + agent 走 prefRaw。
+		 */
+		{
+			const zsrc = require("fs").readFileSync(
+				path.join(__dirname, "chrome", "content", "zian.js"), "utf8");
+			const asrc = require("fs").readFileSync(
+				path.join(__dirname, "chrome", "content", "zian-agent.js"), "utf8");
+			check("真实现的 pref() 把空串当「没设」（桩件必须照抄这个语义）",
+				/pref\(key, fallback\)[\s\S]{0,220}v === ""/.test(zsrc));
+			check("真实现提供 prefRaw（只把 undefined/null 当没设，空串原样返回）",
+				/prefRaw\(key, fallback\)/.test(zsrc)
+				&& /prefRaw\(key, fallback\)[\s\S]{0,260}return v;/.test(zsrc));
+			check("agent 侧读模型/强度走 prefRaw，不再直接读 pref",
+				/this\.prefForArgs\(zian, "cbcModel"/.test(asrc)
+				&& /this\.prefForArgs\(zian, "cbcEffort"/.test(asrc)
+				&& !/zian\.pref\("cbcModel"/.test(asrc));
+			// 行为侧：桩件的 pref() 折空串，prefRaw() 不折 —— 结果必须是"不传 --model"
+			prefs.cbcModel = "";
+			eq(zian.pref("cbcModel", "X"), "X", "桩件的 pref 与真实现一致（空串 → fallback）");
+			eq(zian.prefRaw("cbcModel", "X"), "", "桩件的 prefRaw 保留空串（= 用户选了不指定）");
+			check("「不指定」时不传 --model（参数里连 --model 这个元素都没有）",
+				A.cbcModelArgs(zian).indexOf("--model") < 0
+				&& A.modelInArgs(A.cbcModelArgs(zian)) === "",
+				JSON.stringify(A.cbcModelArgs(zian)));
+			delete prefs.cbcModel;
+		}
 
 		// 诊断里要能看到用了哪个模型（用户排查"换模型没生效"）
 		prefs.cbcModel = "glm-5.3";

@@ -134,15 +134,37 @@ var ZIANAgent = {
 	/**
 	 * 模型与推理强度的命令行参数（**唯一来源**：正式调用与"测当前设置"都走这里，避免两处走样）。
 	 * 留空 = 不传该参数（用 cbc 自己的默认）。
+	 *
+	 * ⚠️ 取值必须走 `prefRaw` 而不是 `pref`（2026-09-29 修的 bug）：
+	 * 设置里「不指定（用 cbc 自己的默认）」就是把 pref 写成**空串**，而 `zian.pref()`
+	 * 把空串一律当"没设"→ 返回默认模型 deepseek-v4.1-flash，
+	 * 于是"不指定"在真机上等于"用默认模型"，用户在设置里怎么选都没用。
+	 * `prefRaw` 只把 undefined/null 当"没设"，空串原样返回。
 	 */
+	prefForArgs(zian, key, fallback) {
+		try {
+			if (zian && typeof zian.prefRaw === "function") {
+				return zian.prefRaw(key, fallback);
+			}
+		}
+		catch (e) {}
+		// 兜底（旧宿主 / 桩件没实现 prefRaw）：只能退回 pref 的语义
+		try {
+			return zian.pref(key, fallback);
+		}
+		catch (e) {
+			return fallback;
+		}
+	},
+
 	cbcModelArgs(zian) {
 		const out = [];
 		try {
-			const model = String(zian.pref("cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
+			const model = String(this.prefForArgs(zian, "cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
 			if (model) {
 				out.push("--model", model);
 			}
-			const effort = String(zian.pref("cbcEffort", "") || "").trim();
+			const effort = String(this.prefForArgs(zian, "cbcEffort", "") || "").trim();
 			if (effort) {
 				out.push("--effort", effort);
 			}
