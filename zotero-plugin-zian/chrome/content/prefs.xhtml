@@ -36,13 +36,19 @@
     .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
     .row label { width: 132px; flex: none; }
     .row input[type=text], .row select { flex: 1; min-width: 0; padding: 3px 6px; }
-    /* ⚠️ 选择项一律用 size>1 的**列表选择框**，不用下拉。
-       原因（用户 2026-09-29 实测）：在 XUL 窗口里点下拉，列表出来之后**会被下方的灰色小字盖住**，
-       选不中 —— 弹出层在这个窗口里不可靠。
-       列表选择框在文档流里真实占位、没有弹出层，结构上不可能被别的元素盖住；
-       点击即选中，跟下拉一样写进 sel.value，其余代码一行都不用改。 */
-    .row select { flex: 1; min-width: 0; max-width: 460px; padding: 2px 3px; }
-    .row select option { padding: 1px 4px; }
+    /* 选择项 = **XUL 原生下拉 menulist**（用户 2026-09-29 要求"要下拉弹出的，不要全部平铺"）。
+       为什么不回去用 html:select：在 XUL 窗口里它的弹出层不可靠 —— 实测列表出来之后
+       被下方的灰色小字盖住、选不中。而 menulist 的 popup 是 XUL menupopup，Zotero 的
+       xul.css 里写着
+           menupopup, panel, tooltip {
+             position: fixed; -moz-top-layer: auto; z-index: 2147483647; }
+       —— 顶层 + z-index 拉满，**结构上不可能被任何页面元素盖住**。
+       右侧箭头来自 xul.css 的 dropmarker（-moz-default-appearance: -moz-menulist-arrow-button），
+       所以这里不必自己画箭头。 */
+    menulist { flex: 1; min-width: 0; max-width: 460px;
+      -moz-default-appearance: menulist; appearance: auto;
+      border: 1px solid rgba(128,128,128,0.55); border-radius: 4px; padding: 2px 4px; min-height: 22px; }
+    menupopup { min-width: 220px; }
     .pickhint { color: #666; font-size: 11px; margin: 0 0 0 6px; flex: none; }
     .hint { color: #666; font-size: 12px; margin: 2px 0 0 140px; }
     .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
@@ -62,16 +68,20 @@
         </html:div>
         <html:div class="row">
           <html:label for="scopeSelect">根文件夹</html:label>
-          <html:select id="scopeSelect" size="6"></html:select>
-          <html:span class="pickhint">在框里点一行即可（列表长时可滚动）</html:span>
+          <menulist id="scopeSelect">
+            <menupopup id="scopeSelectPopup"></menupopup>
+          </menulist>
+          <html:span class="pickhint">点一下展开（列表长时可在弹出层里滚）</html:span>
         </html:div>
         <html:div class="hint">默认取名为「ZIAN-Papers」的文件夹；选定后只处理它及其子文件夹里的论文。<html:span id="scopeCount"></html:span></html:div>
         <html:div class="row">
           <html:label for="themePathMode">主题路径</html:label>
-          <html:select id="themePathMode" size="2">
-            <html:option value="relative">不含根名（A.B.C）</html:option>
-            <html:option value="full">含根名（ZIAN-Papers.A.B.C）</html:option>
-          </html:select>
+          <menulist id="themePathMode">
+            <menupopup>
+              <menuitem label="不含根名（A.B.C）" value="relative"/>
+              <menuitem label="含根名（ZIAN-Papers.A.B.C）" value="full"/>
+            </menupopup>
+          </menulist>
         </html:div>
         <html:div class="hint">一篇论文位于 A/B/C 下，主题即记为 A.B.C；可同时在多个文件夹，则记为多个主题。</html:div>
       </html:fieldset>
@@ -131,32 +141,33 @@
               <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
               <html:div class="row">
                 <html:label for="cbcModelSelect">模型</html:label>
-                <html:select id="cbcModelSelect" size="7">
-                  <html:option value="deepseek-v4.1-flash">deepseek-v4.1-flash（默认，实测最快）</html:option>
-                  <html:option value="hy4-preview">hy4-preview（实为 cbc 默认的 hy4-preview-f）</html:option>
-                  <html:option value="deepseek-v4-pro">deepseek-v4-pro</html:option>
-                  <html:option value="hy3">hy3</html:option>
-                  <html:option value="hy3-x">hy3-x</html:option>
-                  <html:option value="glm-5.3">glm-5.3</html:option>
-                  <html:option value="glm-5.3-flash">glm-5.3-flash</html:option>
-                  <html:option value="glm-5.3-flashx">glm-5.3-flashx</html:option>
-                  <html:option value="glm-5.2">glm-5.2</html:option>
-                  <html:option value="glm-5.1">glm-5.1</html:option>
-                  <html:option value="glm-5v-turbo">glm-5v-turbo</html:option>
-                  <html:option value="minimax-m3-pay">minimax-m3-pay</html:option>
-                  <html:option value="minimax-m2.7">minimax-m2.7</html:option>
-                  <html:option value="kimi-k3-2">kimi-k3-2</html:option>
-                  <html:option value="kimi-k2.8-preview">kimi-k2.8-preview</html:option>
-                  <html:option value="kimi-k2.7">kimi-k2.7</html:option>
-                  <html:option value="kimi-k2.6">kimi-k2.6</html:option>
-                  <html:option value="__custom__">其他（手动填写模型 ID）</html:option>
-                  <html:option value="">不指定（用 cbc 自己的默认）</html:option>
-                </html:select>
+                <menulist id="cbcModelSelect">
+                  <menupopup id="cbcModelPopup">
+                    <menuitem label="deepseek-v4.1-flash（默认，实测最快）" value="deepseek-v4.1-flash"/>
+                    <menuitem label="hy4-preview（实为 cbc 默认的 hy4-preview-f）" value="hy4-preview"/>
+                    <menuitem label="deepseek-v4-pro" value="deepseek-v4-pro"/>
+                    <menuitem label="hy3" value="hy3"/>
+                    <menuitem label="hy3-x" value="hy3-x"/>
+                    <menuitem label="glm-5.3" value="glm-5.3"/>
+                    <menuitem label="glm-5.3-flash" value="glm-5.3-flash"/>
+                    <menuitem label="glm-5.3-flashx" value="glm-5.3-flashx"/>
+                    <menuitem label="glm-5.2" value="glm-5.2"/>
+                    <menuitem label="glm-5.1" value="glm-5.1"/>
+                    <menuitem label="glm-5v-turbo" value="glm-5v-turbo"/>
+                    <menuitem label="minimax-m3-pay" value="minimax-m3-pay"/>
+                    <menuitem label="minimax-m2.7" value="minimax-m2.7"/>
+                    <menuitem label="kimi-k3-2" value="kimi-k3-2"/>
+                    <menuitem label="kimi-k2.8-preview" value="kimi-k2.8-preview"/>
+                    <menuitem label="kimi-k2.7" value="kimi-k2.7"/>
+                    <menuitem label="kimi-k2.6" value="kimi-k2.6"/>
+                    <menuitem label="其他（手动填写模型 ID）" value="__custom__"/>
+                    <menuitem label="不指定（用 cbc 自己的默认）" value=""/>
+                  </menupopup>
+                </menulist>
                 <html:input type="text" id="cbcModelCustom" placeholder="模型 ID" style="display:none;max-width:220px"/>
               </html:div>
-              <html:div class="hint" style="margin-left:0">上面是个<html:b>列表</html:b>（不是下拉）：
-                在框里点一行就选中，列表长时可以滚动；当前选中的那行会高亮。
-                「其他（手动填写模型 ID）」会展开右边的输入框。
+              <html:div class="hint" style="margin-left:0">模型是<html:b>下拉</html:b>：点一下展开候选项，选一行即可
+                （「其他（手动填写模型 ID）」会展开右边的输入框）。
                 选<html:b>不指定</html:b>时插件真的不传 <html:code>--model</html:code>（用 cbc 自己的默认）——
                 这一条 2026-09-29 才修好：此前"不指定"会被静默换成默认模型，等于选了没用。</html:div>
               <html:div class="row" style="margin-left:140px">
@@ -175,15 +186,17 @@
       
               <html:div class="row">
                 <html:label for="cbcEffort">推理强度</html:label>
-                <html:select id="cbcEffort" size="4">
-                  <html:option value="">不指定（用 cbc 默认）</html:option>
-                  <html:option value="minimal">minimal（最省）</html:option>
-                  <html:option value="low">low</html:option>
-                  <html:option value="medium">medium</html:option>
-                  <html:option value="high">high</html:option>
-                  <html:option value="xhigh">xhigh</html:option>
-                  <html:option value="max">max（最认真，明显更慢）</html:option>
-                </html:select>
+                <menulist id="cbcEffort">
+                  <menupopup>
+                    <menuitem label="不指定（用 cbc 默认）" value=""/>
+                    <menuitem label="minimal（最省）" value="minimal"/>
+                    <menuitem label="low" value="low"/>
+                    <menuitem label="medium" value="medium"/>
+                    <menuitem label="high" value="high"/>
+                    <menuitem label="xhigh" value="xhigh"/>
+                    <menuitem label="max（最认真，明显更慢）" value="max"/>
+                  </menupopup>
+                </menulist>
               </html:div>
               <html:div class="hint">cbc <html:b>不暴露"默认推理强度"是多少</html:b>，只能实测：同一道鸡兔同笼题，
                 不指定时思考 147 / 580 / 177 tokens，<html:code>minimal</html:code> 是 233 / 184，
@@ -217,10 +230,12 @@
         <html:div class="hint">zian-arxiv.py 等脚本所在目录（插件以 XPI 安装时根目录里没有脚本，所以单独配置）。</html:div>
         <html:div class="row">
           <html:label for="mathMode">公式</html:label>
-          <html:select id="mathMode" size="2">
-            <html:option value="native">Zotero 原生 KaTeX 渲染</html:option>
-            <html:option value="text">转成上下标与符号（不渲染）</html:option>
-          </html:select>
+          <menulist id="mathMode">
+            <menupopup>
+              <menuitem label="Zotero 原生 KaTeX 渲染" value="native"/>
+              <menuitem label="转成上下标与符号（不渲染）" value="text"/>
+            </menupopup>
+          </menulist>
         </html:div>
       </html:fieldset>
 
@@ -289,6 +304,73 @@
 
     val: function (id) { return document.getElementById(id).value; },
 
+    /* ------------------------------------------------ 下拉（XUL menulist）的读写
+     *
+     * 为什么需要这一层：menulist 的 value 语义有两个坑，直接赋值会出问题。
+     *
+     * 1) `menulist.value = v` 是"**按 value 属性找项**"；找不到就 selectedItem = null。
+     *    而「不指定」这一项的 value 就是**空串**（falsy）—— 一旦没有显式选中项，
+     *    menulist 的 setInitialSelection() 会自动选中**第 0 项**（= 默认模型
+     *    deepseek-v4.1-flash）。表现出来就是用户选「不指定」，它自己跳回默认模型。
+     *    所以这里一律**显式比对 value 后设置 selectedItem**。
+     * 2) 显示文字来自选中项的 label（selectedItem setter 会把 label 同步到 menulist 上），
+     *    所以候选项必须用 label 属性写，不能靠 textContent。
+     */
+    pickerItems: function (id) {
+      var el = document.getElementById(id);
+      var out = [];
+      try {
+        var pop = el && el.menupopup;
+        if (pop) { out = Array.prototype.slice.call(pop.children); }
+        else if (el) { out = Array.prototype.slice.call(el.querySelectorAll("menuitem")); }
+      } catch (e) { out = []; }
+      return out;
+    },
+
+    pickerVal: function (id) {
+      var el = document.getElementById(id);
+      if (!el) { return ""; }
+      var v = el.value;
+      return (v === undefined || v === null) ? "" : String(v);
+    },
+
+    setPickerVal: function (id, value) {
+      var el = document.getElementById(id);
+      if (!el) { return false; }
+      var want = String(value === undefined || value === null ? "" : value);
+      var items = this.pickerItems(id);
+      for (var i = 0; i < items.length; i++) {
+        if (String(items[i].getAttribute("value")) === want) {
+          try { el.selectedItem = items[i]; } catch (e) {}
+          return true;
+        }
+      }
+      // 没匹配（例如自定义的模型 ID）：显示留空，但 value 保留，别丢用户的选择
+      try { el.selectedItem = null; el.setAttribute("value", want); } catch (e) {}
+      return false;
+    },
+
+    /** 动态填项（作用域那个根文件夹列表用它）。list = [{label, value}] */
+    fillPicker: function (id, list) {
+      var el = document.getElementById(id);
+      if (!el) { return 0; }
+      var pop = el.menupopup;
+      if (!pop) { return 0; }
+      while (pop.firstChild) { pop.removeChild(pop.firstChild); }
+      var n = 0;
+      for (var i = 0; i < list.length; i++) {
+        var mi = el.ownerDocument.createXULElement
+          ? el.ownerDocument.createXULElement("menuitem")
+          : el.ownerDocument.createElementNS(
+            "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul", "menuitem");
+        mi.setAttribute("label", String(list[i].label));
+        mi.setAttribute("value", String(list[i].value));
+        pop.appendChild(mi);
+        n++;
+      }
+      return n;
+    },
+
     /**
      * ⚠️ 实测坑：`Zotero.Collections.getByLibrary()` 只遍历 `_objectCache`，
      * 只返回已加载的集合（本机 79 个只给出 22 个）。
@@ -350,30 +432,24 @@
     },
 
     init: async function () {
-      var sel = document.getElementById("scopeSelect");
       var list = [];
       try { list = await this.collectionPaths(); } catch (e) { list = []; }
       var cur = String(this.get("scopeCollectionID", "") || "");
       var curName = String(this.get("scopeCollectionName", "ZIAN-Papers") || "");
-      var opt = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
-      opt.setAttribute("value", "");
-      opt.textContent = "（未选定：按名称 " + curName + " 自动查找）";
-      sel.appendChild(opt);
       var found = false;
+      var opts = [{ value: "", label: "（未选定：按名称 " + curName + " 自动查找）" }];
       for (var i = 0; i < list.length; i++) {
-        var o = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
-        o.setAttribute("value", String(list[i].id));
-        o.textContent = list[i].path;
-        sel.appendChild(o);
+        opts.push({ value: String(list[i].id), label: list[i].path });
         if (cur && String(list[i].id) === cur) found = true;
       }
-      sel.value = found ? cur : "";
+      this.fillPicker("scopeSelect", opts);
+      this.setPickerVal("scopeSelect", found ? cur : "");
       document.getElementById("scopeCount").textContent = "（读到 " + list.length + " 个文件夹）";
 
       document.getElementById("scopeEnabled").checked = !!this.get("scopeEnabled", true);
       document.getElementById("autoNote").checked = !!this.get("autoNote", true);
-      document.getElementById("themePathMode").value = this.get("themePathMode", "relative");
-      document.getElementById("mathMode").value = this.get("mathMode", "native");
+      this.setPickerVal("themePathMode", this.get("themePathMode", "relative"));
+      this.setPickerVal("mathMode", this.get("mathMode", "native"));
       document.getElementById("dbPath").value = this.get("dbPath", "E:\\ZIAN-Papers-system\\backend\\db\\arxiv.db");
       document.getElementById("pythonExe").value = this.get("pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
       document.getElementById("cbcExe").value = this.get("cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
@@ -400,7 +476,7 @@
           }
         } catch (e) {}
         this.setModelUI(this.get("cbcModel", defModel));
-        document.getElementById("cbcEffort").value = this.get("cbcEffort", "");
+        this.setPickerVal("cbcEffort", this.get("cbcEffort", ""));
         this.refreshPromptHints();
       } catch (e) {
         try {
@@ -434,7 +510,13 @@
         self.refreshPromptHints();
       });
       document.getElementById("summaryPrompt").addEventListener("input", function () { self.refreshPromptHints(); });
-      document.getElementById("cbcModelSelect").addEventListener("change", function () { self.syncModelCustom(); });
+      // menulist 选完之后走哪条事件：选中项的 command 会冒泡到 menulist（menulist.js 靠它设 selectedItem），
+      // 另外 selectedItem setter 还会派发 select / ValueChange。三个都挂上，谁先到都行（处理是幂等的）。
+      var onModelPick = function () { self.syncModelCustom(); };
+      var mlModel = document.getElementById("cbcModelSelect");
+      mlModel.addEventListener("command", onModelPick);
+      mlModel.addEventListener("change", onModelPick);
+      mlModel.addEventListener("select", onModelPick);
       document.getElementById("btnProbeModel").addEventListener("click", function () { self.probeModel(); });
       document.getElementById("themePrompt").addEventListener("input", function () { self.refreshPromptHints(); });
     },
@@ -455,27 +537,38 @@
         + "，可视高 " + (scrollEl ? scrollEl.clientHeight : "?")
         + "，需要滚动=" + (need === null ? "?" : (need ? "是（已可滚动）" : "否"));
       /*
-       * 选择框的**真实几何尺寸**也记一行。
+       * 下拉的**结构证据**（不是尺寸）：每一项都记 "候选项数 / 当前值 / 有没有 menupopup"。
        *
-       * 为什么要（用户 2026-09-29 报"模型和推理强度好像我没法选择"，随后确认是
-       * "列表出来了，但显示的文字被下面的灰色小字遮住"）：我拿不到截图，而
-       * "控件在文档流里占了多少空间"正好能区分两种完全不同的病：
-       *   · 宽高正常（如 400x120）= 它占了位、没被盖住 → 遮住的是**弹出层**；
-       *   · 高 0 或很小 = 它根本没占位，后面的灰色小字自然压在上面 → 布局问题。
-       * 现在改成 size>1 的列表选择框（不再有弹出层），这里量的就是"有没有真的占位"。
+       * 为什么要（这条线踩过两次）：先是 html:select 的弹出层在 XUL 窗口里被下方灰字盖住；
+       * 换成 size>1 列表后用户明确要求"要下拉弹出的"。XUL menulist 的 popup 是顶层
+       * （xul.css: menupopup { position: fixed; -moz-top-layer: auto; z-index: 2147483647 }）
+       * —— 结构上盖不住，但**我拿不到界面**，所以把"它到底是不是一个带 menupopup 的 menulist、
+       * 有几项、当前值是什么"写进诊断：真出问题时这一行就能区分
+       * "控件没建起来" / "建起来了但选项是空的" / "值没被选中"。
        */
-      var geo = [];
-      for (var g = 0; g < ids.length; g++) {
-        var el = document.getElementById(ids[g]);
-        if (!el || !el.getBoundingClientRect) { continue; }
-        if (ids[g] !== "cbcModelSelect" && ids[g] !== "cbcEffort"
-          && ids[g] !== "summaryPrompt" && ids[g] !== "themePrompt") { continue; }
-        var r = null;
-        try { r = el.getBoundingClientRect(); } catch (e) { r = null; }
-        if (!r) { continue; }
-        geo.push(ids[g] + "=" + Math.round(r.width) + "x" + Math.round(r.height));
+      var pickIds = ["scopeSelect", "themePathMode", "cbcModelSelect", "cbcEffort", "mathMode"];
+      var picks = [];
+      for (var p = 0; p < pickIds.length; p++) {
+        var ml = document.getElementById(pickIds[p]);
+        if (!ml) { picks.push(pickIds[p] + "=缺失"); continue; }
+        var n = "?";
+        try { n = (typeof ml.itemCount === "number") ? ml.itemCount : this.pickerItems(pickIds[p]).length; } catch (e) {}
+        var hasPop = false;
+        try { hasPop = !!ml.menupopup; } catch (e) {}
+        picks.push(pickIds[p] + "=" + n + "项/值" + JSON.stringify(this.pickerVal(pickIds[p]))
+          + (hasPop ? "" : "/**没有 menupopup**"));
       }
-      if (geo.length) { line += "；控件尺寸 " + geo.join("，"); }
+      line += "；下拉 " + picks.join("，");
+      // 「不指定」那一项必须真的存在（value 为空串），否则"不指定"没法选
+      try {
+        var items = this.pickerItems("cbcModelSelect");
+        var hasEmpty = items.some(function (it) { return String(it.getAttribute("value")) === ""; });
+        var hasEffortEmpty = this.pickerItems("cbcEffort").some(function (it) {
+          return String(it.getAttribute("value")) === "";
+        });
+        line += "；「不指定」项 模型=" + (hasEmpty ? "有" : "**缺**")
+          + " 强度=" + (hasEffortEmpty ? "有" : "**缺**");
+      } catch (e) {}
       try {
         var Z = this.zotero();
         if (Z && Z.ZIAN && Z.ZIAN.d) { Z.ZIAN.d(line); if (Z.ZIAN.flushDiag) { Z.ZIAN.flushDiag(); } }
@@ -515,20 +608,21 @@
     /** 把模型值写进下拉：命中候选就选中它，没命中就切到"其他"并填进文本框 */
     setModelUI: function (value) {
       var v = String(value === undefined || value === null ? "" : value);
-      var sel = document.getElementById("cbcModelSelect");
+      var items = this.pickerItems("cbcModelSelect");
       var custom = document.getElementById("cbcModelCustom");
       var found = false;
-      for (var i = 0; i < sel.options.length; i++) {
-        if (String(sel.options[i].value) === v && v !== "__custom__") { found = true; break; }
+      for (var i = 0; i < items.length; i++) {
+        var iv = String(items[i].getAttribute("value"));
+        if (iv === v && iv !== "__custom__") { found = true; break; }
       }
       if (found) {
-        sel.value = v;
+        this.setPickerVal("cbcModelSelect", v);
         custom.value = "";
       } else if (v) {
-        sel.value = "__custom__";
+        this.setPickerVal("cbcModelSelect", "__custom__");
         custom.value = v;
       } else {
-        sel.value = "";
+        this.setPickerVal("cbcModelSelect", "");     // 不指定（value 为空串的那一项）
         custom.value = "";
       }
       this.syncModelCustom();
@@ -536,19 +630,19 @@
 
     /** 「其他（手动填写）」时显示文本框 */
     syncModelCustom: function () {
-      var sel = document.getElementById("cbcModelSelect");
       var custom = document.getElementById("cbcModelCustom");
-      custom.style.display = (sel.value === "__custom__") ? "" : "none";
-      if (sel.value === "__custom__") { custom.focus(); }
+      var isCustom = (this.pickerVal("cbcModelSelect") === "__custom__");
+      custom.style.display = isCustom ? "" : "none";
+      if (isCustom) { custom.focus(); }
     },
 
     /** 从界面读出模型值（__custom__ → 文本框内容） */
     readModel: function () {
-      var sel = document.getElementById("cbcModelSelect");
-      if (sel.value === "__custom__") {
+      var v = this.pickerVal("cbcModelSelect");
+      if (v === "__custom__") {
         return String(document.getElementById("cbcModelCustom").value || "").trim();
       }
-      return String(sel.value || "").trim();
+      return String(v || "").trim();
     },
 
     /** 内置提示词原文（拿不到插件对象时返回空串，UI 会提示） */
