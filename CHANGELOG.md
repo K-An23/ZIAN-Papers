@@ -1,5 +1,32 @@
 # 变更记录
 
+## 2026-09-29: Zotero 插件 v0.23.4 —— 下拉弹出层透明、字与页面混在一起（skin 表不进插件窗口）
+
+用户反馈：「弹出层还是有点问题，就是弹出的字和页面其他的字会混在一起」。这是**弹出层没有底色**
+（透明壳），页面文字从下面透上来 —— 根因链条全部从本机 `omni.ja` 读出来，不是猜的：
+
+| 层 | 事实 |
+|---|---|
+| UA 表 `xul.css` | `menupopup, panel, tooltip { position: fixed; -moz-top-layer: auto; z-index: 2147483647; }` —— 只给**定位与层级**，没有任何 background / border / padding |
+| skin 表 `skin/classic/global/popup.css` | 外观全在 `menupopup::part(content)` 里（padding/color/background/border/box-shadow），底色取自 `--panel-*` 变量 |
+| 谁加载 skin 表 | **Firefox 自己的 chrome 窗口在每个窗口里以文档级 link `chrome://global/skin/global.css`**。插件的 XUL 窗口没加载 → `::part(content)` 那套规则根本不存在 → 弹层只剩透明壳 |
+| 收起状态也一样 | `menulist` 自己的皮肤表（由影子根里的 link 标签加载）走 `:host(:not([native]))` 分支，底色是 `var(--button-background-color)`；这套 token 定义在**文档级**共享表里 → `var()` 解析不出值 ⇒ 该声明在计算值阶段整条失效 ⇒ 同样透明 |
+
+### 修法
+
+- `menupopup`：宿主显式铺底（`background-color: Menu` + `color: MenuText` + 边框/圆角/内边距），
+  **同时**把 `popup.css` 那套 `--panel-*` 变量与 `::part(content)` 补齐（双保险，哪条生效都不透明）；
+  深色系统主题另给一套底色；候选项加 `:hover` / `[_moz-menuactive]` / `[selected]` 三种状态样式
+  （原来连"选中了哪一项"都看不出来）。
+- `menulist`：显式 `background-color: Field` + `color: FieldText`。
+- 用到的系统色关键字（`Menu` / `MenuText` / `Field` / `FieldText` / `Highlight` / `HighlightText`）
+  在本机 Gecko 140 的自带样式表里都在用（`popup.css` / `forms.css` / `findbar.css` 等），所以可用。
+
+### 测试
+
+`ui_test` 141 → 145：弹出层必须显式铺底（宿主 + `::part(content)` + `--panel-*` 三处都在）、
+收起状态的下拉必须有 `Field`/`FieldText`、候选项必须有悬停/选中样式、必须有深色主题那套。
+
 ## 2026-09-29: Zotero 插件 v0.23.3 —— 选择项改回「下拉弹出」（XUL menulist），不是平铺列表
 
 用户反馈：「我还是希望选择项应该是下拉弹出的，而不是全部展示自己选的」。v0.23.2 为了绕开

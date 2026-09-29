@@ -203,7 +203,7 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
 （多一节「六、代表性论文速查」），并额外要求"长度 4000~8000 字符""计数必须引用具体数字"。
 因为主题报告只做宽松校验，**用老那份也能跑通**，只是少了现行版里"按年份跨度小就直说不足"之类的约束。
 
-#### 设置窗口（prefs.xhtml）的四条硬约束（都是实测踩出来的）
+#### 设置窗口（prefs.xhtml）的五条硬约束（都是实测踩出来的）
 
 1. **HTML 标签必须带 `html:` 前缀。** 这个文件的根是 XUL 的 `<window>`，**默认命名空间 = XUL**；
    裸写 `b` / `code` 会被解析进 XUL 命名空间，而 Zotero 的
@@ -229,6 +229,19 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
 4. **保存后必须回读 pref 并写进诊断。** 这个窗口没有 GUI 通道给我验，
    "点了保存但一个字都没写进去"（拿不到插件对象 / 类型不对抛错）在界面上与成功**完全一样**。
    现在 `save()` 逐条回读并写 `[prefs] 已保存并回读：…`，状态行也直接显示"模型 X，强度 Y"。
+5. **控件与弹出层必须自己给底色 —— skin 样式表不会进插件窗口。**（v0.23.4 的教训，用户报
+   "弹出的字和页面其他的字混在一起"）链条：
+   - `xul.css`（UA 表）只给 `menupopup` **定位与层级**，没有任何 background/border/padding；
+   - 外观全在 **skin** 表 `skin/classic/global/popup.css` 的 `menupopup::part(content)` 里，
+     底色取自 `--panel-*` 变量；而浏览器窗口是**各自以文档级 link 加载
+     `chrome://global/skin/global.css`** 的 —— 插件窗口没有这一步，那套规则根本不存在；
+   - 同理 `menulist` 收起状态：它的皮肤表（影子根里 link `skin/menulist.css`）走
+     `:host(:not([native]))` 分支，底色是 `var(--button-background-color)`，而 token 定义在
+     文档级共享表里 → `var()` 无值 ⇒ 该声明在**计算值阶段整条失效** ⇒ 透明。
+   → 结论：在这个窗口里，凡是"靠 skin/token 才有底色"的控件，都要在 `prefs.xhtml` 里**显式给色**
+   （现在 `menupopup` 走宿主 + `::part(content)` + `--panel-*` 三保险，`menulist` 给 `Field`/`FieldText`）。
+   系统色关键字（`Menu`/`MenuText`/`Field`/`FieldText`/`Highlight`/`HighlightText`）在 Gecko 140 的
+   自带样式表里都在用，可以放心用；`ui_test` 有断言盯住这几条不许被删。
 
 #### 取 PDF 全文只有一个正确入口：`Zotero.PDFWorker.getFullText`（v0.19.0 的教训）
 
