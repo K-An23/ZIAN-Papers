@@ -920,7 +920,7 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		// xul.css 里写着 menupopup { position: fixed; -moz-top-layer: auto; z-index: 2147483647 } ——
 		// 顶层 + z-index 拉满，**结构上不可能被下方的灰色小字盖住**（html:select 就是栽在这）。
 		check("模型是下拉（menulist）且候选来自 cbc --help 的 17 个模型",
-			/<menulist id="cbcModelSelect">/.test(prefsSrc)
+			/<menulist id="cbcModelSelect" native="true">/.test(prefsSrc)
 			&& (prefsSrc.match(/<menuitem label="[^"]*" value="(deepseek-v4\.1-flash|hy4-preview|deepseek-v4-pro|hy3|hy3-x|glm-5\.3|glm-5\.3-flash|glm-5\.3-flashx|glm-5\.2|glm-5\.1|glm-5v-turbo|minimax-m3-pay|minimax-m2\.7|kimi-k3-2|kimi-k2\.8-preview|kimi-k2\.7|kimi-k2\.6)"\/>/g) || []).length === 17,
 			String((prefsSrc.match(/<menuitem label="[^"]*" value="[^"]*"\/>/g) || []).length));
 		check("模型下拉里有一项空值 = 不指定（不传 --model）",
@@ -929,7 +929,7 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		check("推理强度是 7 档下拉（不指定 + 六档）",
 			["minimal", "low", "medium", "high", "xhigh", "max"].every((e) =>
 				prefsSrc.indexOf('value="' + e + '"') >= 0)
-			&& /<menulist id="cbcEffort">/.test(prefsSrc));
+			&& /<menulist id="cbcEffort" native="true">/.test(prefsSrc));
 		check("设置里 5 个选择项都是 menulist + menupopup，且不再用 html:select（旧的弹出层会翻车）",
 			(prefsSrc.match(/<menulist /g) || []).length === 5
 			&& (prefsSrc.match(/<menupopup/g) || []).length === 5
@@ -964,6 +964,15 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		check("弹出层显式指定了小一号的字号（不再回落到默认 16px）",
 			/menupopup \{[^}]*font: 12px/.test(prefsSrc)
 			&& /menupopup > menuitem \{[^}]*font-size: 12px/.test(prefsSrc));
+		// 用户 2026-09-29：「选择框内的字怎么是加粗大字体？」—— menulist 皮肤表两支里，
+		// :host(:not([native])) 那支会给 #label-box 强加 font-weight:600 + 大内边距。
+		// 所以 5 个下拉必须都写 native="true"，并且字号字重还要显式钉一遍（双保险）。
+		check("5 个下拉都写了 native=\"true\"（否则走按钮式分支：加粗大字）",
+			(prefsSrc.match(/<menulist id="[a-zA-Z]+" native="true">/g) || []).length === 5,
+			String((prefsSrc.match(/<menulist [^>]*>/g) || []).length));
+		check("下拉的字号字重显式钉住（宿主 + ::part(label-box)/::part(label)）",
+			/menulist \{[^}]*font-size: 13px; font-weight: 400/.test(prefsSrc)
+			&& /menulist::part\(label-box\), menulist::part\(label\) \{ font-weight: 400/.test(prefsSrc));
 		// 命名空间：正文里不许出现不带 html: 前缀的内联标签。
 		// 本文件根是 XUL 的 window（默认命名空间 = XUL），裸 b / code 会被解析成 XUL 元素，
 		// 而 xul.css 里有 `* { display: flex }` → 一句解释被切成好几段（用户实测报过）。

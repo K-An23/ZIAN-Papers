@@ -47,13 +47,23 @@
        所以这里不必自己画箭头。 */
     menulist { flex: 1 1 auto; min-width: 0; max-width: 460px; margin: 0;
       -moz-default-appearance: menulist; appearance: auto;
-      /* ⚠️ 底色必须显式给：menulist 自己那张皮肤表（由影子根里的 link 标签加载）里，
-         收起状态的规则用的是 var(--button-background-color)；而这一套 token 变量定义在
-         **文档级**的共享表里，插件窗口没有加载 → var() 解析不出值 ⇒ 该声明在计算值阶段
-         整条失效 ⇒ 底色透明（页面文字照样透过来）。给系统色 Field / FieldText，
-         既与系统主题一致，又不透明。 */
+      /* ⚠️ 字号与字重必须显式钉住（用户 2026-09-29：「选择框内的字怎么是加粗大字体？」）。
+         menulist 自己的皮肤表分两支，靠 native 属性切换：
+           :host([native])        → 原生下拉外观（我们 5 个下拉都写了 native="true"，走这一支）
+           :host(:not([native]))  → "按钮式"分支，里面给 #label-box 强行 font-weight: 600，
+                                    还带 padding-block: 4px / padding-inline: 12px 8px
+         —— 不带 native 就是又粗又大。除了加 native，这里再把字号字重钉一遍（双保险，
+         并用 ::part() 覆盖影子树内部规则 —— 文档级 ::part 规则的优先级更高）。 */
+      font-size: 13px; font-weight: 400;
+      /* ⚠️ 底色也必须显式给：menulist 皮肤表里收起状态的规则用的是
+         var(--button-background-color)；而这一套 token 变量定义在**文档级**的共享表里，
+         插件窗口没有加载 → var() 解析不出值 ⇒ 该声明在计算值阶段整条失效 ⇒ 底色透明
+         （页面文字照样透过来）。给系统色 Field / FieldText，既与系统主题一致，又不透明。 */
       background-color: Field; color: FieldText;
       border: 1px solid rgba(128,128,128,0.55); border-radius: 4px; padding: 2px 4px; min-height: 22px; }
+    /* 影子树里 label-box / label 的样式：文档级 ::part() 优先级高于影子树内部规则，
+       所以这两条能把 :host(:not([native])) 那支留下的 font-weight:600 彻底压掉。 */
+    menulist::part(label-box), menulist::part(label) { font-weight: 400; font-size: 13px; }
     /*
      * ⚠️⚠️ 弹出层必须**自己铺不透明的底**。
      *
@@ -133,7 +143,7 @@
         </html:div>
         <html:div class="row">
           <html:label for="scopeSelect">根文件夹</html:label>
-          <menulist id="scopeSelect">
+          <menulist id="scopeSelect" native="true">
             <menupopup id="scopeSelectPopup"></menupopup>
           </menulist>
           <html:span class="pickhint">点一下展开（列表长时可在弹出层里滚）</html:span>
@@ -141,7 +151,7 @@
         <html:div class="hint">默认取名为「ZIAN-Papers」的文件夹；选定后只处理它及其子文件夹里的论文。<html:span id="scopeCount"></html:span></html:div>
         <html:div class="row">
           <html:label for="themePathMode">主题路径</html:label>
-          <menulist id="themePathMode">
+          <menulist id="themePathMode" native="true">
             <menupopup>
               <menuitem label="不含根名（A.B.C）" value="relative"/>
               <menuitem label="含根名（ZIAN-Papers.A.B.C）" value="full"/>
@@ -206,7 +216,7 @@
               <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
               <html:div class="row">
                 <html:label for="cbcModelSelect">模型</html:label>
-                <menulist id="cbcModelSelect">
+                <menulist id="cbcModelSelect" native="true">
                   <menupopup id="cbcModelPopup">
                     <menuitem label="deepseek-v4.1-flash（默认，实测最快）" value="deepseek-v4.1-flash"/>
                     <menuitem label="hy4-preview（实为 cbc 默认的 hy4-preview-f）" value="hy4-preview"/>
@@ -251,7 +261,7 @@
       
               <html:div class="row">
                 <html:label for="cbcEffort">推理强度</html:label>
-                <menulist id="cbcEffort">
+                <menulist id="cbcEffort" native="true">
                   <menupopup>
                     <menuitem label="不指定（用 cbc 默认）" value=""/>
                     <menuitem label="minimal（最省）" value="minimal"/>
@@ -295,7 +305,7 @@
         <html:div class="hint">zian-arxiv.py 等脚本所在目录（插件以 XPI 安装时根目录里没有脚本，所以单独配置）。</html:div>
         <html:div class="row">
           <html:label for="mathMode">公式</html:label>
-          <menulist id="mathMode">
+          <menulist id="mathMode" native="true">
             <menupopup>
               <menuitem label="Zotero 原生 KaTeX 渲染" value="native"/>
               <menuitem label="转成上下标与符号（不渲染）" value="text"/>
