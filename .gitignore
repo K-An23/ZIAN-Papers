@@ -65,6 +65,8 @@ zotero-plugin-zian/zian-papers.xpi
 zotero-plugin-zian/zian-keyfix-status.json
 zotero-plugin-zian/zian-keyfix-log.txt
 zotero-plugin-zian/zian-install-status.json
+# 安装器的单实例锁（内容 = 持有者 PID，运行期产物；武装安装脚本时才会存在）
+zotero-plugin-zian/zian-install.lock
 zotero-plugin-zian/zian-outbox.json
 zotero-plugin-zian/zian-outbox-result.json
 # 批量总结的断点续跑状态（记录哪些论文已成功，属于本机运行状态）
