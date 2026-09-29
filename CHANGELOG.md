@@ -1,5 +1,87 @@
 # 变更记录
 
+## 2026-09-29: Zotero 插件 v0.23.2 —— 设置窗口三个可用性缺陷（灰字被切段 / 选不中 / 选了没用）
+
+用户报了三件事：「设置里灰色小字解释部分莫名其妙地分成几段」「模型和推理强度好像我没法选择」
+「单篇/主题提示词是不是填上去就生效；和 Zotero 上现在用的那份有没有差别」。
+逐条查下去，是**四个独立的缺陷**，全部已修；三处都有实机凭据（不是推测）。
+
+### 1) 灰色小字被切成好几段 —— HTML 标签落进了 XUL 命名空间
+
+`prefs.xhtml` 的根是 XUL 的 `<window>`，**默认命名空间 = XUL**。里面 11 个 `<b>`、13 个 `<code>`
+没写 `html:` 前缀 → 被解析成 XUL 元素；而 Zotero 实际安装的
+`chrome/toolkit/content/global/xul.css` 第 18-22 行是：
+
+```css
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+* { -moz-user-focus: ignore; display: flex; box-sizing: border-box; }
+```
+
+`*` 带默认命名空间 = **只命中 XUL 命名空间**，于是每个裸内联标签都成了**块级 flex 容器**：
+一句话被硬生生切成好几段，而且不再是粗体/等宽。修法：全部改成 `html:b` / `html:code`，
+并在 `<html:style>` 里用 `@namespace html …` + `html|b` / `html|code` 显式补样式（不依赖 UA 表）。
+
+### 2) 模型/推理强度"选不中" —— 下拉的列表被下方灰字盖住
+
+用户确认的症状是"有列表，但显示的文字被下面的灰色小字给遮住了"：**弹出层在 XUL 窗口里不可靠**。
+修法：设置里**所有选择项**（模型 17 项 + 其他/不指定、推理强度 7 档、作用域根文件夹、
+主题路径、公式）一律改成 `size>1` 的**列表选择框** —— 它在文档流里真实占位、没有弹出层，
+结构上不可能被盖住；点击即选中，`sel.value` / `options` / `change` 语义不变，其余代码一行没动。
+
+另外把"控件到底占没占位"变成可远程核对的事实：设置窗口自检新增一行
+`控件尺寸 cbcModelSelect=…x…，cbcEffort=…x…`（尺寸正常 = 弹出层问题；高度 0 = 布局问题）。
+
+### 3) 选了「不指定」等于没选 —— pref 空串语义（真 bug，之前被测试桩掩盖）
+
+「不指定（用 cbc 自己的默认）」是把 pref 写成**空串**，而 `ZIAN.pref()` 把空串一律当"没设"→
+返回 fallback。于是 `cbcModelArgs` 读出来的是默认模型 `deepseek-v4.1-flash`：
+
+```js
+// 之前（真机：选「不指定」仍然发 --model deepseek-v4.1-flash）
+const model = String(zian.pref("cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
+// 现在（prefRaw 只把 undefined/null 当"没设"，空串原样返回）
+const model = String(this.prefForArgs(zian, "cbcModel", ZIAN_AGENT_DEFAULT_MODEL) || "").trim();
+```
+
+⚠️ 这个 bug 藏了很久，因为**测试桩比真实现宽松**：`agent_test` 里的
+`pref: (k,d) => (prefs[k] === undefined ? d : prefs[k])` 把 `""` 原样返回，于是
+"留空 = 不传 `--model`"这条断言一直是绿的，而真机不是。现在桩件与真实 `ZIAN.pref()` 同语义，
+并新增 `prefRaw`；`agent_test` 第 15 节同时钉住"桩件与真实现一致"和"agent 走 prefRaw"。
+
+### 4) 主题趋势提示词被单篇规则误判（顺带修）
+
+设置窗口原来用**同一套**校验规则检查两份提示词（八个小节标题 + `<<<EXTRACT>>>`）。
+可主题报告走的是 `parseReport` 的**宽松**校验（≥600 字符 / 有 markdown 小标题 / 不像被截断 /
+开头没有思考过程），内置默认本身就是「一、主题概览 … 五、公开问题与可做方向」五节 ——
+于是用户一按「填入内置默认」，主题提示词那行就永远标红说"缺 8 个小节标题、没有抽取段"（纯误报）。
+现在 `refreshPromptHints` 拆成 `checkSummary`（硬校验）与 `checkTheme`（宽松校验）两套，
+界面文案也把两种判定标准讲清楚。
+
+### 顺带修的两处
+
+- `init()` 里 `defModel = (Z && Z.ZIAN && …)` 中的 `Z` **在该作用域根本不存在**
+  （ReferenceError 被 catch 吞掉）→ 永远用硬编码兜底，插件默认模型改了也同步不过来。改用 `this.zotero()`。
+- `save()` 现在**逐条回读 pref 并与写入值比对**，结果写进诊断
+  `[prefs] 已保存并回读：…`，状态行直接显示"已保存：模型 X，推理强度 Y，并行数 N"
+  —— "改了没生效"从此可以远程取证（这个窗口没有 GUI 通道给我验）。
+
+### 用户问"提示词填上就生效吗" —— 是，链路如下
+
+`设置里填 → 保存（写 pref extensions.zian.summaryPrompt / themePrompt） → 每次调用现读
+（ZIANAgent.systemPromptFor） → 作为 cbc 的 --system-prompt-file，末尾接素材 → 输出解析校验 → 落库`。
+不需要重启 Zotero；「清空」= 空串 = 回落内置默认。**当前这台机器上两份都存的是空串**
+（`prefs.js` 里没有这两个键）→ 生效的就是插件内置默认，与 `prompts/runtime-*.txt` 逐字一致；
+`backend/prompts/paper_summary_prompt.txt`（服务端那份）与老 skill 的 `eight_point.md` /
+`theme_report.md` 都**不是**运行中生效的那份（四者的逐条差别见
+`zotero-plugin-zian/ARCHITECTURE.md` 的「三份历史提示词与现行内置默认的差别」）。
+
+### 测试
+
+`agent_test` 162（+6：pref 语义、prefRaw、agent 走 prefRaw、「不指定」不传 `--model`）、
+`ui_test` 139（+8：无裸内联标签、样式兜底、5 个 select 都带 `size>=2`、回读取证、
+`Z` 未定义回归、控件尺寸自检、主题提示词不再被单篇规则误报）、`store_test` 84、
+`decouple_test` 111、`edit_test` / `note_md_test` / `extract_test` 全通过。
+
 ## 2026-09-29: Zotero 插件 v0.23.1 —— 修「点开设置看不到提示词和模型」（窗口布局）
 
 用户反馈：「没看到你的提示词和模型设置在哪里啊，我点开 tools 后然后再点 ZIAN:设置的界面没看到啊」。
