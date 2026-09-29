@@ -865,6 +865,39 @@ var ZIANIntake = {
 		zian.d("[intake] 已起轮询：清单 " + this.manifestPath(zian)
 			+ "（启动后 " + Math.round(this.SCAN_FIRST_MS / 1000) + " 秒首扫，之后每 "
 			+ Math.round(this.SCAN_EVERY_MS / 1000) + " 秒比对 mtime）");
+		// 通道状态也写一行。为什么：真机第一次推送时我只有诊断文件可看，
+		// 而"推送了但没反应"最常见的两个原因（清单路径写错 / 目录还没建）在这一行里直接可见。
+		this.reportState(zian).catch(() => {});
+	},
+
+	/** 把 intake 通道的当前状态写进诊断（清单一句话：有没有/多大/上次处理过哪次） */
+	async reportState(zian) {
+		const manPath = this.manifestPath(zian);
+		let exists = false;
+		let mt = 0;
+		try {
+			exists = await zian.fileExists(manPath);
+			mt = await this.mtimeOf(zian, manPath);
+		}
+		catch (e) {}
+		let lastTs = "(未知)";
+		try {
+			const v = await zian.store.getMeta("intake_last_ts");
+			lastTs = (v === null || v === undefined || v === "") ? "(还没处理过)" : String(v);
+		}
+		catch (e) {}
+		const cut = Math.max(manPath.lastIndexOf("\\"), manPath.lastIndexOf("/"));
+		let dirOk = false;
+		try {
+			dirOk = cut <= 0 ? true : await zian.fileExists(manPath.slice(0, cut));
+		}
+		catch (e) {}
+		zian.d("[intake] 通道状态：清单 " + manPath
+			+ "｜存在=" + (exists ? "是" : "否")
+			+ (exists ? ("（mtime=" + new Date(mt).toISOString() + "）") : "")
+			+ "｜所在目录存在=" + (dirOk ? "是" : "**否（路径写错了？）**")
+			+ "｜上次处理的 request_ts=" + lastTs);
+		zian.flushDiag();
 	},
 
 	watchStop() {

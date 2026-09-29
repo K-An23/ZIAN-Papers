@@ -653,6 +653,13 @@ function mkVals(v) { return v; }
 		check("mtime 变化后轮询会再看一次清单",
 			logs.some((l) => l.indexOf("request_ts=1759163000005") >= 0),
 			JSON.stringify(logs.slice(-4)));
+		// 通道状态行：真机第一次推送时只有诊断可看，"路径写错/目录没建"要能一眼看出来
+		logs.length = 0;
+		await I.reportState(zian);
+		const stateLine = logs.find((l) => l.indexOf("[intake] 通道状态") >= 0) || "";
+		check("启动时把通道状态写进诊断（清单路径/存在/目录/上次 ts）",
+			stateLine.indexOf("zian-intake.json") >= 0 && stateLine.indexOf("存在=") >= 0
+			&& stateLine.indexOf("上次处理的 request_ts=") >= 0, stateLine);
 		I.watchStop();
 	}
 
