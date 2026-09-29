@@ -82,6 +82,11 @@
 `UPDATE papers` / `submitOps(` / `checkWriteAllowed(` / `startSyncWatch(` / `zotero_theme_map` 等，
 所以这些东西想悄悄回来会被测试拦住。
 
+⚠️ **一个有意保留的例外：推送清单（intake）通道**（v0.23.7）。
+上面删掉的是"**插件写论文池 / 与后端互写**"那一类机制；intake 是反方向的 ——
+外部 agent 写一个 JSON，插件**只往自己的库里加东西**（建 Zotero 条目 + 写自有库），
+不碰论文池、不碰后端。协议与硬约束见 §0.5.11。
+
 ### 0.5.5 首次安装/换机的数据迁移
 
 没有一次性迁移脚本，走**两条路**：
@@ -609,6 +614,48 @@ mainNode.append(container);                  // 挂在条目树里 = 列表下�
 
 实机核对工具：`zian-verify-live.py`（21 项，覆盖"装的是什么/跑的是什么/界面装上没有/
 残留偏好键清掉没有"，不需要 Zotero 开着，也不信插件自己的说法）。
+
+### 0.5.11 推送清单（intake）：WorkBuddy 调研结果 → Zotero（v0.23.7）
+
+**背景**：ZIAN 后端废弃后，WorkBuddy（`E:\DRZIAN` 工作区）的文献调研结果不能再经
+FastAPI/`arxiv.db` 落库。规范是那份决策文档：
+`E:\DRZIAN\docs\zian-push-migration\DECISION_推送改投Zotero_2026-09-29.md`（D1~D4 + §4 协议）。
+
+| 环节 | 谁做 | 做什么 |
+|---|---|---|
+| 预检 | WorkBuddy | 探 Zotero 进程；只读自有库列主题与篇数；按 `arxiv_id` / 归一化标题查重 |
+| 投递 | WorkBuddy | 写 `<数据目录>\zian\zian-intake.json`（临时文件 + 原子替换） |
+| 消费 | **本插件** `chrome/content/zian-intake.js` | 启动后 8 秒首扫，之后每 60 秒比对 mtime；有变化就处理 |
+| 落库 | 本插件 | 三级查重 → 取元数据（池只读，缺则 arXiv 直查）→ 建 `preprint` 条目 → 按主题建集合链并挂条目 → 写自有库题录 → 登记主题行 |
+| 回执 | 本插件 | 写同目录 `zian-intake-result.json`（`request_ts` 回填 + 逐条 ok/skipped/failed） |
+| 总结与报告 | **用户手动** | 横栏「AI 总结」/「生成/重写调研报告（agent）」—— 与推送链路**解耦** |
+
+四条硬约束（改这个通道前先读一遍）：
+
+1. **论文池只读**：只用 `zian.query()`（只读连接）与 `runArxivOnce("search")`。
+   **绝不**走 `importExternal()` —— 那条路会让 Python 写 `arxiv.db`。
+2. **不产生 AI 内容**：清单不带 `summary`，intake 也不写 `analysis_md`（主题行只登记
+   主题名 + 篇数 + `source=intake`）。八点总结与调研报告一律由用户按键触发。
+3. **幂等**：轮询会反复看到同一份清单，WorkBuddy 也可能重推。三级查重
+   （自有库 `arxiv_id` → 自有库归一化标题 → Zotero 条目 `extra` 里的 `ZIAN:<id>` 标记）
+   命中即 `skipped`；已经处理过的 `request_ts` 会被短路（记在自有库 meta `intake_last_ts`，
+   菜单入口与 `runNow()` 会 force 重跑）。
+4. **「已在库」也要补挂集合**：论文很可能早就在库里、只是这次归到了另一个主题 ——
+   那就只补挂目标集合，**不重复建条目**（用户明确要的能力："直接在已有的文件夹下
+   进行对应的文献写入"）。
+
+有意**不做**的事：**不下载 PDF**（`pdf_url` 只落库；PDF 由用户点「AI 总结」时按既有链路
+`ensurePdfAndText` 下载并挂到条目下）。理由：推送要几十篇一次跑完，下载会引入
+arXiv 限流与大量磁盘写入。
+
+偏好键：`extensions.zian.intakePath`（默认 `D:\zotero_data\zian\zian-intake.json`，
+留空则用 `<数据目录>/zian/zian-intake.json`）。手动入口：工具菜单
+「ZIAN：处理推送清单（WorkBuddy 推送）」。
+
+离线测试 `intake_test.js`（74 项）：三级查重、幂等、集合链、主题行只登记不写报告、
+元数据补齐链路（清单 → 池 → arXiv → 都没有就判失败且不建条目）、回执内容、原子写、
+轮询注册与 mtime 判定。**其中一条断言专门证明"假 store 与真 store 同语义"**
+（未知字段必须抛，与 `zian-store.js` 一致）—— 这个仓库吃过两次"桩件比真实现宽松"的亏。
 
 ## 1. 三个决定性事实（实测，不是推测）
 

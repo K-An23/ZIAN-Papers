@@ -1,5 +1,59 @@
 # 变更记录
 
+## 2026-09-29: Zotero 插件 v0.23.7 —— 推送链路改投 Zotero（WorkBuddy 调研结果 → 自动落库）
+
+用户：「之前的做法是在 workbuddy 中的 DRZIAN 文件夹工作区中进行文献调研，调研得到的结果
+可以让其推送到对应的 zian 系统，现在由于 zian 系统废弃了，因此我想要将调研的结果直接推送到
+对应的 zotero 中，使得推送后 agent 可以直接创建对应的文件夹（创建对应的主题）或者
+直接在已有的文件夹下进行对应的文献写入」。
+
+实施依据是那份已定夺的决策文档
+`E:\DRZIAN\docs\zian-push-migration\DECISION_推送改投Zotero_2026-09-29.md`（D1~D4 + §4 协议 + §5 改动清单）。
+
+### 插件侧（本次新增）
+
+| 文件 | 改动 |
+|---|---|
+| `chrome/content/zian-intake.js` | **新增**。消费 `zian-intake.json`：三级查重 → 取元数据（论文池只读，缺则 arXiv 直查）→ 建 `preprint` 条目 → 按主题（`·` 分层）建集合链并挂条目 → 写自有库题录 → 登记主题行 → 写回执 `zian-intake-result.json` |
+| `chrome/content/zian.js` | `startup()` 起 `startIntakeWatch()`；`shutdown()` 收摊；工具菜单加「ZIAN：处理推送清单（WorkBuddy 推送）」兜底入口 |
+| `chrome/content/prefs.xhtml` | 数据区新增「推送清单路径」输入框（保存时回读校验） |
+| `prefs.js` | 新增默认值 `extensions.zian.intakePath = D:\zotero_data\zian\zian-intake.json` |
+| `bootstrap.js` | 载入 `zian-intake.js`；**这一个不 throw**（清单通道坏掉不该让插件起不来），但会在诊断里明确写出"没导出 ZIANIntake" |
+| `build_xpi.py` | 期望包内条目数 13 → 14 |
+| `intake_test.js` | **新增**离线测试 74 项 |
+
+### 四条硬约束（决策文档 D1~D4，都写进了 `ARCHITECTURE.md` §0.5.11）
+
+1. **论文池只读**：只用只读连接与 `runArxivOnce("search")`，**绝不**走 `importExternal()`。
+2. **不产生 AI 内容**：清单不带 `summary`，intake 也不写 `analysis_md`（主题行只登记
+   主题名 + 篇数 + `source=intake`）；八点总结与调研报告仍由用户按键触发。
+3. **幂等**：三级查重（自有库 `arxiv_id` → 自有库归一化标题 → Zotero 条目 `extra` 里的
+   `ZIAN:<id>` 标记）命中即 `skipped`；处理过的 `request_ts` 记进自有库 meta 并短路重复处理。
+4. **「已在库」也补挂集合**：论文早就在库里、只是这次归到另一个主题 → 只补挂目标文件夹，
+   不重复建条目（正是用户说的"直接在已有的文件夹下进行文献写入"）。
+
+有意**不做**：**不下载 PDF**（`pdf_url` 只落库；PDF 由「AI 总结」时按既有链路下载并挂到条目下），
+理由是推送要几十篇一次跑完，下载会引入 arXiv 限流与大量磁盘写入。
+
+### 测试
+
+`intake_test.js` 74 项：三级查重、幂等（含 force 重跑）、集合链、主题行只登记不写报告、
+元数据补齐链路（清单 → 池 → arXiv → 都没有就判失败且**不建条目**）、回执配对与计数、
+原子写（先写 .tmp 再 move、无残留）、轮询注册与 mtime 判定。
+另有一条断言专门证明**假 store 与真 store 同语义**（未知字段必须抛）—— 这个仓库吃过两次
+"桩件比真实现宽松导致假绿"的亏。`ui_test` 148 → 158（新增第 13 节：设置项 / bootstrap 载入 /
+轮询接线 / 打包条目数）。
+
+## 2026-09-29: Zotero 插件 v0.23.6 —— 选择框内的字又粗又大（menulist 少了 native="true"）
+
+用户：「窗口选项字体是协调了，但设置中的字体还是没有协调，选择框内的字怎么是加粗大字体？」
+根因：`menulist` 自己的皮肤表分两支，靠 `native` 属性切换，`":host(:not([native]))` 那一支
+给 `#label-box` 强加 `font-weight: 600` 并带更大内边距 —— 我们没写 `native`，走的就是这支。
+修法：5 个下拉都加 `native="true"`，并在文档级显式钉住 `font-size: 13px; font-weight: 400`
+（宿主体 + `::part(label-box)` / `::part(label)`，`::part()` 优先级高于影子树内部规则）。
+
+⚠️ 0.23.6 与 0.23.7 一起发布安装（0.23.6 单独构建过但没装机）。
+
 ## 2026-09-29: Zotero 插件 v0.23.5 —— 默认提示词改成"详细版"（并入老版要求，格式协议不动）+ 弹层字号
 
 用户：「backend/prompts/paper_summary_prompt.txt 和 zian 系统的生成主题报告部分所使用的 prompt
