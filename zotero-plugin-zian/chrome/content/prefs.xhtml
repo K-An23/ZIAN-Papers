@@ -7,6 +7,23 @@
         width="780" height="820"
         onload="ZianPrefs.init();">
   <html:style>
+    /* ⚠️⚠️ 命名空间：本文件的根是 XUL 的 window（默认命名空间 = XUL），
+       所以 HTML 的标签必须写成 html:xxx。裸写 b / code 标签会被解析进 **XUL 命名空间**，
+       而 Zotero 的 chrome/toolkit/content/global/xul.css 里有一条
+
+           @namespace url("...there.is.only.xul");   // 默认命名空间 = XUL
+           * { display: flex; }                      // 只命中 XUL 命名空间
+
+       —— 于是每个裸 b / code 都成了**块级 flex 容器**：一句解释被硬生生切成好几段，
+       而且不再是粗体/等宽（XUL 里没有 b / code 的样式）。
+       用户 2026-09-29 实测报的就是这个（"灰色小字莫名其妙地分成几段"）。
+       修法：全部写成 html:b / html:code（下方有样式兜底，不依赖 UA 表）。
+       自查命令：正文里不该再出现不带 html: 前缀的内联标签。 */
+    @namespace html url("http://www.w3.org/1999/xhtml");
+    html|b { font-weight: 600; }
+    html|code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+      background: rgba(128,128,128,0.16); border-radius: 3px; padding: 0 3px; }
+
     body { font: 13px/1.6 system-ui, sans-serif; margin: 0; padding: 0; overflow: hidden; }
     /* 内容区自己滚动，保存按钮固定在底部 —— 设置项变多以后，固定高度的窗口会把
        新加的设置挤到可视区外面（用户 2026-09-29 实际遇到："点开设置没看到提示词和模型"） */
@@ -19,6 +36,14 @@
     .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
     .row label { width: 132px; flex: none; }
     .row input[type=text], .row select { flex: 1; min-width: 0; padding: 3px 6px; }
+    /* ⚠️ 选择项一律用 size>1 的**列表选择框**，不用下拉。
+       原因（用户 2026-09-29 实测）：在 XUL 窗口里点下拉，列表出来之后**会被下方的灰色小字盖住**，
+       选不中 —— 弹出层在这个窗口里不可靠。
+       列表选择框在文档流里真实占位、没有弹出层，结构上不可能被别的元素盖住；
+       点击即选中，跟下拉一样写进 sel.value，其余代码一行都不用改。 */
+    .row select { flex: 1; min-width: 0; max-width: 460px; padding: 2px 3px; }
+    .row select option { padding: 1px 4px; }
+    .pickhint { color: #666; font-size: 11px; margin: 0 0 0 6px; flex: none; }
     .hint { color: #666; font-size: 12px; margin: 2px 0 0 140px; }
     .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
     button { padding: 5px 14px; }
@@ -37,12 +62,13 @@
         </html:div>
         <html:div class="row">
           <html:label for="scopeSelect">根文件夹</html:label>
-          <html:select id="scopeSelect"></html:select>
+          <html:select id="scopeSelect" size="6"></html:select>
+          <html:span class="pickhint">在框里点一行即可（列表长时可滚动）</html:span>
         </html:div>
         <html:div class="hint">默认取名为「ZIAN-Papers」的文件夹；选定后只处理它及其子文件夹里的论文。<html:span id="scopeCount"></html:span></html:div>
         <html:div class="row">
           <html:label for="themePathMode">主题路径</html:label>
-          <html:select id="themePathMode">
+          <html:select id="themePathMode" size="2">
             <html:option value="relative">不含根名（A.B.C）</html:option>
             <html:option value="full">含根名（ZIAN-Papers.A.B.C）</html:option>
           </html:select>
@@ -53,9 +79,9 @@
       <html:fieldset>
               <html:legend>AI 提示词（留空 = 用内置默认）</html:legend>
               <html:div class="hint" style="margin-left:0">
-                这两份就是发给 cbc 的<b>系统提示词</b>；运行时还会在末尾接上素材（该论文的 PDF 全文 / 该主题的所有精读笔记）。
-                内置默认的原文在插件目录 <code>prompts/runtime-summary-prompt.txt</code> 与
-                <code>runtime-theme-prompt.txt</code>（与代码里的常量逐字一致，由测试锁住）。
+                这两份就是发给 cbc 的<html:b>系统提示词</html:b>；运行时还会在末尾接上素材（该论文的 PDF 全文 / 该主题的所有精读笔记）。
+                内置默认的原文在插件目录 <html:code>prompts/runtime-summary-prompt.txt</html:code> 与
+                <html:code>runtime-theme-prompt.txt</html:code>（与代码里的常量逐字一致，由测试锁住）。
               </html:div>
       
               <html:div class="row" style="align-items:flex-start">
@@ -67,9 +93,9 @@
                 <html:button type="button" id="btnClearSummary">清空（回到内置默认）</html:button>
                 <html:span class="hint" id="summaryPromptHint" style="margin:0"></html:span>
               </html:div>
-              <html:div class="hint">⚠️ 校验要求<b>八个小节标题逐字出现</b>：<code>## 1. 问题与场景定义</code> …
-                <code>## 8. 评估指标与关键发现</code>，少了任何一节这篇就会被判不合格（两次重试都不行就不写库）。
-                另外末尾的机器可读抽取段（<code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</code>）也要留着，否则结构化统计会缺数据。</html:div>
+              <html:div class="hint">⚠️ 校验要求<html:b>八个小节标题逐字出现</html:b>：<html:code>## 1. 问题与场景定义</html:code> …
+                <html:code>## 8. 评估指标与关键发现</html:code>，少了任何一节这篇就会被判不合格（两次重试都不行就不写库）。
+                另外末尾的机器可读抽取段（<html:code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</html:code>）也要留着，否则结构化统计会缺数据。</html:div>
       
               <html:div class="row" style="align-items:flex-start">
                 <html:label for="themePrompt">主题趋势提示词</html:label>
@@ -80,6 +106,11 @@
                 <html:button type="button" id="btnClearTheme">清空（回到内置默认）</html:button>
                 <html:span class="hint" id="themePromptHint" style="margin:0"></html:span>
               </html:div>
+              <html:div class="hint">这一份的校验是<html:b>宽松</html:b>的：正文 ≥600 字符、有 markdown 小标题、
+                不像被截断（不以「，」结尾）、开头没有思考过程，就算通过 —— <html:b>不要求</html:b>八个单篇小节，
+                也不必带 <html:code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</html:code>（那是单篇总结的协议）。
+                内置默认写的是五节：<html:code>## 一、主题概览</html:code> … <html:code>## 五、公开问题与可做方向</html:code>，
+                你改成别的节名也不会被判失败。</html:div>
             </html:fieldset>
 
       <html:fieldset>
@@ -89,7 +120,7 @@
                 <html:input type="text" id="batchParallel" style="max-width:70px"/>
                 <html:span class="hint" style="margin:0">1 ~ 10，默认 4</html:span>
               </html:div>
-              <html:div class="hint">每篇论文各自起一个 cbc 进程，所以是<b>真并行</b>：N 篇的总耗时 ≈ 最慢那一篇
+              <html:div class="hint">每篇论文各自起一个 cbc 进程，所以是<html:b>真并行</html:b>：N 篇的总耗时 ≈ 最慢那一篇
                 （实测 3 篇并行 4 路共 520 秒，而三条单独耗时之和是 953 秒）。
                 代价与上限（都不是"无限"）：每个 cbc 都是一个 Node 进程（占内存/CPU）；
                 请求最终打到 CodeBuddy 服务端，**同时并发太高会一起排队或撞限流，反而更慢**；
@@ -100,7 +131,7 @@
               <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
               <html:div class="row">
                 <html:label for="cbcModelSelect">模型</html:label>
-                <html:select id="cbcModelSelect">
+                <html:select id="cbcModelSelect" size="7">
                   <html:option value="deepseek-v4.1-flash">deepseek-v4.1-flash（默认，实测最快）</html:option>
                   <html:option value="hy4-preview">hy4-preview（实为 cbc 默认的 hy4-preview-f）</html:option>
                   <html:option value="deepseek-v4-pro">deepseek-v4-pro</html:option>
@@ -123,23 +154,28 @@
                 </html:select>
                 <html:input type="text" id="cbcModelCustom" placeholder="模型 ID" style="display:none;max-width:220px"/>
               </html:div>
+              <html:div class="hint" style="margin-left:0">上面是个<html:b>列表</html:b>（不是下拉）：
+                在框里点一行就选中，列表长时可以滚动；当前选中的那行会高亮。
+                「其他（手动填写模型 ID）」会展开右边的输入框。
+                选<html:b>不指定</html:b>时插件真的不传 <html:code>--model</html:code>（用 cbc 自己的默认）——
+                这一条 2026-09-29 才修好：此前"不指定"会被静默换成默认模型，等于选了没用。</html:div>
               <html:div class="row" style="margin-left:140px">
                 <html:button type="button" id="btnProbeModel">测试当前模型与强度（1 次调用）</html:button>
                 <html:span class="hint" id="probeResult" style="margin:0"></html:span>
               </html:div>
-              <html:div class="hint">点这个按钮会用<b>当前设置真跑一次最小调用</b>（约 10~30 秒、消耗 1 次额度），
+              <html:div class="hint">点这个按钮会用<html:b>当前设置真跑一次最小调用</html:b>（约 10~30 秒、消耗 1 次额度），
                 把"实际用的模型 + 思考 token 数 + api 耗时"显示出来并写进诊断 —— cbc 不会主动告诉你它用了哪个模型。
-                注意：它用的是<b>已保存</b>的设置，改完请先点「保存」再测。</html:div>
+                注意：它用的是<html:b>已保存</html:b>的设置，改完请先点「保存」再测。</html:div>
       
-              <html:div class="hint">候选列表来自 <code>cbc --help</code> 里 <code>--model</code> 的"Currently supported"
-                （实测本机 2.158.0 共 17 个）。选「不指定」就不传 <code>--model</code>，用 cbc 自己的默认
-                （实测是 <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
-                <b>2.9 秒</b>、思考 57 tokens；而 hy4-preview-f 是 <b>8.4~11.4 秒</b>、思考 147~580 tokens
+              <html:div class="hint">候选列表来自 <html:code>cbc --help</html:code> 里 <html:code>--model</html:code> 的"Currently supported"
+                （实测本机 2.158.0 共 17 个）。选「不指定」就不传 <html:code>--model</html:code>，用 cbc 自己的默认
+                （实测是 <html:code>hy4-preview-f</html:code>）。同一道小题的实测对比：<html:b>deepseek-v4.1-flash</html:b> 的 api 耗时
+                <html:b>2.9 秒</html:b>、思考 57 tokens；而 hy4-preview-f 是 <html:b>8.4~11.4 秒</html:b>、思考 147~580 tokens
                 → 快约 3 倍、思考少一个量级。（真实总结单篇仍按 3~10 分钟估。）</html:div>
       
               <html:div class="row">
                 <html:label for="cbcEffort">推理强度</html:label>
-                <html:select id="cbcEffort">
+                <html:select id="cbcEffort" size="4">
                   <html:option value="">不指定（用 cbc 默认）</html:option>
                   <html:option value="minimal">minimal（最省）</html:option>
                   <html:option value="low">low</html:option>
@@ -149,10 +185,10 @@
                   <html:option value="max">max（最认真，明显更慢）</html:option>
                 </html:select>
               </html:div>
-              <html:div class="hint">cbc <b>不暴露"默认推理强度"是多少</b>，只能实测：同一道鸡兔同笼题，
-                不指定时思考 147 / 580 / 177 tokens，<code>minimal</code> 是 233 / 184，
-                <code>high</code> 290，<code>max</code> 558 且耗时翻倍（29 秒 vs 12 秒）。
-                结论：<b>默认与 minimal 同档但方差极大</b>；只有 <code>max</code> 会稳定变慢。
+              <html:div class="hint">cbc <html:b>不暴露"默认推理强度"是多少</html:b>，只能实测：同一道鸡兔同笼题，
+                不指定时思考 147 / 580 / 177 tokens，<html:code>minimal</html:code> 是 233 / 184，
+                <html:code>high</html:code> 290，<html:code>max</html:code> 558 且耗时翻倍（29 秒 vs 12 秒）。
+                结论：<html:b>默认与 minimal 同档但方差极大</html:b>；只有 <html:code>max</html:code> 会稳定变慢。
                 想稳一点就显式选一个档位。</html:div>
             </html:fieldset>
 
@@ -162,7 +198,7 @@
           <html:label for="dbPath">论文池（只读）</html:label>
           <html:input type="text" id="dbPath"/>
         </html:div>
-        <html:div class="hint">arXiv 论文池：外部检索从这里查、新条目从它导入。插件<b>不写</b>这个库；
+        <html:div class="hint">arXiv 论文池：外部检索从这里查、新条目从它导入。插件<html:b>不写</html:b>这个库；
         自己的字段（总结/人工修订/主题）存在插件自有库里（数据目录下的 zian/zian-store.sqlite）。</html:div>
         <html:div class="row">
           <html:label for="pythonExe">Python 解释器</html:label>
@@ -181,7 +217,7 @@
         <html:div class="hint">zian-arxiv.py 等脚本所在目录（插件以 XPI 安装时根目录里没有脚本，所以单独配置）。</html:div>
         <html:div class="row">
           <html:label for="mathMode">公式</html:label>
-          <html:select id="mathMode">
+          <html:select id="mathMode" size="2">
             <html:option value="native">Zotero 原生 KaTeX 渲染</html:option>
             <html:option value="text">转成上下标与符号（不渲染）</html:option>
           </html:select>
@@ -244,10 +280,11 @@
       } catch (e) { return d; }
     },
 
+    /** 写 pref。返回 true/false —— 失败不再静默（见 verifySaved 的说明） */
     set: function (k, v) {
       var Z = this.zotero();
-      if (!Z) return;
-      try { Z.Prefs.set("extensions.zian." + k, v); } catch (e) {}
+      if (!Z) return false;
+      try { Z.Prefs.set("extensions.zian." + k, v); return true; } catch (e) { return false; }
     },
 
     val: function (id) { return document.getElementById(id).value; },
@@ -351,10 +388,17 @@
         document.getElementById("themePrompt").value = this.get("themePrompt", "");
         this.parallelPref = this.get("batchParallel", 4);
         document.getElementById("batchParallel").value = String(this.parallelPref);
-        var defModel = "";
+        // ⚠️ 这里原来写的是 `Z.ZIAN.agent.DEFAULT_MODEL`，而本函数的局部作用域里
+        // **根本没有 Z 这个变量**（它是别的函数里的局部变量）：每次都会抛 ReferenceError，
+        // 被 catch 吞掉 → 永远用硬编码的兜底字符串，插件的 DEFAULT_MODEL 改了也同步不过来。
+        // 现在按这个窗口里唯一正确的取法：this.zotero()。
+        var defModel = "deepseek-v4.1-flash";
         try {
-          defModel = (Z && Z.ZIAN && Z.ZIAN.agent && Z.ZIAN.agent.DEFAULT_MODEL) || "deepseek-v4.1-flash";
-        } catch (e) { defModel = "deepseek-v4.1-flash"; }
+          var Zp = this.zotero();
+          if (Zp && Zp.ZIAN && Zp.ZIAN.agent && Zp.ZIAN.agent.DEFAULT_MODEL) {
+            defModel = String(Zp.ZIAN.agent.DEFAULT_MODEL);
+          }
+        } catch (e) {}
         this.setModelUI(this.get("cbcModel", defModel));
         document.getElementById("cbcEffort").value = this.get("cbcEffort", "");
         this.refreshPromptHints();
@@ -410,6 +454,28 @@
         + "；内容高 " + (scrollEl ? scrollEl.scrollHeight : "?")
         + "，可视高 " + (scrollEl ? scrollEl.clientHeight : "?")
         + "，需要滚动=" + (need === null ? "?" : (need ? "是（已可滚动）" : "否"));
+      /*
+       * 选择框的**真实几何尺寸**也记一行。
+       *
+       * 为什么要（用户 2026-09-29 报"模型和推理强度好像我没法选择"，随后确认是
+       * "列表出来了，但显示的文字被下面的灰色小字遮住"）：我拿不到截图，而
+       * "控件在文档流里占了多少空间"正好能区分两种完全不同的病：
+       *   · 宽高正常（如 400x120）= 它占了位、没被盖住 → 遮住的是**弹出层**；
+       *   · 高 0 或很小 = 它根本没占位，后面的灰色小字自然压在上面 → 布局问题。
+       * 现在改成 size>1 的列表选择框（不再有弹出层），这里量的就是"有没有真的占位"。
+       */
+      var geo = [];
+      for (var g = 0; g < ids.length; g++) {
+        var el = document.getElementById(ids[g]);
+        if (!el || !el.getBoundingClientRect) { continue; }
+        if (ids[g] !== "cbcModelSelect" && ids[g] !== "cbcEffort"
+          && ids[g] !== "summaryPrompt" && ids[g] !== "themePrompt") { continue; }
+        var r = null;
+        try { r = el.getBoundingClientRect(); } catch (e) { r = null; }
+        if (!r) { continue; }
+        geo.push(ids[g] + "=" + Math.round(r.width) + "x" + Math.round(r.height));
+      }
+      if (geo.length) { line += "；控件尺寸 " + geo.join("，"); }
       try {
         var Z = this.zotero();
         if (Z && Z.ZIAN && Z.ZIAN.d) { Z.ZIAN.d(line); if (Z.ZIAN.flushDiag) { Z.ZIAN.flushDiag(); } }
@@ -496,7 +562,17 @@
       return "";
     },
 
-    /** 刷新"当前用哪一份 + 缺哪些小节"的提示（自定义提示词最容易踩的坑就在这） */
+    /**
+     * 刷新"当前用哪一份 + 格式上有什么问题"的提示。
+     *
+     * ⚠️ 两份提示词的校验规则**完全不同**，不能共用一套（原来就是共用的，于是主题提示词
+     * 一直误报"缺 8 个小节标题、没有 EXTRACT 抽取段"）：
+     *   · 单篇总结：代码会**逐字**找八个 `## N. 标题` 与 `<<<EXTRACT>>>`，缺了就是致命失败
+     *     （见 zian-agent.js 的 parseSummary → fatal 判定），所以这里必须提前标红。
+     *   · 主题趋势：`parseReport` 只做**宽松**判定（≥600 字符 / 有 markdown 小标题 /
+     *     不像被截断 / 没有思考过程），**不要求**任何固定小节 —— 内置默认自己就是
+     *     「一、主题概览 … 五、公开问题与可做方向」五节，拿单篇的规则去套必然误报。
+     */
     refreshPromptHints: function () {
       var heads = [];
       try {
@@ -505,14 +581,14 @@
           heads = Z.ZIAN.agent.SECTIONS;
         }
       } catch (e) {}
-      var self = this;
-      var check = function (id, hintId, label, prefKey) {
-        var v = document.getElementById(id).value;
-        var el = document.getElementById(hintId);
+      // 单篇：硬校验（缺节 / 缺抽取段 = 这篇不写库）
+      var checkSummary = function () {
+        var v = document.getElementById("summaryPrompt").value;
+        var el = document.getElementById("summaryPromptHint");
         if (!String(v).trim()) {
           el.textContent = "当前：内置默认";
           el.style.color = "#666";
-          return "";
+          return;
         }
         var missing = [];
         for (var i = 0; i < heads.length; i++) {
@@ -525,61 +601,149 @@
           if (!hasExtract) parts.push("没有 <<<EXTRACT>>> 抽取段");
           el.textContent = "当前：自定义（保存前请先补齐：" + parts.join("；") + "）";
           el.style.color = "#b45309";
-          return prefKey;
+          return;
         }
         el.textContent = "当前：自定义（" + String(v).length + " 字符，八节与抽取段齐全）";
         el.style.color = "#0a7d28";
-        return prefKey;
       };
-      this._customSummary = check("summaryPrompt", "summaryPromptHint", "单篇总结", "summaryPrompt");
-      this._customTheme = check("themePrompt", "themePromptHint", "主题趋势", "themePrompt");
+      // 主题：宽松校验（只有"太短 / 没有小标题"值得提醒）
+      var checkTheme = function () {
+        var v = String(document.getElementById("themePrompt").value || "");
+        var el = document.getElementById("themePromptHint");
+        if (!v.trim()) {
+          el.textContent = "当前：内置默认";
+          el.style.color = "#666";
+          return;
+        }
+        var tips = [];
+        if (v.length < 600) tips.push("偏短（" + v.length + " 字符，低于 600 会被判不合格）");
+        if (!/^#{1,3}\s/m.test(v)) tips.push("正文里没有 markdown 小标题");
+        if (tips.length) {
+          el.textContent = "当前：自定义（" + tips.join("；") + "）";
+          el.style.color = "#b45309";
+          return;
+        }
+        el.textContent = "当前：自定义（" + v.length
+          + " 字符；主题报告只做宽松校验，不要求八个单篇小节）";
+        el.style.color = "#0a7d28";
+      };
+      checkSummary();
+      checkTheme();
+      this._customSummary = "summaryPrompt";
+      this._customTheme = "themePrompt";
+    },
+
+    /**
+     * 保存后**立刻回读**，逐条比对，并把结果写进诊断文件。
+     *
+     * 为什么要（用户 2026-09-29 报"模型和推理强度好像我没法选择"）：设置窗口没有 GUI 通道
+     * 给我验，"点了保存但一个字都没写进去"（拿不到插件对象 / pref 键被清过 / 类型不对抛错）
+     * 在界面上与成功**完全一样**。回读这一行就是凭据：下次说"改了没生效"，
+     * 看 zian-diag.json 里的 `[prefs] 已保存` 就能分清"没存进去"还是"存了但没被读"。
+     */
+    verifySaved: function (pairs, failed) {
+      var Z = this.zotero();
+      var out = [];
+      for (var i = 0; i < pairs.length; i++) {
+        var k = pairs[i][0];
+        var want = String(pairs[i][1] === null || pairs[i][1] === undefined ? "" : pairs[i][1]);
+        var got = "";
+        try {
+          var v = Z ? Z.Prefs.get("extensions.zian." + k) : undefined;
+          got = (v === undefined || v === null) ? "" : String(v);
+        } catch (e) { got = ""; }
+        // 长文本（提示词）只报长度，避免把整篇提示词写进诊断文件
+        if (want.length > 200 || got.length > 200) {
+          out.push(k + "=" + got.length + "字符" + (got === want ? "" : "**（期望 " + want.length + "）**"));
+        }
+        else {
+          out.push(k + "=" + (got === "" ? "（空=用内置默认）" : got) + (got === want ? "" : "**（期望 " + want + "）**"));
+        }
+      }
+      var head = failed.length ? ("**这些键写入时抛错了：" + failed.join(",") + "**；") : "";
+      return head + out.join("，");
     },
 
     save: function () {
+      var self = this;
+      var pairs = [];
+      var failed = [];
+      var put = function (k, v) {
+        if (!self.set(k, v)) { failed.push(k); }
+        pairs.push([k, v]);
+      };
+
       var scopeID = this.val("scopeSelect");
-      this.set("scopeCollectionID", scopeID ? parseInt(scopeID, 10) : "");
-      this.set("scopeEnabled", document.getElementById("scopeEnabled").checked);
-      this.set("themePathMode", this.val("themePathMode"));
-      this.set("mathMode", this.val("mathMode"));
-      this.set("dbPath", this.val("dbPath"));
-      this.set("pythonExe", this.val("pythonExe"));
-      this.set("cbcExe", this.val("cbcExe"));
-      this.set("scriptDir", this.val("scriptDir"));
-      this.set("autoNote", document.getElementById("autoNote").checked);
-      this.set("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
+      put("scopeCollectionID", scopeID ? parseInt(scopeID, 10) : "");
+      put("scopeEnabled", document.getElementById("scopeEnabled").checked);
+      put("themePathMode", this.val("themePathMode"));
+      put("mathMode", this.val("mathMode"));
+      put("dbPath", this.val("dbPath"));
+      put("pythonExe", this.val("pythonExe"));
+      put("cbcExe", this.val("cbcExe"));
+      put("scriptDir", this.val("scriptDir"));
+      put("autoNote", document.getElementById("autoNote").checked);
+      put("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
 
       // 提示词：写进 pref（空串 = 回落到内置默认，这样"清空"就是真的回到默认）
+      var par = this.parallelPref || 4;
       try {
-        this.set("summaryPrompt", this.val("summaryPrompt"));
-        this.set("themePrompt", this.val("themePrompt"));
-        var par = parseInt(this.val("batchParallel"), 10);
+        put("summaryPrompt", this.val("summaryPrompt"));
+        put("themePrompt", this.val("themePrompt"));
+        par = parseInt(this.val("batchParallel"), 10);
         if (!(par >= 1)) par = 4;
         if (par > 10) par = 10;            // 上限 10：再高一起排队/限流反而更慢
-        this.set("batchParallel", par);
+        put("batchParallel", par);
         document.getElementById("batchParallel").value = String(par);
-        this.set("cbcModel", this.readModel());              // 留空 = 不传 --model
-        this.set("cbcEffort", this.val("cbcEffort"));        // 留空 = 不传 --effort
+        put("cbcModel", this.readModel());              // 留空 = 不传 --model
+        put("cbcEffort", this.val("cbcEffort"));        // 留空 = 不传 --effort
       } catch (e) {
-        var par = this.parallelPref || 4;
+        failed.push("(提示词/并发/模型段抛异常：" + e + ")");
       }
 
       var Z = this.zotero();
       if (Z && Z.ZIAN) {
         try { Z.ZIAN._colIdx = null; } catch (e) {}
       }
-      // 自定义提示词缺小节时如实提示（仍然保存：用户可能就是想先存着再补）
+      // 回读 + 落诊断（"改了没生效"的取证入口）
+      var verify = "";
+      try {
+        verify = this.verifySaved(pairs, failed);
+        if (Z && Z.ZIAN && Z.ZIAN.d) {
+          Z.ZIAN.d("[prefs] 已保存并回读：" + verify);
+          if (Z.ZIAN.flushDiag) { Z.ZIAN.flushDiag(); }
+        }
+      } catch (e) { verify = "回读失败：" + e; }
+
+      // 自定义提示词有问题时如实提示（仍然保存：用户可能就是想先存着再补）
+      // 两份的失败条件不同，提示也分开说（见 refreshPromptHints 的说明）
       var warn = "";
       try {
         this.refreshPromptHints();
         var sHint = document.getElementById("summaryPromptHint").textContent || "";
         var tHint = document.getElementById("themePromptHint").textContent || "";
-        if (sHint.indexOf("请先补齐") >= 0 || tHint.indexOf("请先补齐") >= 0) {
-          warn = " ⚠️ 提示词还缺小节/抽取段，补齐前这类任务会判不合格。";
+        var w = [];
+        if (sHint.indexOf("请先补齐") >= 0) {
+          w.push("单篇总结提示词还缺小节/抽取段，补齐前这类任务会判不合格");
         }
+        if (tHint.indexOf("偏短") >= 0 || tHint.indexOf("没有 markdown") >= 0) {
+          w.push("主题趋势提示词偏短或没有小标题，主题报告可能判不合格");
+        }
+        if (w.length) { warn = " ⚠️ " + w.join("；") + "。"; }
       } catch (e) {}
-      document.getElementById("status").textContent = "已保存（并行数 " + par + "），切换条目后生效。" + warn;
-      var self = this;
-      setTimeout(function () { window.close(); }, warn ? 4000 : 700);
+      // 状态行直接报"存进去的是什么"：模型/强度/并行数，用户一眼能对上自己的选择
+      var nowModel = "";
+      var nowEffort = "";
+      try {
+        nowModel = Z ? String(Z.Prefs.get("extensions.zian.cbcModel") || "") : "";
+        nowEffort = Z ? String(Z.Prefs.get("extensions.zian.cbcEffort") || "") : "";
+      } catch (e) {}
+      var head = "已保存：模型 " + (nowModel || "（不指定=cbc 默认）")
+        + "，推理强度 " + (nowEffort || "（不指定=cbc 默认）")
+        + "，并行数 " + par + "。"
+        + (failed.length ? " ⚠️ " + failed.length + " 个键没写成功（见诊断）。" : "");
+      document.getElementById("status").textContent = head + warn;
+      setTimeout(function () { window.close(); }, warn ? 4000 : 900);
     }
   };
   ]]></html:script>

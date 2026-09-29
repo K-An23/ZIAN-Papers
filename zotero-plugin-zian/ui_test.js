@@ -908,24 +908,46 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		check("有「主题趋势提示词」输入框", /id="themePrompt"/.test(prefsSrc));
 		check("有「总结并行数」输入框", /id="batchParallel"/.test(prefsSrc));
 		check("保存时写进 pref（留空 = 回落内置默认）",
-			/this\.set\("summaryPrompt"/.test(prefsSrc) && /this\.set\("themePrompt"/.test(prefsSrc));
+			/put\("summaryPrompt"/.test(prefsSrc) && /put\("themePrompt"/.test(prefsSrc)
+			&& /put = function \(k, v\)[\s\S]{0,120}self\.set\(k, v\)/.test(prefsSrc));
 		check("并行数被夹在 1~10（太高会一起排队/限流反而更慢）",
 			/if \(!?\(?par >= 1\)?\) par = 4;/.test(prefsSrc) && /if \(par > 10\) par = 10;/.test(prefsSrc),
 			"");
 		check("有「填入内置默认」与「清空」按钮",
 			/btnFillSummary/.test(prefsSrc) && /btnClearSummary/.test(prefsSrc));
-		// 模型与推理强度：都必须是**可选的下拉**（用户要求"在对应的设置中可以选择"）
-		check("模型是下拉选择（cbcModelSelect）且候选来自 cbc --help 的 17 个模型",
-			/id="cbcModelSelect"/.test(prefsSrc)
+		// 模型与推理强度：都必须是**可选的控件**（用户要求"在对应的设置中可以选择"）。
+		// ⚠️ 但不能是下拉：用户 2026-09-29 实测 —— 列表出来之后**会被下方的灰色小字盖住**，选不中。
+		// 所以一律用 size>1 的**列表选择框**（在文档流里占位、没有弹出层，结构上盖不住）。
+		check("模型是可选择的列表（cbcModelSelect，size>1）且候选来自 cbc --help 的 17 个模型",
+			/id="cbcModelSelect" size="/.test(prefsSrc)
 			&& (prefsSrc.match(/<html:option value="(deepseek-v4\.1-flash|hy4-preview|deepseek-v4-pro|hy3|hy3-x|glm-5\.3|glm-5\.3-flash|glm-5\.3-flashx|glm-5\.2|glm-5\.1|glm-5v-turbo|minimax-m3-pay|minimax-m2\.7|kimi-k3-2|kimi-k2\.8-preview|kimi-k2\.7|kimi-k2\.6)"/g) || []).length === 17,
 			String((prefsSrc.match(/<html:option value="[^"]+"\/>/g) || []).length));
-		check("模型留空 = 不传 --model（下拉里有一项空值）",
+		check("模型列表里有一项空值 = 不指定（不传 --model）",
 			/<html:option value="">不指定/.test(prefsSrc));
 		check("有「其他（手动填写）」出口", /__custom__/.test(prefsSrc) && /id="cbcModelCustom"/.test(prefsSrc));
-		check("推理强度是 7 档下拉（不指定 + 六档）",
+		check("推理强度是 7 档列表（不指定 + 六档）且 size>1",
 			["minimal", "low", "medium", "high", "xhigh", "max"].every((e) =>
 				prefsSrc.indexOf('value="' + e + '"') >= 0)
-			&& prefsSrc.indexOf('id="cbcEffort"') >= 0);
+			&& /id="cbcEffort" size="/.test(prefsSrc));
+		check("设置里所有选择项都不是下拉（每个 select 都带 size>=2）",
+			(prefsSrc.match(/<html:select[^>]*>/g) || []).every((s) => /size="[2-9]/.test(s)),
+			JSON.stringify(prefsSrc.match(/<html:select[^>]*>/g)));
+		// 命名空间：正文里不许出现不带 html: 前缀的内联标签。
+		// 本文件根是 XUL 的 window（默认命名空间 = XUL），裸 b / code 会被解析成 XUL 元素，
+		// 而 xul.css 里有 `* { display: flex }` → 一句解释被切成好几段（用户实测报过）。
+		{
+			const body = prefsSrc.slice(0, prefsSrc.indexOf("<html:script"));
+			const bare = body.match(/<\/?(b|code|i|em|strong|span|p|ul|li|a|small|pre|br)[\s>/]/g) || [];
+			check("正文里没有裸内联标签（都必须带 html: 前缀）", bare.length === 0, JSON.stringify(bare));
+			check("样式里显式补了 html|b / html|code 的样式（不依赖 UA 表）",
+				/@namespace html url/.test(body) && /html\|b \{/.test(body) && /html\|code \{/.test(body));
+		}
+		check("保存后回读 pref 并写进诊断（「改了没生效」的取证入口）",
+			/verifySaved/.test(prefsSrc) && /\[prefs\] 已保存并回读/.test(prefsSrc));
+		check("init 里不再用未定义的 Z 取默认模型（改用 this.zotero()）",
+			!/defModel = \(Z && Z\.ZIAN/.test(prefsSrc) && /var Zp = this\.zotero\(\)/.test(prefsSrc));
+		check("打开时自检也量控件尺寸（区分「被弹出层盖住」与「没占位」）",
+			/控件尺寸/.test(prefsSrc) && /getBoundingClientRect/.test(prefsSrc));
 		check("有「测试当前设置」按钮（1 次调用，能看到实际用了哪个模型）",
 			/btnProbeModel/.test(prefsSrc) && /probeModel/.test(prefsSrc));
 		// ⭐ 用户实测报过"点开设置没看到提示词和模型" —— 原因是窗口固定高度且内容区不能滚动，
@@ -945,6 +967,17 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 			/selfReport/.test(prefsSrc) && /\[prefs\] 设置窗口已加载/.test(prefsSrc));
 		check("缺小节时给出可执行的提示（自定义提示词最容易踩的坑）",
 			/个小节标题/.test(prefsSrc) && /<<<EXTRACT>>>/.test(prefsSrc));
+		// 两份提示词的校验规则不同：单篇硬校验（八节 + 抽取段），主题宽松校验。
+		// 原来共用一套 → 「填入内置默认」填进主题提示词后一直标红说"缺 8 个小节标题"（纯误报）。
+		{
+			const m = /var checkTheme = function \(\) \{([\s\S]*?)\n      \};/.exec(prefsSrc);
+			check("主题提示词用宽松校验（不拿单篇的八节/抽取段规则去误报）",
+				!!m && m[1].indexOf("heads") < 0 && m[1].indexOf("EXTRACT") < 0,
+				m ? "函数体里混进了 " + (m[1].indexOf("heads") >= 0 ? "heads " : "")
+					+ (m[1].indexOf("EXTRACT") >= 0 ? "EXTRACT" : "") : "没找到 checkTheme");
+			check("主题提示词的提示语说明了它只做宽松校验",
+				/主题报告只做宽松校验/.test(prefsSrc) && /不要求八个单篇小节/.test(prefsSrc));
+		}
 	}
 
 	console.log("\n== 结果 ==");
