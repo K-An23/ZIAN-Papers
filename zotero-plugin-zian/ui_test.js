@@ -959,6 +959,11 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 			/menuitem:hover/.test(prefsSrc) && /menuitem\[selected="true"\]/.test(prefsSrc)
 			&& /_moz-menuactive/.test(prefsSrc));
 		check("深色系统主题下另给一套弹层底色", /prefers-color-scheme: dark/.test(prefsSrc));
+		// 弹层弹出时会被搬到顶层，常常**不再从 body 继承字体** → 回落到浏览器默认 16px，
+		// 比窗口文字明显大一圈（用户 2026-09-29：「弹出的字体有点太大了」）。字号必须显式写。
+		check("弹出层显式指定了小一号的字号（不再回落到默认 16px）",
+			/menupopup \{[^}]*font: 12px/.test(prefsSrc)
+			&& /menupopup > menuitem \{[^}]*font-size: 12px/.test(prefsSrc));
 		// 命名空间：正文里不许出现不带 html: 前缀的内联标签。
 		// 本文件根是 XUL 的 window（默认命名空间 = XUL），裸 b / code 会被解析成 XUL 元素，
 		// 而 xul.css 里有 `* { display: flex }` → 一句解释被切成好几段（用户实测报过）。

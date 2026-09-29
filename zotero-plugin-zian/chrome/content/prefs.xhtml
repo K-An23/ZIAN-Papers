@@ -75,6 +75,11 @@
      */
     menupopup {
       min-width: 220px;
+      /* ⚠️ 字号必须**显式**写（用户 2026-09-29：「弹出的字体有点太大了」）：
+         弹层在弹出时会被搬到顶层/弹出组，很多情况下**不再从 body 继承**（body 那条 font:13px
+         到不了它），于是回落到浏览器默认字号（16px）→ 弹层比窗口文字明显大一圈。
+         文档级规则的优先级高于影子树里的 :host 规则，所以这里写死就能生效。 */
+      font: 12px/1.5 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
       background-color: Menu;                 /* 双保险 1：宿主自己铺底 */
       color: MenuText;
       border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
@@ -92,7 +97,7 @@
       background: var(--panel-background);
       color: var(--panel-color);
     }
-    menupopup > menuitem { padding: 4px 12px; border-radius: 3px; }
+    menupopup > menuitem { font-size: 12px; padding: 3px 10px; border-radius: 3px; }
     menupopup > menuitem[selected="true"] { font-weight: 600; }
     menupopup > menuitem:hover,
     menupopup > menuitem[_moz-menuactive="true"]:not([disabled="true"]) {
