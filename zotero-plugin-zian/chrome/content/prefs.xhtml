@@ -4,10 +4,16 @@
         xmlns:html="http://www.w3.org/1999/xhtml"
         id="zian-prefs-window"
         title="ZIAN-Papers 设置"
-        width="620" height="560"
+        width="780" height="820"
         onload="ZianPrefs.init();">
   <html:style>
-    body { font: 13px/1.6 system-ui, sans-serif; margin: 0; padding: 14px 16px; }
+    body { font: 13px/1.6 system-ui, sans-serif; margin: 0; padding: 0; overflow: hidden; }
+    /* 内容区自己滚动，保存按钮固定在底部 —— 设置项变多以后，固定高度的窗口会把
+       新加的设置挤到可视区外面（用户 2026-09-29 实际遇到："点开设置没看到提示词和模型"） */
+    #zian-prefs-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 4px; }
+    #zian-prefs-scroll fieldset:last-of-type { margin-bottom: 4px; }
+    #zian-prefs-actions { flex: none; display: flex; gap: 10px; justify-content: flex-end;
+      align-items: center; padding: 8px 16px 12px; border-top: 1px solid rgba(128,128,128,0.3); }
     fieldset { border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
     legend { font-weight: 500; padding: 0 6px; }
     .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
@@ -19,8 +25,9 @@
     #status { font-size: 12px; color: #0a7d28; min-height: 18px; }
   </html:style>
 
-  <html:div>
-    <html:form id="zian-prefs-form">
+  <html:div style="display:flex;flex-direction:column;height:100vh;box-sizing:border-box">
+    <html:form id="zian-prefs-form" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <html:div id="zian-prefs-scroll">
       <html:fieldset>
         <html:legend>作用域（只在这些文件夹里生效）</html:legend>
         <html:div class="row">
@@ -42,6 +49,112 @@
         </html:div>
         <html:div class="hint">一篇论文位于 A/B/C 下，主题即记为 A.B.C；可同时在多个文件夹，则记为多个主题。</html:div>
       </html:fieldset>
+
+      <html:fieldset>
+              <html:legend>AI 提示词（留空 = 用内置默认）</html:legend>
+              <html:div class="hint" style="margin-left:0">
+                这两份就是发给 cbc 的<b>系统提示词</b>；运行时还会在末尾接上素材（该论文的 PDF 全文 / 该主题的所有精读笔记）。
+                内置默认的原文在插件目录 <code>prompts/runtime-summary-prompt.txt</code> 与
+                <code>runtime-theme-prompt.txt</code>（与代码里的常量逐字一致，由测试锁住）。
+              </html:div>
+      
+              <html:div class="row" style="align-items:flex-start">
+                <html:label for="summaryPrompt">单篇总结提示词</html:label>
+                <html:textarea id="summaryPrompt" rows="7" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
+              </html:div>
+              <html:div class="row" style="margin-left:140px">
+                <html:button type="button" id="btnFillSummary">填入内置默认</html:button>
+                <html:button type="button" id="btnClearSummary">清空（回到内置默认）</html:button>
+                <html:span class="hint" id="summaryPromptHint" style="margin:0"></html:span>
+              </html:div>
+              <html:div class="hint">⚠️ 校验要求<b>八个小节标题逐字出现</b>：<code>## 1. 问题与场景定义</code> …
+                <code>## 8. 评估指标与关键发现</code>，少了任何一节这篇就会被判不合格（两次重试都不行就不写库）。
+                另外末尾的机器可读抽取段（<code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</code>）也要留着，否则结构化统计会缺数据。</html:div>
+      
+              <html:div class="row" style="align-items:flex-start">
+                <html:label for="themePrompt">主题趋势提示词</html:label>
+                <html:textarea id="themePrompt" rows="6" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
+              </html:div>
+              <html:div class="row" style="margin-left:140px">
+                <html:button type="button" id="btnFillTheme">填入内置默认</html:button>
+                <html:button type="button" id="btnClearTheme">清空（回到内置默认）</html:button>
+                <html:span class="hint" id="themePromptHint" style="margin:0"></html:span>
+              </html:div>
+            </html:fieldset>
+
+      <html:fieldset>
+              <html:legend>AI 并发</html:legend>
+              <html:div class="row">
+                <html:label for="batchParallel">总结并行数</html:label>
+                <html:input type="text" id="batchParallel" style="max-width:70px"/>
+                <html:span class="hint" style="margin:0">1 ~ 10，默认 4</html:span>
+              </html:div>
+              <html:div class="hint">每篇论文各自起一个 cbc 进程，所以是<b>真并行</b>：N 篇的总耗时 ≈ 最慢那一篇
+                （实测 3 篇并行 4 路共 520 秒，而三条单独耗时之和是 953 秒）。
+                代价与上限（都不是"无限"）：每个 cbc 都是一个 Node 进程（占内存/CPU）；
+                请求最终打到 CodeBuddy 服务端，**同时并发太高会一起排队或撞限流，反而更慢**；
+                并行数超过篇数没有意义。建议先按 4 用，觉得够快就别往上加。</html:div>
+            </html:fieldset>
+
+      <html:fieldset>
+              <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
+              <html:div class="row">
+                <html:label for="cbcModelSelect">模型</html:label>
+                <html:select id="cbcModelSelect">
+                  <html:option value="deepseek-v4.1-flash">deepseek-v4.1-flash（默认，实测最快）</html:option>
+                  <html:option value="hy4-preview">hy4-preview（实为 cbc 默认的 hy4-preview-f）</html:option>
+                  <html:option value="deepseek-v4-pro">deepseek-v4-pro</html:option>
+                  <html:option value="hy3">hy3</html:option>
+                  <html:option value="hy3-x">hy3-x</html:option>
+                  <html:option value="glm-5.3">glm-5.3</html:option>
+                  <html:option value="glm-5.3-flash">glm-5.3-flash</html:option>
+                  <html:option value="glm-5.3-flashx">glm-5.3-flashx</html:option>
+                  <html:option value="glm-5.2">glm-5.2</html:option>
+                  <html:option value="glm-5.1">glm-5.1</html:option>
+                  <html:option value="glm-5v-turbo">glm-5v-turbo</html:option>
+                  <html:option value="minimax-m3-pay">minimax-m3-pay</html:option>
+                  <html:option value="minimax-m2.7">minimax-m2.7</html:option>
+                  <html:option value="kimi-k3-2">kimi-k3-2</html:option>
+                  <html:option value="kimi-k2.8-preview">kimi-k2.8-preview</html:option>
+                  <html:option value="kimi-k2.7">kimi-k2.7</html:option>
+                  <html:option value="kimi-k2.6">kimi-k2.6</html:option>
+                  <html:option value="__custom__">其他（手动填写模型 ID）</html:option>
+                  <html:option value="">不指定（用 cbc 自己的默认）</html:option>
+                </html:select>
+                <html:input type="text" id="cbcModelCustom" placeholder="模型 ID" style="display:none;max-width:220px"/>
+              </html:div>
+              <html:div class="row" style="margin-left:140px">
+                <html:button type="button" id="btnProbeModel">测试当前模型与强度（1 次调用）</html:button>
+                <html:span class="hint" id="probeResult" style="margin:0"></html:span>
+              </html:div>
+              <html:div class="hint">点这个按钮会用<b>当前设置真跑一次最小调用</b>（约 10~30 秒、消耗 1 次额度），
+                把"实际用的模型 + 思考 token 数 + api 耗时"显示出来并写进诊断 —— cbc 不会主动告诉你它用了哪个模型。
+                注意：它用的是<b>已保存</b>的设置，改完请先点「保存」再测。</html:div>
+      
+              <html:div class="hint">候选列表来自 <code>cbc --help</code> 里 <code>--model</code> 的"Currently supported"
+                （实测本机 2.158.0 共 17 个）。选「不指定」就不传 <code>--model</code>，用 cbc 自己的默认
+                （实测是 <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
+                <b>2.9 秒</b>、思考 57 tokens；而 hy4-preview-f 是 <b>8.4~11.4 秒</b>、思考 147~580 tokens
+                → 快约 3 倍、思考少一个量级。（真实总结单篇仍按 3~10 分钟估。）</html:div>
+      
+              <html:div class="row">
+                <html:label for="cbcEffort">推理强度</html:label>
+                <html:select id="cbcEffort">
+                  <html:option value="">不指定（用 cbc 默认）</html:option>
+                  <html:option value="minimal">minimal（最省）</html:option>
+                  <html:option value="low">low</html:option>
+                  <html:option value="medium">medium</html:option>
+                  <html:option value="high">high</html:option>
+                  <html:option value="xhigh">xhigh</html:option>
+                  <html:option value="max">max（最认真，明显更慢）</html:option>
+                </html:select>
+              </html:div>
+              <html:div class="hint">cbc <b>不暴露"默认推理强度"是多少</b>，只能实测：同一道鸡兔同笼题，
+                不指定时思考 147 / 580 / 177 tokens，<code>minimal</code> 是 233 / 184，
+                <code>high</code> 290，<code>max</code> 558 且耗时翻倍（29 秒 vs 12 秒）。
+                结论：<b>默认与 minimal 同档但方差极大</b>；只有 <code>max</code> 会稳定变慢。
+                想稳一点就显式选一个档位。</html:div>
+            </html:fieldset>
 
       <html:fieldset>
         <html:legend>数据</html:legend>
@@ -75,111 +188,11 @@
         </html:div>
       </html:fieldset>
 
-      <html:fieldset>
-        <html:legend>AI 提示词（留空 = 用内置默认）</html:legend>
-        <html:div class="hint" style="margin-left:0">
-          这两份就是发给 cbc 的<b>系统提示词</b>；运行时还会在末尾接上素材（该论文的 PDF 全文 / 该主题的所有精读笔记）。
-          内置默认的原文在插件目录 <code>prompts/runtime-summary-prompt.txt</code> 与
-          <code>runtime-theme-prompt.txt</code>（与代码里的常量逐字一致，由测试锁住）。
-        </html:div>
+      
 
-        <html:div class="row" style="align-items:flex-start">
-          <html:label for="summaryPrompt">单篇总结提示词</html:label>
-          <html:textarea id="summaryPrompt" rows="7" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
-        </html:div>
-        <html:div class="row" style="margin-left:140px">
-          <html:button type="button" id="btnFillSummary">填入内置默认</html:button>
-          <html:button type="button" id="btnClearSummary">清空（回到内置默认）</html:button>
-          <html:span class="hint" id="summaryPromptHint" style="margin:0"></html:span>
-        </html:div>
-        <html:div class="hint">⚠️ 校验要求<b>八个小节标题逐字出现</b>：<code>## 1. 问题与场景定义</code> …
-          <code>## 8. 评估指标与关键发现</code>，少了任何一节这篇就会被判不合格（两次重试都不行就不写库）。
-          另外末尾的机器可读抽取段（<code>&lt;&lt;&lt;EXTRACT&gt;&gt;&gt;</code>）也要留着，否则结构化统计会缺数据。</html:div>
+      
 
-        <html:div class="row" style="align-items:flex-start">
-          <html:label for="themePrompt">主题趋势提示词</html:label>
-          <html:textarea id="themePrompt" rows="6" style="flex:1;min-width:0;font:12px/1.5 ui-monospace,Consolas,monospace"></html:textarea>
-        </html:div>
-        <html:div class="row" style="margin-left:140px">
-          <html:button type="button" id="btnFillTheme">填入内置默认</html:button>
-          <html:button type="button" id="btnClearTheme">清空（回到内置默认）</html:button>
-          <html:span class="hint" id="themePromptHint" style="margin:0"></html:span>
-        </html:div>
-      </html:fieldset>
-
-      <html:fieldset>
-        <html:legend>AI 并发</html:legend>
-        <html:div class="row">
-          <html:label for="batchParallel">总结并行数</html:label>
-          <html:input type="text" id="batchParallel" style="max-width:70px"/>
-          <html:span class="hint" style="margin:0">1 ~ 10，默认 4</html:span>
-        </html:div>
-        <html:div class="hint">每篇论文各自起一个 cbc 进程，所以是<b>真并行</b>：N 篇的总耗时 ≈ 最慢那一篇
-          （实测 3 篇并行 4 路共 520 秒，而三条单独耗时之和是 953 秒）。
-          代价与上限（都不是"无限"）：每个 cbc 都是一个 Node 进程（占内存/CPU）；
-          请求最终打到 CodeBuddy 服务端，**同时并发太高会一起排队或撞限流，反而更慢**；
-          并行数超过篇数没有意义。建议先按 4 用，觉得够快就别往上加。</html:div>
-      </html:fieldset>
-
-      <html:fieldset>
-        <html:legend>AI 模型与推理强度（2026-09-29 实测数据）</html:legend>
-        <html:div class="row">
-          <html:label for="cbcModelSelect">模型</html:label>
-          <html:select id="cbcModelSelect">
-            <html:option value="deepseek-v4.1-flash">deepseek-v4.1-flash（默认，实测最快）</html:option>
-            <html:option value="hy4-preview">hy4-preview（实为 cbc 默认的 hy4-preview-f）</html:option>
-            <html:option value="deepseek-v4-pro">deepseek-v4-pro</html:option>
-            <html:option value="hy3">hy3</html:option>
-            <html:option value="hy3-x">hy3-x</html:option>
-            <html:option value="glm-5.3">glm-5.3</html:option>
-            <html:option value="glm-5.3-flash">glm-5.3-flash</html:option>
-            <html:option value="glm-5.3-flashx">glm-5.3-flashx</html:option>
-            <html:option value="glm-5.2">glm-5.2</html:option>
-            <html:option value="glm-5.1">glm-5.1</html:option>
-            <html:option value="glm-5v-turbo">glm-5v-turbo</html:option>
-            <html:option value="minimax-m3-pay">minimax-m3-pay</html:option>
-            <html:option value="minimax-m2.7">minimax-m2.7</html:option>
-            <html:option value="kimi-k3-2">kimi-k3-2</html:option>
-            <html:option value="kimi-k2.8-preview">kimi-k2.8-preview</html:option>
-            <html:option value="kimi-k2.7">kimi-k2.7</html:option>
-            <html:option value="kimi-k2.6">kimi-k2.6</html:option>
-            <html:option value="__custom__">其他（手动填写模型 ID）</html:option>
-            <html:option value="">不指定（用 cbc 自己的默认）</html:option>
-          </html:select>
-          <html:input type="text" id="cbcModelCustom" placeholder="模型 ID" style="display:none;max-width:220px"/>
-        </html:div>
-        <html:div class="row" style="margin-left:140px">
-          <html:button type="button" id="btnProbeModel">测试当前模型与强度（1 次调用）</html:button>
-          <html:span class="hint" id="probeResult" style="margin:0"></html:span>
-        </html:div>
-        <html:div class="hint">点这个按钮会用<b>当前设置真跑一次最小调用</b>（约 10~30 秒、消耗 1 次额度），
-          把"实际用的模型 + 思考 token 数 + api 耗时"显示出来并写进诊断 —— cbc 不会主动告诉你它用了哪个模型。
-          注意：它用的是<b>已保存</b>的设置，改完请先点「保存」再测。</html:div>
-
-        <html:div class="hint">候选列表来自 <code>cbc --help</code> 里 <code>--model</code> 的"Currently supported"
-          （实测本机 2.158.0 共 17 个）。选「不指定」就不传 <code>--model</code>，用 cbc 自己的默认
-          （实测是 <code>hy4-preview-f</code>）。同一道小题的实测对比：<b>deepseek-v4.1-flash</b> 的 api 耗时
-          <b>2.9 秒</b>、思考 57 tokens；而 hy4-preview-f 是 <b>8.4~11.4 秒</b>、思考 147~580 tokens
-          → 快约 3 倍、思考少一个量级。（真实总结单篇仍按 3~10 分钟估。）</html:div>
-
-        <html:div class="row">
-          <html:label for="cbcEffort">推理强度</html:label>
-          <html:select id="cbcEffort">
-            <html:option value="">不指定（用 cbc 默认）</html:option>
-            <html:option value="minimal">minimal（最省）</html:option>
-            <html:option value="low">low</html:option>
-            <html:option value="medium">medium</html:option>
-            <html:option value="high">high</html:option>
-            <html:option value="xhigh">xhigh</html:option>
-            <html:option value="max">max（最认真，明显更慢）</html:option>
-          </html:select>
-        </html:div>
-        <html:div class="hint">cbc <b>不暴露"默认推理强度"是多少</b>，只能实测：同一道鸡兔同笼题，
-          不指定时思考 147 / 580 / 177 tokens，<code>minimal</code> 是 233 / 184，
-          <code>high</code> 290，<code>max</code> 558 且耗时翻倍（29 秒 vs 12 秒）。
-          结论：<b>默认与 minimal 同档但方差极大</b>；只有 <code>max</code> 会稳定变慢。
-          想稳一点就显式选一个档位。</html:div>
-      </html:fieldset>
+      
 
       <html:fieldset>
         <html:legend>笔记</html:legend>
@@ -195,7 +208,8 @@
         </html:div>
       </html:fieldset>
 
-      <html:div class="actions">
+      </html:div>
+      <html:div id="zian-prefs-actions">
         <html:span id="status"></html:span>
         <html:button type="button" id="btnCancel">取消</html:button>
         <html:button type="button" id="btnSave">保存</html:button>
@@ -351,6 +365,11 @@
       }
 
       var self = this;
+      // 打开就把"这次窗口里到底有哪些控件、内容多高、要不要滚动"写进诊断。
+      // 为什么要：用户报"点开设置没看到提示词和模型"时，我拿不到截图，
+      // 只能靠这一行区分"没装上 / 装上了但被挤到可视区外 / 控件缺失"。
+      this.selfReport();
+
       document.getElementById("btnSave").addEventListener("click", function () { self.save(); });
       document.getElementById("btnCancel").addEventListener("click", function () { window.close(); });
       // 「填入内置默认」：把内置文本灌进输入框（用户在此基础上改，比从零写靠谱）
@@ -374,6 +393,30 @@
       document.getElementById("cbcModelSelect").addEventListener("change", function () { self.syncModelCustom(); });
       document.getElementById("btnProbeModel").addEventListener("click", function () { self.probeModel(); });
       document.getElementById("themePrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+    },
+
+    /** 打开设置窗口时的自检：控件是否都在、内容是否超出可视高度需要滚动 */
+    selfReport: function () {
+      var ids = ["summaryPrompt", "themePrompt", "batchParallel", "cbcModelSelect",
+        "cbcEffort", "btnProbeModel", "dbPath", "cbcExe"];
+      var miss = [];
+      for (var i = 0; i < ids.length; i++) {
+        if (!document.getElementById(ids[i])) { miss.push(ids[i]); }
+      }
+      var scrollEl = document.getElementById("zian-prefs-scroll");
+      var need = scrollEl ? (scrollEl.scrollHeight > scrollEl.clientHeight + 4) : null;
+      var line = "[prefs] 设置窗口已加载：控件自检"
+        + (miss.length ? ("**缺 " + miss.join(",") + "**") : "（提示词/并发/模型/强度都在）")
+        + "；内容高 " + (scrollEl ? scrollEl.scrollHeight : "?")
+        + "，可视高 " + (scrollEl ? scrollEl.clientHeight : "?")
+        + "，需要滚动=" + (need === null ? "?" : (need ? "是（已可滚动）" : "否"));
+      try {
+        var Z = this.zotero();
+        if (Z && Z.ZIAN && Z.ZIAN.d) { Z.ZIAN.d(line); if (Z.ZIAN.flushDiag) { Z.ZIAN.flushDiag(); } }
+      } catch (e) {}
+      try { document.getElementById("status").textContent = miss.length
+        ? ("⚠️ 这几个控件没找到：" + miss.join(",")) : "设置项：提示词 / 并发 / 模型 / 强度 都在（内容较长，可上下滚动）"; }
+      catch (e2) {}
     },
 
     /** 测当前（已保存的）模型与推理强度：真跑一次最小调用，结果写进状态行 */

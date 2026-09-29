@@ -928,6 +928,21 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 			&& prefsSrc.indexOf('id="cbcEffort"') >= 0);
 		check("有「测试当前设置」按钮（1 次调用，能看到实际用了哪个模型）",
 			/btnProbeModel/.test(prefsSrc) && /probeModel/.test(prefsSrc));
+		// ⭐ 用户实测报过"点开设置没看到提示词和模型" —— 原因是窗口固定高度且内容区不能滚动，
+		//    新加的设置被挤到可视区外。这里把"能滚动 + 保存按钮固定"的结构钉住。
+		check("内容区可滚动（#zian-prefs-scroll + overflow-y:auto）",
+			/id="zian-prefs-scroll"/.test(prefsSrc) && /#zian-prefs-scroll \{[^}]*overflow-y: auto/.test(prefsSrc));
+		check("保存/取消固定在底部（不在滚动区里，永远点得到）",
+			/id="zian-prefs-actions"/.test(prefsSrc)
+			&& prefsSrc.indexOf('id="zian-prefs-actions"') > prefsSrc.indexOf('id="zian-prefs-scroll"')
+			&& prefsSrc.indexOf('id="btnSave"') > prefsSrc.indexOf('id="zian-prefs-actions"'));
+		check("窗口默认高度够大（≥780）", /height="8[0-9][0-9]"/.test(prefsSrc)
+			|| /height="[0-9]{4}"/.test(prefsSrc), (prefsSrc.match(/height="[0-9]+"/) || [""])[0]);
+		check("AI 三块排在「数据」之前（打开就能看到，不用滚）",
+			prefsSrc.indexOf("AI 提示词") < prefsSrc.indexOf("数据</html:legend>")
+			&& prefsSrc.indexOf("AI 模型与推理强度") < prefsSrc.indexOf("数据</html:legend>"));
+		check("打开时把控件自检写进诊断（远程能确认窗口里有什么）",
+			/selfReport/.test(prefsSrc) && /\[prefs\] 设置窗口已加载/.test(prefsSrc));
 		check("缺小节时给出可执行的提示（自定义提示词最容易踩的坑）",
 			/个小节标题/.test(prefsSrc) && /<<<EXTRACT>>>/.test(prefsSrc));
 	}
