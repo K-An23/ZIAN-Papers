@@ -312,6 +312,16 @@
             </menupopup>
           </menulist>
         </html:div>
+        <html:div class="row">
+          <html:label for="intakePath">推送清单路径</html:label>
+          <html:input type="text" id="intakePath"/>
+        </html:div>
+        <html:div class="hint">WorkBuddy（DRZIAN 工作区）把文献调研结果写成这个 JSON，插件
+          <html:b>每 60 秒比对一次 mtime</html:b>，有新清单就自动落库（建条目 / 建主题文件夹 / 写自有库），
+          并把回执写进同目录的 <html:code>zian-intake-result.json</html:code>（推送方只认这个回执）。
+          留空 = 用插件数据目录下的 <html:code>zian/zian-intake.json</html:code>。
+          协议见 <html:code>E:\DRZIAN\docs\zian-push-migration\DECISION_推送改投Zotero_2026-09-29.md</html:code>。
+          想立刻处理一次：工具菜单 →「ZIAN：处理推送清单」。</html:div>
       </html:fieldset>
 
       
@@ -529,6 +539,16 @@
       document.getElementById("pythonExe").value = this.get("pythonExe", "E:\\syn_anaconda\\envs\\zian-papers\\python.exe");
       document.getElementById("cbcExe").value = this.get("cbcExe", "C:\\Users\\hp\\.local\\bin\\cbc.cmd");
       document.getElementById("scriptDir").value = this.get("scriptDir", "E:\\ZIAN-Papers-system\\zotero-plugin-zian");
+      // 推送清单路径：pref 留空时**显示真正会用的那个路径**（插件数据目录下），
+      // 否则用户看到一个空框，会以为"没配就等于不能用"。
+      var intakeDefault = "D:\\zotero_data\\zian\\zian-intake.json";
+      try {
+        var Zi = this.zotero();
+        if (Zi && Zi.ZIAN && Zi.ZIAN.dataPath) {
+          intakeDefault = String(Zi.ZIAN.dataPath("zian-intake.json"));
+        }
+      } catch (e) {}
+      document.getElementById("intakePath").value = this.get("intakePath", intakeDefault);
       document.getElementById("noteMaxChars").value = String(this.get("noteMaxChars", 20000));
 
       // 提示词：留空表示用内置默认；这里显示当前是"自定义"还是"内置默认"。
@@ -851,6 +871,7 @@
       put("pythonExe", this.val("pythonExe"));
       put("cbcExe", this.val("cbcExe"));
       put("scriptDir", this.val("scriptDir"));
+      put("intakePath", this.val("intakePath"));      // 推送清单（WorkBuddy → Zotero）
       put("autoNote", document.getElementById("autoNote").checked);
       put("noteMaxChars", parseInt(this.val("noteMaxChars"), 10) || 20000);
 

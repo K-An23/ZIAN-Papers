@@ -1023,6 +1023,38 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		}
 	}
 
+	console.log("\n13) 推送清单（WorkBuddy → Zotero）：设置项、bootstrap 载入、轮询接线");
+	{
+		const prefsSrc = fs.readFileSync(path.join(__dirname, "chrome", "content", "prefs.xhtml"), "utf8");
+		check("设置里有「推送清单路径」输入框，且保存时写进 pref",
+			/id="intakePath"/.test(prefsSrc) && /put\("intakePath"/.test(prefsSrc));
+		check("提示里说明了回执与手动入口（用户不用去翻文档）",
+			/zian-intake-result\.json/.test(prefsSrc) && /处理推送清单/.test(prefsSrc));
+
+		const bootSrc = fs.readFileSync(path.join(__dirname, "bootstrap.js"), "utf8");
+		check("bootstrap 载入 zian-intake.js 并暴露 ZIANIntake",
+			/zian-intake\.js"[\s\S]{0,80}ctx\)/.test(bootSrc)
+			&& /typeof ctx\.ZIANIntake=/.test(bootSrc));
+		check("intake 加载失败**不 throw**（清单通道坏掉不该让插件起不来），但要在诊断里点名",
+			!/throw new Error\("zian-intake\.js/.test(bootSrc)
+			&& /\*\*zian-intake\.js 没导出/.test(bootSrc));
+
+		const zianSrc = fs.readFileSync(path.join(__dirname, "chrome", "content", "zian.js"), "utf8");
+		check("startup 里起了轮询", /this\.startIntakeWatch\(\);/.test(zianSrc));
+		check("shutdown 里收摊（否则定时器打到已卸载的脚本上）",
+			/shutdown\(\) \{[\s\S]{0,600}this\.stopIntakeWatch\(\);/.test(zianSrc));
+		check("工具菜单有手动兜底入口",
+			/zian-tools-intake/.test(zianSrc) && /ZIAN：处理推送清单/.test(zianSrc));
+		check("未加载 zian-intake.js 时是**显式记诊断**而不是静默跳过",
+			/\*\*zian-intake\.js 未加载\*\*/.test(zianSrc));
+
+		const buildSrc = fs.readFileSync(path.join(__dirname, "build_xpi.py"), "utf8");
+		check("打包清单条目数已更新到 14（新增 zian-intake.js）",
+			/EXPECTED_ENTRIES = 14/.test(buildSrc));
+		check("打包说明里列出了 zian-intake.js",
+			/chrome\/content\/\{[^}]*zian-intake\.js/.test(buildSrc));
+	}
+
 	console.log("\n== 结果 ==");
 	console.log("  通过 " + pass + "，失败 " + fails.length);
 	if (fails.length) {

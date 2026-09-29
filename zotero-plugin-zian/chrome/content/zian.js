@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-29-fp21";
+const BUILD_TAG = "2026-09-29-fp22";
 
 var ZIAN = {
 	id: null,
@@ -337,6 +337,49 @@ var ZIAN = {
 		//    为什么要做成动作：批量失败后没清理，用户实测发现 3 篇各挂了 2 份 PDF。
 		this.runOneShot("onceCleanupPdfDupes", 15000, "清理重复 PDF 与中转副本",
 			() => this.cleanupPdfDupes());
+
+		// 7) 推送清单轮询（WorkBuddy 调研结果 → Zotero，见 zian-intake.js）。
+		//    为什么是轮询而不是"按键"：用户要求推送**全自动落库**（决策文档 D3），
+		//    WorkBuddy 写完清单不该还需要人在 Zotero 这边点一下。
+		//    成本极低：每 60 秒只 stat 一次文件的 mtime，变化了才处理。
+		this.startIntakeWatch();
+	},
+
+	/**
+	 * 起「推送清单」轮询。实现全在 zian-intake.js（那边知道协议与幂等规则），
+	 * 这里只负责"在正确的时机调用 + 在 shutdown 时收摊"。
+	 */
+	startIntakeWatch() {
+		try {
+			if (typeof ZIANIntake === "undefined" || !ZIANIntake) {
+				// 不静默跳过：这一行必须能解释"为什么推送了没反应"
+				this.d("[intake] **zian-intake.js 未加载**，推送清单不会被消费");
+				this.flushDiag();
+				return;
+			}
+			ZIANIntake.watchStart(this);
+		}
+		catch (e) {
+			this.d("[intake] 起轮询失败：" + ((e && e.message) ? e.message : e));
+			this.flushDiag();
+		}
+	},
+
+	stopIntakeWatch() {
+		try {
+			if (typeof ZIANIntake !== "undefined" && ZIANIntake && ZIANIntake.watchStop) {
+				ZIANIntake.watchStop();
+			}
+		}
+		catch (e) {}
+	},
+
+	/** 手动处理一次推送清单（工具菜单兜底；正常由轮询自动跑） */
+	async runIntakeNow() {
+		if (typeof ZIANIntake === "undefined" || !ZIANIntake) {
+			return { ok: false, reason: "zian-intake.js 未加载" };
+		}
+		return await ZIANIntake.runNow(this);
 	},
 
 	/**
@@ -603,6 +646,8 @@ var ZIAN = {
 			clearInterval(this._colIdxTimer);
 			this._colIdxTimer = null;
 		}
+		// 推送清单轮询也要收摊：脚本一卸载，定时器里的回调就指向不存在的对象
+		this.stopIntakeWatch();
 		if (this.paneID) {
 			try {
 				Zotero.ItemPaneManager.unregisterSection(this.paneID);
@@ -4900,6 +4945,25 @@ var ZIAN = {
 			// 用户明确说过主题部分不要放 tools，而且独立窗口与横栏视图本来是同一份内容的两条入口
 			// （窗口删掉后，它的复制/导出能力搬进了横栏视图）。
 			mk("zian-tools-search", "ZIAN：检索外部论文库…", () => this.openSearch(win));
+
+			// 推送清单的手动入口（兜底）：正常情况由后台轮询自动消费，
+			// 这里只是"我想现在就看一眼"和"上一次失败了想重跑"的出口。
+			mk("zian-tools-intake", "ZIAN：处理推送清单（WorkBuddy 推送）", async () => {
+				const r = await this.runIntakeNow();
+				this.flushDiag();
+				if (!r || r.ok === false && !r.counts) {
+					this.alert(win, "处理推送清单失败：\n\n" + ((r && r.reason) || "未知原因"));
+					return;
+				}
+				const c = (r && r.counts) || { created: 0, skipped: 0, failed: 0 };
+				this.alert(win, "推送清单处理完成。\n\n"
+					+ "清单：" + ((r && r.manifest) || "?") + "\n"
+					+ "新建：" + c.created + " 篇\n"
+					+ "跳过：" + c.skipped + " 篇（已在库）\n"
+					+ "失败：" + c.failed + " 篇\n"
+					+ "回执：" + ((r && r.result) || "?")
+					+ (r && r.reason ? ("\n\n说明：" + r.reason) : ""));
+			});
 
 			// 说明：这里原来还有两个菜单项（「AI 总结（补齐缺失，后台并行）」「停止批量总结」）。
 			// 用户要求 AI 总结统一放到**论文区上方的横栏**，而且作用域是「当前打开的主题区域」

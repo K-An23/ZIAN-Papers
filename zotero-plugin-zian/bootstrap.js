@@ -154,6 +154,17 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 			throw new Error("zian.js 未导出 ZIAN 对象");
 		}
 
+		// 推送清单消费端（WorkBuddy 调研结果 → Zotero）。
+		// 放在 zian.js 之后：它调用的是 Zotero.ZIAN 上的既有能力
+		// （查重/建集合/建条目/自有库），本身不碰任何界面。
+		// ⚠️ 这一个**不 throw**：清单通道坏掉不该让整个插件起不来，
+		// 但要在诊断里明确写出"没加载"，否则会表现成"推送了但没反应"而查不出原因。
+		Services.scriptloader.loadSubScript(rootURI + "chrome/content/zian-intake.js", ctx);
+		lines.push("zian-intake.js loaded; typeof ctx.ZIANIntake=" + (typeof ctx.ZIANIntake));
+		if (!ctx.ZIANIntake) {
+			lines.push("**zian-intake.js 没导出 ZIANIntake —— 推送清单不会被消费**");
+		}
+
 		ctx.ZIAN.init({ id, version, rootURI });
 		Zotero.ZIAN = ctx.ZIAN;
 		// 给后续所有回调（onMainWindowLoad / onMainWindowUnload / shutdown）留一条通路：

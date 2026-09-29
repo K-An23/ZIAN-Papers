@@ -1,0 +1,652 @@
+/*
+ * zian-intake.js（推送清单消费端）的离线测试。
+ *
+ * 为什么必须有（这个仓库已经吃过两次"没测试"或"桩件比真实现宽松"的亏）：
+ *   · 2026-09-28 的 Fulltext.getItemContent 事故：桩件实现了一个**不存在**的 API，
+ *     离线全绿、真机把所有 PDF 误报成"扫描件"；
+ *   · 2026-09-29 的 cbcModel 事故：桩件的 pref() 比真实现宽松（不折空串），
+ *     "不指定模型"那条断言一直是假绿。
+ * 所以这里的规矩是：**桩件照着被调用的真实现语义写**，并且要有一条断言专门证明
+ * "假 store 与真 store 同语义"（未知字段必须抛，与 zian-store.js 的 upsertPaper 一致）。
+ *
+ * 覆盖的是 intake 最要紧的性质：三级查重、幂等、集合链、主题行只登记不写报告、
+ * 元数据补齐链路（清单 → 池 → arXiv）、回执内容、错误路径不建条目。
+ *
+ * 用法：node intake_test.js
+ */
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const vm = require("vm");
+
+const SRC = path.join(__dirname, "chrome", "content", "zian-intake.js");
+const SRC_STORE = path.join(__dirname, "chrome", "content", "zian-store.js");
+
+let pass = 0;
+const fails = [];
+function check(name, cond, detail) {
+	if (cond) {
+		pass++;
+		console.log("  ✓ " + name);
+	}
+	else {
+		fails.push(name);
+		console.log("  ✗ " + name + (detail ? "  → " + detail : ""));
+	}
+}
+function eq(a, b, name) {
+	check(name, a === b, "期望 " + JSON.stringify(b) + "，实际 " + JSON.stringify(a));
+}
+
+/* ---------------------------------------------------------------- 临时目录 */
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "zian-intake-"));
+process.on("exit", () => {
+	try {
+		fs.rmSync(TMP, { recursive: true, force: true });
+	}
+	catch (e) {}
+});
+const DATA_DIR = path.join(TMP, "data");
+const ZIAN_DIR = path.join(DATA_DIR, "zian");
+fs.mkdirSync(ZIAN_DIR, { recursive: true });
+const MANIFEST = path.join(ZIAN_DIR, "zian-intake.json");
+const RECEIPT = path.join(ZIAN_DIR, "zian-intake-result.json");
+
+/* ---------------------------------------------------------------- IOUtils / Zotero 桩 */
+
+const ioLog = [];
+const IOUtilsStub = {
+	async exists(p) {
+		return fs.existsSync(p);
+	},
+	async readUTF8(p) {
+		return fs.readFileSync(p, "utf8");
+	},
+	async writeUTF8(p, s) {
+		fs.mkdirSync(path.dirname(p), { recursive: true });
+		fs.writeFileSync(p, s, "utf8");
+	},
+	async remove(p) {
+		ioLog.push("remove:" + path.basename(p));
+		fs.rmSync(p, { force: true, recursive: true });
+	},
+	async makeDirectory(p) {
+		fs.mkdirSync(p, { recursive: true });
+	},
+	async move(from, to) {
+		ioLog.push("move:" + path.basename(from) + "->" + path.basename(to));
+		fs.renameSync(from, to);
+	},
+	async stat(p) {
+		const st = fs.statSync(p);
+		return { lastModified: st.mtimeMs, size: st.size };
+	},
+};
+
+function fakeFile(p) {
+	return {
+		path: p,
+		exists() { return fs.existsSync(p); },
+		get lastModifiedTime() { return fs.existsSync(p) ? fs.statSync(p).mtimeMs : 0; },
+	};
+}
+
+/* --- Zotero 条目 / 集合：只实现被 intake 用到的那些方法 ---------------------- */
+
+let itemSeq = 0;
+const items = new Map();      // id -> item
+const collections = new Map(); // id -> collection
+let colSeq = 100;
+
+const ZoteroStub = {
+	debug: () => {},
+	DataDirectory: { dir: DATA_DIR },
+	Libraries: { userLibraryID: 1 },
+	Prefs: { get: () => undefined, set: () => {} },
+	File: {
+		getContents(p) {
+			if (!fs.existsSync(p)) {
+				throw new Error("file does not exist: " + p);
+			}
+			return fs.readFileSync(p, "utf8");
+		},
+		putContents(file, text) {
+			fs.mkdirSync(path.dirname(file.path), { recursive: true });
+			fs.writeFileSync(file.path, text, "utf8");
+		},
+		pathToFile(p) { return fakeFile(p); },
+	},
+	Items: {
+		get(id) { return items.get(Number(id)) || null; },
+		getByLibraryAndKey(libID, key) {
+			for (const it of items.values()) {
+				if (it.key === key) { return it; }
+			}
+			return null;
+		},
+	},
+	Collections: {
+		async getAsync(id) { return collections.get(Number(id)) || null; },
+	},
+	Collection: function () {},
+	Item: function (type) {
+		const self = this;
+		this.id = ++itemSeq;
+		this.key = "K" + String(self.id).padStart(7, "0");
+		this.itemType = type;
+		this.libraryID = 1;
+		this.deleted = false;
+		this.fields = {};
+		this.creators = [];
+		this.collectionIDs = new Set();
+		this.setField = (k, v) => { self.fields[k] = String(v == null ? "" : v); };
+		this.getField = (k) => self.fields[k] || "";
+		this.setCreators = (list) => { self.creators = list.slice(); };
+		this.isRegularItem = () => true;
+		this.saveTx = async () => { items.set(self.id, self); return self.id; };
+	},
+};
+
+function mkCollection(id, name, parentID) {
+	const col = {
+		id: id, name: name, libraryID: 1, parentID: parentID || false,
+		_itemIDs: [],
+		addItem(iid) { if (this._itemIDs.indexOf(Number(iid)) < 0) { this._itemIDs.push(Number(iid)); } },
+		getChildItems() { return this._itemIDs.slice(); },
+		async saveTx() { collections.set(this.id, this); return this.id; },
+	};
+	collections.set(id, col);
+	return col;
+}
+
+/* ---------------------------------------------------------------- zian 桩 */
+
+const logs = [];
+const prefs = {};
+const poolRows = new Map();      // arxiv_id -> row（模拟只读论文池）
+const existingZotero = new Map(); // arxiv_id -> item（模拟库里已有条目）
+let arxivResult = null;          // runArxivOnce 的返回值
+const arxivCalls = [];
+
+/** 真实现的 normTitle（逐字抄自 zian.js:4125 —— 归一化口径必须一致） */
+function normTitle(t) {
+	return String(t || "").toLowerCase().replace(/[^a-z0-9一-龥]+/g, "").slice(0, 80);
+}
+
+/* --- 假 store：语义照着 zian-store.js 写（未知字段必须抛） ------------------- */
+
+// 从真源码里抽出允许的键，保证"桩件不认识真实现认识的键"这种情况不会发生
+const storeSrc = fs.readFileSync(SRC_STORE, "utf8");
+const colmapBlock = /const ZIAN_STORE_COLMAP = \[([\s\S]*?)\n\];/.exec(storeSrc);
+if (!colmapBlock) {
+	throw new Error("没能从 zian-store.js 里抽出 ZIAN_STORE_COLMAP —— 测试桩该更新了");
+}
+const REAL_PAPER_KEYS = new Set();
+const REAL_PAPER_COLS = new Set();
+for (const m of colmapBlock[1].matchAll(/\[\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\]/g)) {
+	REAL_PAPER_COLS.add(m[1]);
+	REAL_PAPER_KEYS.add(m[2]);
+}
+
+const storeWrites = [];
+const store = {
+	_rows: new Map(),        // itemKey -> paper（驼峰形状，与真 store 的 toPaper 一致）
+	_themes: new Map(),      // theme -> row
+	_meta: new Map(),
+
+	async allPapers() {
+		return Array.from(this._rows.values());
+	},
+	async getPaper(k) { return this._rows.get(String(k)) || null; },
+	async upsertPaper(itemKey, patch) {
+		const key = String(itemKey || "").trim();
+		if (!key) { throw new Error("upsertPaper：item_key 为空"); }
+		const cur = Object.assign({ itemKey: key }, this._rows.get(key) || {});
+		for (const [k, v] of Object.entries(patch || {})) {
+			if (!REAL_PAPER_COLS.has(k) && !REAL_PAPER_KEYS.has(k)) {
+				// 与真实现同一句话：拼错列名在过去是最难发现的 bug
+				throw new Error("upsertPaper：未知字段「" + k + "」（既不是库列也不是 paper 键）");
+			}
+			cur[k] = v;
+		}
+		cur.updatedAt = new Date().toISOString();
+		this._rows.set(key, cur);
+		storeWrites.push({ kind: "paper", key: key, patch: patch });
+		return cur;
+	},
+	async upsertTheme(theme, patch) {
+		const name = String(theme || "").trim();
+		if (!name) { throw new Error("upsertTheme：主题名为空"); }
+		const known = new Set(["groupPath", "keywords", "paperCount", "analysis", "analysisModel",
+			"analysisAt", "stats", "statsAt", "source"]);
+		const cur = Object.assign({ theme: name }, this._themes.get(name) || {});
+		for (const [k, v] of Object.entries(patch || {})) {
+			if (!known.has(k)) { throw new Error("upsertTheme：未知字段「" + k + "」"); }
+			cur[k] = v;
+		}
+		this._themes.set(name, cur);
+		storeWrites.push({ kind: "theme", theme: name, patch: patch });
+		return cur;
+	},
+	async countByTheme() {
+		const m = new Map();
+		for (const r of this._rows.values()) {
+			const t = String(r.theme || "");
+			if (t) { m.set(t, (m.get(t) || 0) + 1); }
+		}
+		return m;
+	},
+	async getMeta(k) { return this._meta.has(k) ? this._meta.get(k) : null; },
+	async setMeta(k, v) { this._meta.set(k, v); },
+};
+
+const scopeRoot = mkCollection(1, "ZIAN-Papers", false);
+
+const zian = {
+	MARK_ITEM: "ZIAN:",
+	store: store,
+	pref: (k, d) => (prefs[k] === undefined || prefs[k] === null || prefs[k] === "" ? d : prefs[k]),
+	prefRaw: (k, d) => (prefs[k] === undefined || prefs[k] === null ? d : prefs[k]),
+	d: (m) => logs.push(String(m)),
+	flushDiag: () => {},
+	normTitle: normTitle,
+	joinPath: (a, b) => String(a).replace(/[\\/]+$/, "") + "\\" + String(b),
+	dataPath: (n) => path.join(ZIAN_DIR, n),
+	async fileExists(p) { return fs.existsSync(p); },
+
+	// 论文池（只读）
+	async paperColumns() { return ["id", "title", "abstract", "authors", "year", "venue", "doi", "pdf_url"]; },
+	async query(sql, params, cols) {
+		const row = poolRows.get(String(params && params.pid));
+		if (!row) { return []; }
+		const out = {};
+		for (const c of cols) { out[c] = row[c] === undefined ? null : row[c]; }
+		return [out];
+	},
+	paperFromRow(r) {
+		return {
+			id: r.id, title: r.title, abstract: r.abstract, authors: r.authors,
+			year: r.year, venue: r.venue, doi: r.doi, pdfUrl: r.pdf_url,
+		};
+	},
+
+	// 集合
+	async resolveScopeAsync() { return scopeRoot; },
+	async refreshCollectionIndex() { return { allIds: Array.from(collections.keys()) }; },
+	findChildByName(pid, name) {
+		for (const c of collections.values()) {
+			if (Number(c.parentID || 0) === Number(pid) && c.name === name) { return c.id; }
+		}
+		return null;
+	},
+	col(id) { return collections.get(Number(id)) || null; },
+	async createCollection(parent, name) {
+		const id = ++colSeq;
+		const col = mkCollection(id, name, parent.id);
+		if (parent._children) { parent._children.push(id); }
+		collections.set(id, col);
+		return await ZoteroStub.Collections.getAsync(id);
+	},
+	async collectItemsIn(cids) {
+		const out = [];
+		for (const cid of cids) {
+			const c = collections.get(Number(cid));
+			if (!c) { continue; }
+			for (const iid of c.getChildItems()) {
+				const it = items.get(Number(iid));
+				if (it && !it.deleted) { out.push(it); }
+			}
+		}
+		return out;
+	},
+
+	// 查重（真实现是 Zotero.Search 三级复核，这里按 arxiv_id / 标题映射模拟）
+	async findZoteroItem(paper) {
+		const id = String((paper && paper.id) || "").trim();
+		if (id && existingZotero.has(id)) { return existingZotero.get(id); }
+		return null;
+	},
+
+	async runArxivOnce(action, payload, timeout) {
+		arxivCalls.push({ action: action, payload: payload, timeout: timeout });
+		return arxivResult;
+	},
+};
+
+/* ---------------------------------------------------------------- 载入被测模块 */
+
+const timers = { timeouts: [], intervals: [] };
+const sandbox = {
+	console, Date, JSON, Math, Set, Map, Array, Object, String, Number, Boolean,
+	Promise, Error, RegExp, TypeError, parseInt, parseFloat, isNaN,
+	setTimeout: (fn, ms) => { timers.timeouts.push({ fn: fn, ms: ms }); return timers.timeouts.length; },
+	clearTimeout: () => {},
+	setInterval: (fn, ms) => { timers.intervals.push({ fn: fn, ms: ms }); return timers.intervals.length; },
+	clearInterval: () => {},
+	IOUtils: IOUtilsStub,
+	Zotero: ZoteroStub,
+	Components: { classes: {}, interfaces: {} },
+};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(`${fs.readFileSync(SRC, "utf8")}\n;globalThis.__I = ZIANIntake;`, sandbox,
+	{ filename: "zian-intake.js" });
+const I = sandbox.__I;
+
+/* ---------------------------------------------------------------- 工具 */
+
+function resetWorld() {
+	// 清库与库外状态（集合里只留作用域根）
+	for (const id of Array.from(collections.keys())) {
+		if (id !== 1) { collections.delete(id); }
+	}
+	scopeRoot._itemIDs = [];
+	items.clear();
+	store._rows.clear();
+	store._themes.clear();
+	store._meta.clear();
+	storeWrites.length = 0;
+	logs.length = 0;
+	existingZotero.clear();
+	poolRows.clear();
+	arxivCalls.length = 0;
+	arxivResult = null;
+	ioLog.length = 0;
+	I._lastMtime = 0;
+	I._lastTs = null;
+	I._busy = false;
+	fs.rmSync(MANIFEST, { force: true });
+	fs.rmSync(RECEIPT, { force: true });
+}
+
+function writeManifest(obj) {
+	fs.writeFileSync(MANIFEST, JSON.stringify(obj, null, 1), "utf8");
+}
+
+function readReceipt() {
+	return JSON.parse(fs.readFileSync(RECEIPT, "utf8"));
+}
+
+function manifestOf(items, ts) {
+	return {
+		request_ts: ts || 1759163000000,
+		generated_at: "2026-09-29T21:10:00+08:00",
+		origin: "workbuddy:zian-push",
+		items: items,
+	};
+}
+
+function mkVals(v) { return v; }
+
+(async () => {
+	/* ------------------------------------------------------------ 0. 桩件保真性 */
+
+	console.log("0) 桩件保真性：假 store 必须与真 store 同语义（否则测试会假绿）");
+	{
+		let threw = false;
+		try {
+			await store.upsertPaper("K0000001", { 不存在字段: 1 });
+		}
+		catch (e) {
+			threw = /未知字段/.test(String(e.message));
+		}
+		check("假 store 对未知字段抛错（与 zian-store.js 的 upsertPaper 一致）", threw);
+		let threw2 = false;
+		try {
+			await store.upsertTheme("T", { analysisMd: "x" });
+		}
+		catch (e) {
+			threw2 = /未知字段/.test(String(e.message));
+		}
+		check("假 store 的 upsertTheme 也拒绝未知字段（analysisMd 不是合法键）", threw2);
+		check("允许的 paper 键是从真源码抽出来的（不是手抄）",
+			REAL_PAPER_KEYS.has("pdfUrl") && REAL_PAPER_KEYS.has("theme") && REAL_PAPER_KEYS.size > 15,
+			String(REAL_PAPER_KEYS.size));
+	}
+
+	/* ------------------------------------------------------------ 1. 清单缺失/坏掉 */
+
+	console.log("\n1) 清单缺失 / 坏掉 / 缺 request_ts：回执要如实说，且不能瞎建条目");
+	{
+		resetWorld();
+		const r = await I.process(zian, {});
+		eq(r.ok, false, "没有清单文件时 ok=false");
+		check("说明里给出清单路径", String(r.reason).indexOf(MANIFEST) >= 0, r.reason);
+		check("没有清单就不写回执（避免污染对方的轮询）", !fs.existsSync(RECEIPT));
+
+		resetWorld();
+		fs.writeFileSync(MANIFEST, "{ 这不是 JSON", "utf8");
+		const r2 = await I.process(zian, {});
+		eq(r2.ok, false, "非法 JSON 时 ok=false");
+		check("写了失败回执（对方轮询要知道失败）", fs.existsSync(RECEIPT));
+		eq(readReceipt().ok, false, "回执里 ok=false");
+
+		resetWorld();
+		writeManifest({ items: [{ arxiv_id: "2501.00001", title: "无 ts" }] });
+		const r3 = await I.process(zian, {});
+		eq(r3.ok, false, "缺 request_ts 时 ok=false");
+		check("原因里点明 request_ts（否则回执没法配对）",
+			String(r3.reason).indexOf("request_ts") >= 0, r3.reason);
+		eq(items.size, 0, "缺 request_ts 时不建任何条目");
+	}
+
+	/* ------------------------------------------------------------ 2. 正常落库 */
+
+	console.log("\n2) 正常三条：新建（含建集合链）/ 自有库查重跳过 / Zotero 已有条目跳过并补挂");
+	{
+		resetWorld();
+		// ① 已存在于自有库（arxiv_id 命中）
+		await store.upsertPaper("K0000099", { id: "2501.00099", title: "已进自有库的论文", theme: "老主题" });
+		// ② 已存在于 Zotero（条目存在但不在目标集合下 → 应补挂）
+		const oldItem = new ZoteroStub.Item("preprint");
+		oldItem.key = "OLDITEM1";
+		await oldItem.saveTx();
+		await store.upsertPaper("OLDITEM1", { id: "2501.00098", title: "Zotero 里已有的论文" });
+		existingZotero.set("2501.00098", oldItem);
+		// 上面两行是**测试自己在铺数据**，也会走 storeWrites —— 从这里开始清一次，
+		// 后面断言"intake 写了什么"才不会被铺数据的写入污染（这个坑一开始就踩了）。
+		storeWrites.length = 0;
+
+		writeManifest(manifestOf([
+			{ theme: "多模态遗忘·梯度与偏好优化", arxiv_id: "2604.13016", title: "A New Paper",
+				authors: "Ada L, Bo Z", year: "2026", venue: "arXiv", doi: "", abstract: "abs",
+				pdf_url: "https://arxiv.org/pdf/2604.13016" },
+			{ theme: "老主题", arxiv_id: "2501.00099", title: "已进自有库的论文" },
+			{ theme: "多模态遗忘·梯度与偏好优化", arxiv_id: "2501.00098", title: "Zotero 里已有的论文" },
+		]));
+		const r = await I.process(zian, {});
+		eq(r.counts.created, 1, "新建 1 篇");
+		eq(r.counts.skipped, 2, "跳过 2 篇");
+		eq(r.counts.failed, 0, "失败 0 篇");
+
+		// 集合链：ZIAN-Papers/多模态遗忘/梯度与偏好优化
+		const lvl1 = zian.findChildByName(1, "多模态遗忘");
+		check("按 `·` 建了一级集合（多模态遗忘）", lvl1 !== null);
+		const lvl2 = lvl1 === null ? null : zian.findChildByName(lvl1, "梯度与偏好优化");
+		check("按 `·` 建了二级集合（梯度与偏好优化）", lvl2 !== null);
+		const created = Array.from(items.values()).filter((i) => i.fields.title === "A New Paper");
+		eq(created.length, 1, "新建条目只有一条");
+		const it = created[0];
+		eq(it.itemType, "preprint", "条目类型是 preprint（与既有条目一致）");
+		eq(it.fields.title, "A New Paper", "标题写进去了");
+		eq(it.fields.date, "2026", "年份写进 date");
+		check("extra 里写了身份标记 ZIAN:<arxiv_id>（插件后续照常认它）",
+			String(it.fields.extra).indexOf("ZIAN:2604.13016") >= 0, it.fields.extra);
+		check("extra 里也写了主题（ZIAN-THEME:）",
+			String(it.fields.extra).indexOf("ZIAN-THEME:多模态遗忘·梯度与偏好优化") >= 0, it.fields.extra);
+		check("条目挂到了目标集合下",
+			lvl2 !== null && collections.get(lvl2).getChildItems().indexOf(it.id) >= 0);
+		check("作者被写进 creators", it.creators.length === 2, JSON.stringify(it.creators));
+
+		// 已有的条目：补挂到目标集合
+		check("已在 Zotero 的条目被补挂到目标集合（用户要的「写入已有文件夹」）",
+			lvl2 !== null && collections.get(lvl2).getChildItems().indexOf(oldItem.id) >= 0);
+		const d3 = r.details.find((d) => d.arxiv_id === "2501.00098");
+		check("该条状态是 skipped，且 reason 里说明补挂了集合",
+			d3 && d3.status === "skipped" && String(d3.reason).indexOf("补挂") >= 0,
+			JSON.stringify(d3));
+		const d1 = r.details.find((d) => d.arxiv_id === "2501.00099");
+		check("自有库命中的那条 reason 指向自有库",
+			d1 && d1.status === "skipped" && String(d1.reason).indexOf("自有库") >= 0,
+			JSON.stringify(d1));
+
+		// 回执
+		const rc = readReceipt();
+		eq(String(rc.request_ts), "1759163000000", "回执回填了同一个 request_ts（配对键）");
+		eq(rc.counts.created, 1, "回执里 counts.created=1");
+		eq(rc.details.length, 3, "回执里逐条列出 3 条");
+		check("回执有 finished_at", !!rc.finished_at);
+		check("回执写明来源是插件（便于对方核对）", rc.source === "zian-papers-zotero-plugin");
+
+		// 自有库写入：题录有，summary 没有
+		const w = storeWrites.filter((x) => x.kind === "paper");
+		eq(w.length, 1, "自有库只写了一行（跳过的两条不写）");
+		check("写的是题录字段（title/theme/pdfUrl）",
+			w[0].patch.title === "A New Paper" && w[0].patch.theme === "多模态遗忘·梯度与偏好优化"
+			&& String(w[0].patch.pdfUrl).indexOf("arxiv.org") >= 0,
+			JSON.stringify(w[0].patch));
+		check("没有写 summary / extractionData（D4：AI 内容一律由用户按键触发）",
+			w[0].patch.summary === undefined && w[0].patch.extractionData === undefined);
+		const tw = storeWrites.filter((x) => x.kind === "theme");
+		eq(tw.length, 1, "主题行登记了 1 个（只登记 touched 的主题）");
+		eq(tw[0].theme, "多模态遗忘·梯度与偏好优化", "登记的是新建那条的主题");
+		check("主题行只写 source/paperCount，不写调研报告（不写 analysis）",
+			tw[0].patch.analysis === undefined && tw[0].patch.source === "intake",
+			JSON.stringify(tw[0].patch));
+
+		// 元数据不再去问 arXiv（清单里题录齐全）
+		eq(arxivCalls.length, 0, "清单题录齐全时不调用 arXiv（省时间、避限流）");
+	}
+
+	/* ------------------------------------------------------------ 3. 幂等 */
+
+	console.log("\n3) 幂等：同一份清单再跑一次（含 force）不能重复建条目");
+	{
+		const before = items.size;
+		const r = await I.process(zian, { force: true });
+		eq(r.counts.created, 0, "重跑时新建 0 篇");
+		eq(r.counts.skipped, 3, "重跑时三条全部跳过");
+		eq(items.size, before, "库里条目数没变（没有重复建条目）");
+		check("重跑也会写回执（对方每次都能拿到结果）", fs.existsSync(RECEIPT));
+		// 不带 force 时应该短路，不重复处理
+		const r2 = await I.process(zian, {});
+		check("不带 force 时短路上一次处理过的清单（记在 meta 里）",
+			r2.ok === true && String(r2.reason).indexOf("已经处理过") >= 0, JSON.stringify(r2.reason));
+		eq(r2.counts.created, 0, "短路时不建条目");
+		const metaTs = await store.getMeta("intake_last_ts");
+		eq(String(metaTs), "1759163000000", "request_ts 记进了自有库 meta（便于排查）");
+	}
+
+	/* ------------------------------------------------------------ 4. 元数据补齐 */
+
+	console.log("\n4) 元数据补齐：清单缺 → 论文池（只读）→ arXiv 直查 → 都没有就不建条目");
+	{
+		// ① 池里有
+		resetWorld();
+		poolRows.set("2501.00077", { id: "2501.00077", title: "池里的标题", abstract: "池里的摘要",
+			authors: "池里的作者", year: "2024", venue: "arXiv", doi: "", pdf_url: "https://arxiv.org/pdf/2501.00077" });
+		writeManifest(manifestOf([
+			{ theme: "素材链", arxiv_id: "2501.00077" },   // 只给了 id
+		], 1759163000001));
+		const r1 = await I.process(zian, {});
+		eq(r1.counts.created, 1, "池里有题录时能建成条目");
+		const got1 = Array.from(items.values()).find((i) => i.fields.title === "池里的标题");
+		check("标题来自论文池（只读查询）", !!got1, JSON.stringify(Array.from(items.values()).map((i) => i.fields.title)));
+		eq(arxivCalls.length, 0, "池里能拿到时不去打 arXiv（避免限流）");
+
+		// ② 池里没有 → arXiv 直查
+		resetWorld();
+		arxivResult = { ok: true, count: 1, papers: [{ id: "2501.00066", title: "arXiv 上的标题",
+			abstract: "arXiv 上的摘要", pdf_url: "https://arxiv.org/pdf/2501.00066", year: "2025", source: "arxiv" }] };
+		writeManifest(manifestOf([{ theme: "素材链", arxiv_id: "2501.00066" }], 1759163000002));
+		const r2 = await I.process(zian, {});
+		eq(r2.counts.created, 1, "池里没有时用 arXiv 直查也能建");
+		eq(arxivCalls.length, 1, "调用了一次 arXiv 桥接");
+		eq(arxivCalls[0].action, "search", "走的是 search（绝不走 import：那条路会写池）");
+		check("没有调用 importExternal（D1：论文池只读）",
+			arxivCalls.every((c) => c.action !== "import"));
+
+		// ③ 都拿不到 → failed，绝不建无法辨认的条目
+		resetWorld();
+		arxivResult = { ok: false, error: "arXiv 429" };
+		writeManifest(manifestOf([{ theme: "素材链" }], 1759163000003));
+		const r3 = await I.process(zian, {});
+		eq(r3.counts.created, 0, "拿不到标题时不建条目");
+		eq(r3.counts.failed, 1, "如实报失败");
+		eq(items.size, 0, "库里没有新条目");
+		check("失败原因说清是拿不到标题", String(r3.details[0].reason).indexOf("标题") >= 0,
+			JSON.stringify(r3.details[0]));
+	}
+
+	/* ------------------------------------------------------------ 5. 路径与原子写 */
+
+	console.log("\n5) 路径与原子写：pref 可覆盖、默认落在数据目录、回执与清单同目录");
+	{
+		delete prefs.intakePath;
+		eq(I.manifestPath(zian), path.join(ZIAN_DIR, "zian-intake.json"), "默认清单路径 = 数据目录/zian/");
+		eq(I.resultPath(zian), path.join(ZIAN_DIR, "zian-intake-result.json"), "回执与清单同目录");
+		prefs.intakePath = path.join(TMP, "别处", "清单.json");
+		eq(I.manifestPath(zian), prefs.intakePath, "pref 指定时以 pref 为准");
+		eq(I.resultPath(zian), path.join(TMP, "别处", "zian-intake-result.json"),
+			"回执跟着清单走（同目录）");
+		delete prefs.intakePath;
+
+		// 原子写：先写 .tmp 再 move，且不留残渣
+		const target = path.join(ZIAN_DIR, "原子写测试.json");
+		const w = await I.writeAtomic(target, "{\"a\":1}\n");
+		check("writeAtomic 成功", w.ok === true, JSON.stringify(w));
+		eq(fs.readFileSync(target, "utf8"), "{\"a\":1}\n", "内容正确落地");
+		const leftover = fs.readdirSync(ZIAN_DIR).filter((n) => n.indexOf(".tmp-") >= 0);
+		eq(leftover.length, 0, "没有残留的 .tmp 文件");
+		check("先写临时文件再 move（对方读不到半个文件）",
+			ioLog.some((l) => l.indexOf("move:") === 0 && l.indexOf("原子写测试.json") >= 0),
+			JSON.stringify(ioLog));
+		fs.rmSync(target, { force: true });
+	}
+
+	/* ------------------------------------------------------------ 6. 轮询 */
+
+	console.log("\n6) 轮询：启动 8 秒首扫、之后 60 秒看 mtime；mtime 不变不重复处理");
+	{
+		resetWorld();
+		timers.timeouts.length = 0;
+		timers.intervals.length = 0;
+		writeManifest(manifestOf([{ theme: "轮询主题", arxiv_id: "2501.00055", title: "轮询论文" }], 1759163000004));
+		I.watchStart(zian);
+		eq(timers.timeouts.length, 1, "注册了一个首扫定时器");
+		eq(timers.timeouts[0].ms, I.SCAN_FIRST_MS, "首扫延迟 = 8000ms");
+		eq(timers.intervals.length, 1, "注册了一个轮询定时器");
+		eq(timers.intervals[0].ms, I.SCAN_EVERY_MS, "轮询间隔 = 60000ms");
+		check("启动时把清单路径写进诊断（用户能看到在盯哪个文件）",
+			logs.some((l) => l.indexOf("[intake] 已起轮询") >= 0 && l.indexOf("zian-intake.json") >= 0),
+			JSON.stringify(logs.filter((l) => l.indexOf("intake") >= 0)));
+
+		// 手动触发首扫
+		await timers.timeouts[0].fn();
+		eq(store._rows.size, 1, "首扫处理了清单（建了 1 篇）");
+		// 再触发轮询：mtime 未变 → 不应再处理
+		const before = storeWrites.length;
+		await timers.intervals[0].fn();
+		eq(storeWrites.length, before, "mtime 未变时轮询不做事");
+		// mtime 变化 → 处理（同一份清单因为 _lastTs 短路，但会走一遍 process）
+		fs.writeFileSync(MANIFEST, JSON.stringify(manifestOf([{ theme: "轮询主题", arxiv_id: "2501.00055", title: "轮询论文" }], 1759163000005), null, 1));
+		await timers.intervals[0].fn();
+		check("mtime 变化后轮询会再看一次清单",
+			logs.some((l) => l.indexOf("request_ts=1759163000005") >= 0),
+			JSON.stringify(logs.slice(-4)));
+		I.watchStop();
+	}
+
+	console.log("\n== 结果 ==");
+	console.log("  通过 " + pass + "，失败 " + fails.length);
+	if (fails.length) {
+		console.log("  失败：" + fails.join("；"));
+	}
+	process.exit(fails.length ? 1 : 0);
+})().catch((e) => {
+	console.log("\n测试自身抛异常（多半是桩件不对）：");
+	console.log(e && e.stack ? e.stack : e);
+	process.exit(1);
+});
