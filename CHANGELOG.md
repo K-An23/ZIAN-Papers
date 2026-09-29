@@ -1,5 +1,51 @@
 # 变更记录
 
+## 2026-09-29: Zotero 插件 v0.23.3 —— 选择项改回「下拉弹出」（XUL menulist），不是平铺列表
+
+用户反馈：「我还是希望选择项应该是下拉弹出的，而不是全部展示自己选的」。v0.23.2 为了绕开
+"下拉列表被灰色小字盖住"，把 5 个选择项改成了 `size>1` 的平铺列表 —— 功能是通了，但形态不是用户要的。
+
+### 换成 XUL 原生 `menulist`
+
+直接读本机 Zotero 10.0.3（Gecko 140.15.0）的 `omni.ja` 确认过三件事，才敢换：
+
+| 查证 | 结论 |
+|---|---|
+| `chrome/toolkit/content/global/elements/menulist.js`（11.5 KB） | 完整实现：`value` / `selectedItem` / `itemCount` / `menupopup` / `open`，内部还会自己建 `dropmarker` |
+| `chrome/toolkit/content/global/xul.css` 的 `menupopup, panel, tooltip` | `position: fixed; -moz-top-layer: auto; z-index: 2147483647` —— **顶层，结构上不可能被下方灰色小字盖住**（`html:select` 就是栽在这） |
+| 同表里 `dropmarker { -moz-default-appearance: -moz-menulist-arrow-button }` | 下拉箭头不用自己画 |
+
+5 个选择项（作用域根文件夹 / 主题路径 / 模型 / 推理强度 / 公式）全部换成 `<menulist><menupopup><menuitem…>`，
+作用域那个 100+ 文件夹的列表改为运行时用 `createXULElement("menuitem")` 灌进 menupopup。
+
+### 换的过程里发现两个 menulist 特有的坑（都加了断言）
+
+1. **不能用 `menulist.value = ""` 去选「不指定」**：空串是 falsy，menulist 的
+   `setInitialSelection()` 会把它当成"没指定"，于是**自动选中第 0 项**（= 默认模型 deepseek-v4.1-flash）
+   —— 表现就是用户选「不指定」，它自己跳回默认模型。现在统一走 `setPickerVal()`：按 `value` 属性
+   比对候选项后显式 `ml.selectedItem = item`。
+2. **显示文字来自选中项的 `label` 属性**（`selectedItem` setter 会把 label/value/image 同步到 menulist 上），
+   候选项写 textContent 是不显示的 —— 所以候选项一律 `label="…" value="…"`。
+
+### 自检改成"结构证据"
+
+原来那行记录的是控件像素尺寸（用来区分"被弹出层盖住"还是"没占位"）。现在换成更有用的一行：
+
+```text
+[prefs] 设置窗口已加载：控件自检…；下拉 scopeSelect=109项/值"85"，themePathMode=2项/值"relative"，
+        cbcModelSelect=19项/值"deepseek-v4.1-flash"，cbcEffort=7项/值""，mathMode=2项/值"native"；
+        「不指定」项 模型=有 强度=有
+```
+
+真出问题时，这一行能区分"控件没建起来 / 建起来了但选项是空的 / 值没被选中 / 缺「不指定」项"四种情况。
+
+### 测试
+
+`ui_test` 139 → 141：5 个选择项都必须是 `menulist` + `menupopup`、不得再出现 `<html:select>`、
+模型候选仍是 17 个、必须存在 value 为空串的「不指定」项、必须走 `setPickerVal`/`selectedItem`
+（不许用 `value` 赋值选空值）、自检行必须含下拉结构证据与「不指定」项检查。
+`agent_test` 162 / `store_test` 84 / `decouple_test` 111 全通过。
+
 ## 2026-09-29: Zotero 插件 v0.23.2 —— 设置窗口三个可用性缺陷（灰字被切段 / 选不中 / 选了没用）
 
 用户报了三件事：「设置里灰色小字解释部分莫名其妙地分成几段」「模型和推理强度好像我没法选择」

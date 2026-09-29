@@ -211,8 +211,19 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
    → 每个裸内联标签都变成**块级 flex 容器**：一句解释被切成好几段，而且不再是粗体/等宽。
    用户 2026-09-29 报的"灰色小字莫名其妙地分成几段"就是它。`ui_test` 有断言盯着"正文里没有裸内联标签"。
    （对照：`search.xhtml` 的根是 HTML，所以那边裸标签没问题 —— 别把两边规则搞混。）
-2. **选择项用 `size>1` 的列表选择框，不用下拉。** 实测下拉的列表出来之后**会被下方灰色小字盖住**，
-   选不中（弹出层在 XUL 窗口里不可靠）。列表选择框在文档流里占位、没有弹出层，结构上不可能被盖住。
+2. **选择项用 XUL 原生 `menulist`（下拉），不要 `<html:select>`。** 两者在 XUL 窗口里的差别是致命的：
+   `html:select` 的弹出层不可靠 —— 用户实测"列表出来了，但被下方灰色小字盖住，选不中"；
+   `menulist` 的 popup 是 XUL `menupopup`，而 Zotero 的 `xul.css` 里写着
+   `menupopup, panel, tooltip { position: fixed; -moz-top-layer: auto; z-index: 2147483647; }`
+   —— **顶层 + z-index 拉满，结构上不可能被页面元素盖住**。右侧箭头也不必自己画：
+   `xul.css` 的 `dropmarker { -moz-default-appearance: -moz-menulist-arrow-button }` 提供。
+   （v0.23.2 一度改成 `size>1` 的平铺列表来绕开遮盖，用户明确要求"要下拉弹出的"，v0.23.3 换回下拉。）
+   ⚠️ 用 menulist 有两个必须记住的坑（都写进 `ui_test` 断言了）：
+   - **不能用 `ml.value = ""` 选「不指定」**：空串是 falsy，`setInitialSelection()` 会当成"没指定"
+     而自动选中**第 0 项**（= 默认模型）→ 表现成"我选的不指定，它自己跳回默认模型"。
+     必须按 value 比对后显式 `ml.selectedItem = item`（见 `ZianPrefs.setPickerVal`）。
+   - 显示文字来自**选中项的 `label` 属性**（`selectedItem` setter 会把它同步到 menulist 上），
+     所以候选项必须写 `label="…"`，写 textContent 是不显示的。
 3. **内容区必须能滚、保存按钮固定在底部。** 窗口高度固定而内容越来越长 —— v0.23.1 的
    "点开设置看不到提示词和模型"就是新设置被挤到可视区之外且滚不到。
 4. **保存后必须回读 pref 并写进诊断。** 这个窗口没有 GUI 通道给我验，
@@ -281,9 +292,9 @@ const { text, extractedPages, totalPages } = await Zotero.PDFWorker.getFullText(
 （模型 17 个候选 + 「其他（手动填写）」+「不指定」，强度 7 档），调用日志里也会写
 "模型 X，推理强度 Y"。
 
-⚠️ **设置里必须是 `size>1` 的列表选择框，不能是下拉**（v0.23.2）：用户实测在 XUL 窗口里点下拉，
-列表出来之后**会被下方的灰色小字盖住**，根本选不中。列表选择框在文档流里占位、没有弹出层，
-结构上不可能被盖住，其余代码（`sel.value` / `options` / `change`）一行都不用改。
+⚠️ **设置里的选择项是 XUL `menulist`（下拉）**（v0.23.3；v0.23.2 曾用平铺列表绕开遮盖，用户要求换回下拉）
+—— 为什么必须是 menulist 而不是 `html:select`、以及"空串 value / label 属性"两个坑，见前面
+「设置窗口（prefs.xhtml）的硬约束」第 2 条。
 
 ⚠️ **「不指定」必须真的不传参数**（v0.23.2 修的第二个 bug）：设置里「不指定」= 把 pref 写成**空串**，
 而 `ZIAN.pref()` 把空串一律当"没设"→ 返回 fallback。于是 `cbcModelArgs` 原先用 `pref()` 读模型时，
