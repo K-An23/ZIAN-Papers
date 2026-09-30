@@ -1,5 +1,54 @@
 # 变更记录
 
+## 2026-09-30: Zotero 插件 v0.23.8 —— 推送后"回执说成功、Zotero 里却看不到"（挂集合静默失败）
+
+用户报：WorkBuddy 侧第一次真实推送，回执 `ok: true` / `created: 10`，主题文件夹也建了，
+**但 Zotero 里什么都看不到**。
+
+### 现场取证（直读 `zotero.sqlite`，不是猜）
+
+| 事实 | 证据 |
+|---|---|
+| 10 个条目**确实建出来了** | `items` 表里 key 与回执一致的 10 行 `preprint`，`dateAdded` = 推送时刻 |
+| 主题文件夹**确实建出来了** | `collections`：`ZIAN-Papers(85)` → `大模型架构(115)` → `DeepSeek(116)` |
+| **条目一个都没归档** | `collectionItems` 表里这 10 个 item 的行数 = **0** |
+
+### 根因（`F:\Zotero\app\omni.ja` 的 `xpcom/data/collection.js:399/413/422`）
+
+```js
+Collection.addItem(id) → addItems([id])           // async
+addItems 第一句：Zotero.DB.requireTransaction();  // 不在事务里就失败
+```
+
+`addItems` 是 async → 没有事务时**以「被拒绝的 Promise」失败，不是同步抛错**。
+原代码是 `col.addItem(id); await col.saveTx();`（照抄 `zian.js` 里的老写法，**没 await `addItem`**），
+那个 rejection 被静默吞掉 ⇒ 回执与日志全都显示成功。
+**同一个老写法在 `zian.js` 的 `mirrorPapersToZotero()` 里也有**，一并修掉。
+
+### 修法（三条缺一不可）
+
+1. 放进 `Zotero.DB.executeTransaction(async () => { await col.addItem(id); })`；
+2. **await**；
+3. 挂完**直读 DB 回读确认**（`collectionItems`），没进去就退回 item 侧 API
+   （`item.addToCollection()` + `saveTx()`，自带事务），两条都失败才抛错 → 错误进回执 `reason`，
+   **不再有静默成功**。
+
+### 已经建出来的那 10 篇怎么补救
+
+不用删也不用重推：装上 0.23.8 后点一次 **工具 → ZIAN：处理推送清单**（等价于 force 重跑）。
+三级查重会把这 10 篇判为"已在库"，然后走 **"已在库也要补挂目标文件夹"** 那条路
+（v0.23.7 就做了这个能力），把它们挂进 `ZIAN-Papers/大模型架构/DeepSeek`，
+并且回执里的 `request_ts` 仍是原来的值（WorkBuddy 侧 `verify.py` 仍能配对）。
+
+### 测试（这次的教训是"桩件必须照真实现"）
+
+`intake_test` 107 → **117**。假集合原来把 `addItem` 写成同步成功，所以这个 bug 永远测不出来；
+现在桩件与真机同款：**不在事务里调 `addItem` 会失败、且不记成员**。新增断言：
+桩件保真（不在事务里必失败、失败不记成员、放进事务就记上）、正常路径条目真的进了
+`collectionItems`、集合侧失败时 item 侧退路能挂上、**两条都失败时回执必须写出原因**。
+`ARCHITECTURE.md` 新增 §0.5.12 记录事故与规矩：**写数据的 Zotero API 先查源码是否 async/要事务，
+拿不准就"写完回读一次"兜底**。
+
 ## 2026-09-29: Zotero 插件 v0.23.7 —— 推送链路改投 Zotero（WorkBuddy 调研结果 → 自动落库）
 
 用户：「之前的做法是在 workbuddy 中的 DRZIAN 文件夹工作区中进行文献调研，调研得到的结果
