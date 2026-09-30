@@ -674,10 +674,54 @@ arXiv 限流与大量磁盘写入。
    有意不去改成一致：`normTitle` 还被插件内部多处查重（Zotero 条目侧）共用，
    改它等于改动既有行为。
 
-离线测试 `intake_test.js`（78 项）：三级查重、幂等、集合链、主题行只登记不写报告、
+离线测试 `intake_test.js`（117 项）：三级查重、幂等、集合链、主题行只登记不写报告、
 元数据补齐链路（清单 → 池 → arXiv → 都没有就判失败且不建条目）、回执内容、原子写、
-轮询注册与 mtime 判定。**其中一条断言专门证明"假 store 与真 store 同语义"**
-（未知字段必须抛，与 `zian-store.js` 一致）—— 这个仓库吃过两次"桩件比真实现宽松"的亏。
+轮询注册与 mtime 判定、**挂集合的事务/回读确认**（见下面 §0.5.12 的事故）。
+**桩件保真性有专门断言**：假 store 对未知字段必须抛（与 `zian-store.js` 一致）、
+假集合的 `addItem` 不在事务里必须**失败且不记成员**（与 `xpcom/data/collection.js` 一致）——
+这个仓库吃过两次"桩件比真实现宽松导致假绿"的亏。
+
+### 0.5.12 挂集合那个静默失败（v0.23.8 的事故与教训）
+
+**现象**（用户报）：WorkBuddy 侧第一次真实推送，回执 `ok: true`、`created: 10`，主题文件夹
+也建出来了，但**用户在 Zotero 里什么也看不到**。直读 `zotero.sqlite` 的结果：
+10 个 `preprint` 条目都在、`collections` 里 `ZIAN-Papers/大模型架构/DeepSeek` 也在、
+而 **`collectionItems` 里一行都没有** —— 条目建出来了但没归档。
+
+**根因**（`F:\Zotero\app\omni.ja` 的 `xpcom/data/collection.js`）：
+
+```js
+Zotero.Collection.prototype.addItem = function (itemID, options) { return this.addItems([itemID], options); };
+Zotero.Collection.prototype.addItems = async function (itemIDs, options = {}) {
+  ...
+  Zotero.DB.requireTransaction();     // ← 不在事务里就失败
+  let item = this.ChildObjects.get(itemID);
+  item.addToCollection(this.id);
+  await item.save(options);
+};
+```
+
+`addItems` 是 **async**：没有事务时它**以「被拒绝的 Promise」失败，不是同步抛错**。
+当时的代码是 `col.addItem(id); await col.saveTx();`（照抄 zian.js 里的老写法，**没 await `addItem`**）
+⇒ 那个 rejection 被静默吞掉 ⇒ 回执与日志全都显示成功。
+**同一个老写法在 `zian.js` 的 `mirrorPapersToZotero()` 里也有**（已一并修掉）。
+
+**修法（三条一起做，缺一不可）**：
+
+1. 放进 `Zotero.DB.executeTransaction(async () => { await col.addItem(id); })` —— 满足 `requireTransaction()`；
+2. **await** 它 —— 让失败变成我能捕获的异常；
+3. 挂完**直读 DB 回读确认**（`SELECT 1 FROM collectionItems WHERE collectionID=? AND itemID=?`），
+   没进去就退回 item 侧 API（`item.addToCollection()` + `saveTx()`，自带事务），
+   两条都失败才抛错 —— 错误会进回执的 `reason`，**不再有静默成功**。
+
+**教训（写进规矩）**：
+
+- **凡是"写数据"的 Zotero API，先查它在源码里是不是 async、要不要事务，再决定怎么 await**；
+  拿不准就用"写完回读一次"兜底。这个项目已经因为"以为写成功了"栽过三次
+  （`Fulltext.getItemContent` 不存在、cbcModel 空串被折、这次的挂集合）。
+- **桩件必须照真实现语义**：测试里那个假集合原来把 `addItem` 写成同步成功，所以永远测不出来。
+  现在桩件不在事务里调 `addItem` 会失败、且不记成员 —— 与真机同款，旧代码会在测试里就红。
+
 
 **依赖的 API 都有本机凭据**（照 `apiSelfCheck` 的规矩：桩件只能实现核对过真实存在的 API）。
 在装的 Zotero 10.0.3（`F:\Zotero\omni.ja` 与 `F:\Zotero\app\omni.ja`）里逐个找到调用点：

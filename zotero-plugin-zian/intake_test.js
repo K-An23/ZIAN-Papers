@@ -100,11 +100,55 @@ const items = new Map();      // id -> item
 const collections = new Map(); // id -> collection
 let colSeq = 100;
 
+/*
+ * ⚠️ 集合成员表模拟 Zotero 的 `collectionItems` 表 —— 它是**唯一真相**。
+ * 桩件必须照真实现语义写，否则 2026-09-30 那个静默失败会再次溜过去。
+ * 真实行为（F:\Zotero\app\omni.ja 的 xpcom/data/collection.js:399/413/422）：
+ *   Collection.addItem(id) → addItems([id])（async）
+ *   addItems 第一件事：Zotero.DB.requireTransaction()   // 不在事务里就失败
+ *   失败形态：**被拒绝的 Promise**（不是同步抛错）→ 不 await 就被静默吞掉。
+ */
+const memberships = new Map();   // colId -> Set<itemID>
+function membersOfCol(colId) {
+	const k = Number(colId);
+	if (!memberships.has(k)) { memberships.set(k, new Set()); }
+	return memberships.get(k);
+}
+let inTransaction = false;
+/** 测试旋钮：模拟"集合侧 API 不可用"（事务抛错）与"item 侧落库也不生效" */
+let failNextTx = false;
+let breakItemMembership = false;
+
 const ZoteroStub = {
 	debug: () => {},
 	DataDirectory: { dir: DATA_DIR },
 	Libraries: { userLibraryID: 1 },
 	Prefs: { get: () => undefined, set: () => {} },
+	DB: {
+		async executeTransaction(fn) {
+			if (failNextTx) {
+				failNextTx = false;
+				throw new Error("模拟：事务不可用");
+			}
+			const prev = inTransaction;
+			inTransaction = true;
+			try {
+				return await fn();
+			}
+			finally {
+				inTransaction = prev;
+			}
+		},
+		async queryAsync(sql, params) {
+			if (/collectionItems/i.test(String(sql))) {
+				const a = Array.isArray(params) ? Number(params[0]) : Number(params);
+				const b = Array.isArray(params) ? Number(params[1]) : NaN;
+				const set = memberships.get(a);
+				return (set && set.has(b)) ? [{ collectionID: a, itemID: b }] : [];
+			}
+			return [];
+		},
+	},
 	File: {
 		getContents(p) {
 			if (!fs.existsSync(p)) {
@@ -141,20 +185,42 @@ const ZoteroStub = {
 		this.fields = {};
 		this.creators = [];
 		this.collectionIDs = new Set();
+		this._pendingCols = new Set();   // addToCollection 后待 saveTx 落库的集合
 		this.setField = (k, v) => { self.fields[k] = String(v == null ? "" : v); };
 		this.getField = (k) => self.fields[k] || "";
 		this.setCreators = (list) => { self.creators = list.slice(); };
 		this.isRegularItem = () => true;
-		this.saveTx = async () => { items.set(self.id, self); return self.id; };
+		// 真实现：item.addToCollection(id) 只改内存，saveTx() 才落库（自带事务）
+		this.addToCollection = (cid) => { self._pendingCols.add(Number(cid)); };
+		this.saveTx = async () => {
+			items.set(self.id, self);
+			for (const cid of self._pendingCols) {
+				if (!breakItemMembership) {
+					membersOfCol(cid).add(self.id);
+				}
+				self.collectionIDs.add(cid);
+			}
+			self._pendingCols.clear();
+			return self.id;
+		};
 	},
 };
 
 function mkCollection(id, name, parentID) {
 	const col = {
 		id: id, name: name, libraryID: 1, parentID: parentID || false,
-		_itemIDs: [],
-		addItem(iid) { if (this._itemIDs.indexOf(Number(iid)) < 0) { this._itemIDs.push(Number(iid)); } },
-		getChildItems() { return this._itemIDs.slice(); },
+		/*
+		 * 真实现（collection.js:399 → addItems）：只转调 async 的 addItems，自己不抛错；
+		 * addItems 第一句是 Zotero.DB.requireTransaction()；成员只写进 collectionItems。
+		 * 所以这里：不在事务里 → 抛在 async 函数内部（= 被拒绝的 Promise），且**不记成员**。
+		 */
+		async addItem(iid) {
+			if (!inTransaction) {
+				throw new Error("Cannot call addItems() outside of a transaction");
+			}
+			membersOfCol(this.id).add(Number(iid));
+		},
+		getChildItems() { return Array.from(membersOfCol(this.id)); },
 		async saveTx() { collections.set(this.id, this); return this.id; },
 	};
 	collections.set(id, col);
@@ -343,6 +409,10 @@ function resetWorld() {
 		if (id !== 1) { collections.delete(id); }
 	}
 	scopeRoot._itemIDs = [];
+	memberships.clear();          // 集合成员表（= Zotero 的 collectionItems）
+	inTransaction = false;
+	failNextTx = false;
+	breakItemMembership = false;
 	items.clear();
 	store._rows.clear();
 	store._themes.clear();
@@ -404,6 +474,30 @@ function mkVals(v) { return v; }
 		check("允许的 paper 键是从真源码抽出来的（不是手抄）",
 			REAL_PAPER_KEYS.has("pdfUrl") && REAL_PAPER_KEYS.has("theme") && REAL_PAPER_KEYS.size > 15,
 			String(REAL_PAPER_KEYS.size));
+
+		/*
+		 * 集合挂载的桩件保真性 —— 这条是 2026-09-30 真机事故（用户在 Zotero 里什么都看不到）
+		 * 的回归闸门。真实现：`Collection.addItem` 转调 async 的 `addItems`，而 `addItems`
+		 * 第一句是 `Zotero.DB.requireTransaction()`；不在事务里时它**以被拒绝的 Promise 失败**，
+		 * 成员也不会写进 `collectionItems`。旧代码正是没 await 它 → 静默成功。
+		 */
+		{
+			const col = mkCollection(999, "桩件保真", 1);
+			let rejected = false;
+			try {
+				await col.addItem(12345);
+			}
+			catch (e) {
+				rejected = true;
+			}
+			check("桩件保真：不在事务里调 collection.addItem 会失败（真实现是被拒绝的 Promise）", rejected);
+			check("桩件保真：失败时成员**不会**进 collectionItems（= 真机现象）",
+				membersOfCol(999).size === 0);
+			await ZoteroStub.DB.executeTransaction(async () => { await col.addItem(12345); });
+			check("桩件保真：放进事务里就真的记上了", membersOfCol(999).has(12345));
+			collections.delete(999);
+			memberships.delete(999);
+		}
 	}
 
 	/* ------------------------------------------------------------ 1. 清单缺失/坏掉 */
@@ -794,6 +888,54 @@ function mkVals(v) { return v; }
 			fresh && fresh.fields.extra);
 		const w = storeWrites.find((x) => x.kind === "paper" && x.patch && x.patch.title === "Fresh Versioned");
 		eq(w && w.patch.id, "2401.00003", "自有库里的 arxiv_id 也不带 vN");
+	}
+
+	console.log("\n9) 挂集合：必须在事务里 + await + 回读确认（2026-09-30 真机静默失败的回归）");
+	{
+		// ① 正常路径：条目必须**真的**出现在集合成员表里
+		resetWorld();
+		writeManifest(manifestOf([
+			{ theme: "回归主题·子级", arxiv_id: "2401.00009", title: "Attach Me" },
+		], 1759163000009));
+		const r = await I.process(zian, {});
+		eq(r.counts.created, 1, "条目建成");
+		const lvl1 = zian.findChildByName(1, "回归主题");
+		const lvl2 = lvl1 === null ? null : zian.findChildByName(lvl1, "子级");
+		const it = Array.from(items.values()).find((i) => i.fields.title === "Attach Me");
+		check("条目真的进了 collectionItems（直读成员表，不看 API 返回值）",
+			!!lvl2 && !!it && membersOfCol(lvl2).has(it.id),
+			JSON.stringify({ col: lvl2, item: it && it.id, members: lvl2 ? Array.from(membersOfCol(lvl2)) : [] }));
+		eq(r.details[0].reason, "", "正常路径下回执里没有异常说明（说明回读确认过）");
+
+		// ② 集合侧 API 失败 → 退路（item.addToCollection + saveTx）要能把它挂上
+		resetWorld();
+		failNextTx = true;      // 第一次进事务就失败
+		writeManifest(manifestOf([
+			{ theme: "退路主题", arxiv_id: "2401.00010", title: "Fallback Attach" },
+		], 1759163000010));
+		const r2 = await I.process(zian, {});
+		const col2 = zian.findChildByName(1, "退路主题");
+		const it2 = Array.from(items.values()).find((i) => i.fields.title === "Fallback Attach");
+		check("集合侧失败时用 item 侧退路挂上了",
+			!!col2 && !!it2 && membersOfCol(col2).has(it2.id),
+			JSON.stringify({ col: col2, item: it2 && it2.id }));
+		eq(r2.details[0].reason, "", "退路成功时回执不报错");
+
+		// ③ 两条路都不生效 → **必须**在回执里说出来，绝不允许静默成功
+		resetWorld();
+		failNextTx = true;
+		breakItemMembership = true;
+		writeManifest(manifestOf([
+			{ theme: "失败主题", arxiv_id: "2401.00011", title: "Silent Fail" },
+		], 1759163000011));
+		const r3 = await I.process(zian, {});
+		const col3 = zian.findChildByName(1, "失败主题");
+		const it3 = Array.from(items.values()).find((i) => i.fields.title === "Silent Fail");
+		check("两条路都失败时集合成员确实没有（桩件如实）",
+			!!col3 && !!it3 && !membersOfCol(col3).has(it3.id));
+		check("**回执里明确写出挂集合失败**（不再静默报 created）",
+			String(r3.details[0].reason).indexOf("回读确认不到") >= 0,
+			JSON.stringify(r3.details[0]));
 	}
 
 	console.log("\n== 结果 ==");

@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-09-29-fp22";
+const BUILD_TAG = "2026-09-30-fp23";
 
 var ZIAN = {
 	id: null,
@@ -4873,8 +4873,25 @@ var ZIAN = {
 				if (targetCol) {
 					const colObj = this.col(targetCol) || await Zotero.Collections.getAsync(targetCol);
 					if (colObj) {
-						colObj.addItem(it.id);
-						await colObj.saveTx();
+						/*
+						 * ⚠️ 必须放在事务里并 **await**（2026-09-30 的事故）：
+						 * `Collection.addItem` 转调 async 的 `addItems`，而 `addItems` 第一件事是
+						 * `Zotero.DB.requireTransaction()`（xpcom/data/collection.js:399/413/422）。
+						 * 没有事务时它**以「被拒绝的 Promise」失败，不是同步抛错** ——
+						 * 老写法 `colObj.addItem(id); await colObj.saveTx();`（没 await addItem）
+						 * 会把那个 rejection 静默吞掉：条目建了、但**没有挂进任何文件夹**，
+						 * 而且日志里看不出问题（用户在 Zotero 树上什么也看不到）。
+						 */
+						try {
+							await Zotero.DB.executeTransaction(async () => {
+								await colObj.addItem(it.id);
+							});
+						}
+						catch (e) {
+							failed++;
+							this.d("挂集合失败（条目已建但未归档）item=" + it.key
+								+ " col=" + targetCol + "：" + ((e && e.message) ? e.message : e));
+						}
 					}
 				}
 				created++;

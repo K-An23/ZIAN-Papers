@@ -356,7 +356,39 @@ var ZIANIntake = {
 		return set;
 	},
 
-	/** 把条目挂到集合下（幂等：已在里面就不动）。返回 true=这次真的挂了 */
+	/**
+	 * 条目是否真的在集合里 —— **直读 Zotero DB**（绕开对象缓存）。
+	 * 返回 true/false；查不了（DB 不可用）返回 null，调用方据此不要把"查不到"当成失败。
+	 */
+	async membershipInDb(zian, colId, itemID) {
+		try {
+			const rows = await Zotero.DB.queryAsync(
+				"SELECT collectionID FROM collectionItems WHERE collectionID = ? AND itemID = ?",
+				[Number(colId), Number(itemID)]);
+			return !!(rows && rows.length);
+		}
+		catch (e) {
+			return null;
+		}
+	},
+
+	/**
+	 * 把条目挂到集合下（幂等：已在里面就不动）。返回 true=这次真的挂了。
+	 *
+	 * ⚠️⚠️ 这里踩过一个**静默失败**（2026-09-30 真机第一次推送就中招：用户报"推送成功了
+	 * 但 Zotero 里看不到"）。证据链：
+	 *   · `Zotero.Collection.prototype.addItem` 只是转调 async 的 `addItems`
+	 *     （`xpcom/data/collection.js:399`），而 `addItems` 第一件事就是
+	 *     `Zotero.DB.requireTransaction()`（同文件 `:413`/`:422`）；
+	 *   · 没有事务时它**以「被拒绝的 Promise」失败，而不是同步抛错**；
+	 *   · 上一版写的是 `col.addItem(id); await col.saveTx();`（照抄 zian.js 里的老写法，
+	 *     **没 await `addItem`**）⇒ 那个 rejection 被静默吞掉 ⇒ 回执报 `created`、
+	 *     日志说"新建主题文件夹"，而 `collectionItems` 里一行都没有。
+	 *
+	 * 所以现在三步走：① 放进 `Zotero.DB.executeTransaction` 里；② **await**；
+	 * ③ 挂完**直读 DB 回读确认**，没进去就退回 item 侧 API（`item.addToCollection` + `saveTx`，
+	 * 自带事务），两条都不行才抛错 —— 错误会进回执的 `reason`，不再有静默成功。
+	 */
 	async attachToCollection(zian, ctx, colId, item) {
 		const members = await this.membersOf(zian, ctx, colId);
 		if (members.has(item.id)) {
@@ -366,15 +398,40 @@ var ZIANIntake = {
 		if (!col) {
 			throw new Error("取不到集合对象（collection " + colId + "）");
 		}
+		let firstErr = null;
 		try {
-			col.addItem(item.id);
-			await col.saveTx();
-			members.add(item.id);
-			return true;
+			await Zotero.DB.executeTransaction(async () => {
+				await col.addItem(item.id);
+			});
 		}
 		catch (e) {
-			throw new Error("挂集合失败（collection " + colId + "）：" + ((e && e.message) ? e.message : e));
+			firstErr = e;
 		}
+		let ok = await this.membershipInDb(zian, colId, item.id);
+		if (ok !== true) {
+			// 退路：item 侧 API（Zotero.Item.prototype.addToCollection + saveTx，自带事务）
+			try {
+				item.addToCollection(colId);
+				await item.saveTx();
+			}
+			catch (e2) {
+				if (!firstErr) {
+					firstErr = e2;
+				}
+			}
+			ok = await this.membershipInDb(zian, colId, item.id);
+		}
+		if (ok === false) {
+			throw new Error("挂了集合但回读确认不到（collection " + colId + "）"
+				+ (firstErr ? ("；首次尝试报错：" + ((firstErr && firstErr.message) ? firstErr.message : firstErr)) : ""));
+		}
+		if (ok === null) {
+			// 回读不可用：不能证明失败，但也不能假装验证过 —— 如实记一行
+			zian.d("[intake] 无法回读确认集合成员（DB 查询不可用），按成功处理：item "
+				+ item.key + " → collection " + colId);
+		}
+		members.add(item.id);
+		return true;
 	},
 
 	/* ------------------------------------------------------------ 建条目 */
