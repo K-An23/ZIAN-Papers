@@ -825,6 +825,39 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 			doc4.getElementById("zian-theme-status").getAttribute("value"));
 	}
 
+	console.log("\n9b) 批量总结后自动刷新笔记（接线：onItemDone → ZIAN.refreshNote）");
+	{
+		// 为什么值得一条用例：2026-10-02 用户实测——被插件重做过全文总结的 54 篇，
+		// 笔记 54/54 全是旧的（还写着"摘要未给出…"），于是他以为"总结只读了摘要"。
+		// 根因就是"总结落库"与"笔记刷新"之间没人接线：笔记原来只在点开论文时才写。
+		const { d, w } = mkWin();
+		let batchOpts = null;
+		const refreshed = [];
+		const realAgent = zian.agent;
+		zian.agent = {
+			batchSummarize: (z, items, o) => {
+				batchOpts = o;
+				return Promise.resolve({ total: items.length, done: items.length, ok: items.length,
+					failed: 0, stopped: false, failures: [], secs: 1 });
+			},
+		};
+		zian.refreshNote = async (it) => { refreshed.push(it.key); return "updated"; };
+		zian.flushDiag = () => {};
+		selectedCollection = { id: 89, name: "DPO", libraryID: 1 };
+		selectedItems = [];
+		confirmed = true;
+		alerted = [];
+		UI.runBatch(zian, w, "all");
+		await new Promise((r) => setTimeout(r, 20));
+		check("batchSummarize 收到了 onItemDone 回调",
+			!!(batchOpts && typeof batchOpts.onItemDone === "function"));
+		await batchOpts.onItemDone({ key: "K1" }, { ok: true });
+		await batchOpts.onItemDone({ key: "K2" }, { ok: false, error: "模拟失败" });
+		await batchOpts.onItemDone({ key: "K3" }, null);
+		eq(refreshed.join(","), "K1", "成功的刷新笔记；失败的与异常的都不动笔记");
+		zian.agent = realAgent;
+	}
+
 	console.log("\n10) 界面自检：把\"插进去了\"和\"看得见\"分开");
 	{
 		const { d, w } = mkWin();

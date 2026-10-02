@@ -397,6 +397,21 @@ var ZIANUI = {
 		zian.agent.batchSummarize(zian, items, {
 			parallel: parallel,
 			ctl: ctl,
+			/*
+			 * 每篇落库后**立刻刷新这一篇的 Zotero 笔记**（失败的不动）。
+			 *
+			 * 不刷的话会出一个很难自己发现的错位：库里是刚写好的全文总结，笔记里还是几小时前
+			 * 那份旧的（甚至旧到"仅摘要"版本），而用户看的多半是笔记 —— 于是会以为
+			 * "AI 总结只读了摘要"。2026-10-02 用户实测就是这个现象，查了一整轮才发现
+			 * 是笔记没同步（被重做过全文总结的 54 篇，笔记 54/54 全是旧的）。
+			 * 面板渲染时那条自动写笔记的路也留着（点开哪篇刷哪篇），这里是批量侧的补齐。
+			 */
+			onItemDone: async (item, r) => {
+				if (!r || !r.ok || !zian.refreshNote) {
+					return;
+				}
+				await zian.refreshNote(item);
+			},
 			onProgress: (res) => {
 				this._batch.res = res;
 				this.setProgress(zian, win, {

@@ -1381,9 +1381,10 @@ var ZIANAgent = {
 					return;
 				}
 				const item = list[i];
+				let r = null;
 				try {
 					// 每篇都重新读一次库行（前一篇可能刚被别的 worker 写过）
-					const r = await this.summarizePaper(zian, item, { onProgress: null });
+					r = await this.summarizePaper(zian, item, { onProgress: null });
 					if (r && r.ok) {
 						res.ok++;
 					}
@@ -1393,10 +1394,31 @@ var ZIANAgent = {
 					}
 				}
 				catch (e) {
+					r = null;
 					res.failed++;
 					res.failures.push({ key: item.key, error: String((e && e.message) ? e.message : e) });
 				}
 				res.done++;
+				/*
+				 * 逐篇回调给调用方（现在用于**立刻刷新这一篇的 Zotero 笔记**）。
+				 *
+				 * 为什么要回调而不是让 agent 自己去写笔记：写笔记是 ZIAN（zian.js）的职责，
+				 * agent 只管"素材 → 模型 → 落库"。分层保持住，测试各自也更好写。
+				 *
+				 * 为什么必须做这件事：笔记原来只在"在面板里点开这篇论文"时才写，
+				 * 批量跑完不刷新 → 库里是新的全文总结、笔记还是旧的（2026-10-02 实测：
+				 * 被插件重做过全文总结的 54 篇，笔记 54/54 全是旧的），用户看笔记就会
+				 * 以为"模型只读了摘要"。失败也回调（由调用方决定要不要动笔记）。
+				 */
+				if (o.onItemDone) {
+					try {
+						await o.onItemDone(item, r);
+					}
+					catch (e) {
+						zian.d("[agent] onItemDone 回调失败 " + (item && item.key) + ": "
+							+ ((e && e.message) ? e.message : e));
+					}
+				}
 				if (res.done % 5 === 0 || res.done === list.length) {
 					zian.d("[agent] 批量进度 " + res.done + "/" + list.length
 						+ "（成功 " + res.ok + "，失败 " + res.failed + "，已 "

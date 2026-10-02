@@ -765,6 +765,32 @@ function goodSummary() {
 		check("并行数不超过限制", maxInFlight <= 3, String(maxInFlight));
 		check("失败不影响其余篇目", done.length === 12);
 
+		// onItemDone：逐篇回调（现在用于"总结落库后**立刻刷新这一篇的 Zotero 笔记**"）。
+		// 两条硬要求：① 成功与失败都要回调（由调用方决定动不动笔记）；
+		// ② 回调自己抛错**不能**影响整批 —— 刷新笔记失败只是笔记旧一点，不该让总结白跑。
+		{
+			const real2 = A.summarizePaper;
+			A.summarizePaper = async (z, item) => (item.key === "BATCH002"
+				? { ok: false, error: "模拟失败" } : { ok: true });
+			const calls = [];
+			const r2 = await A.batchSummarize(zian, items.slice(0, 4), {
+				parallel: 2, ctl: { stop: false },
+				onItemDone: (item, r) => {
+					calls.push(item.key + ":" + (r && r.ok ? "ok" : "fail"));
+					if (item.key === "BATCH001") {
+						throw new Error("回调故意抛错");
+					}
+				},
+			});
+			eq(calls.length, 4, "每篇都回调一次（含失败篇）");
+			check("成功篇回调带 ok=true", calls.indexOf("BATCH003:ok") >= 0, JSON.stringify(calls));
+			check("失败篇回调带 ok=false", calls.indexOf("BATCH002:fail") >= 0, JSON.stringify(calls));
+			eq(r2.done, 4, "回调抛错不影响整批跑完");
+			eq(r2.ok, 3, "成功计数不受回调影响");
+			eq(r2.failed, 1, "失败计数不受回调影响");
+			A.summarizePaper = real2;
+		}
+
 		// 可停：跑一半就停
 		inFlight = 0;
 		maxInFlight = 0;

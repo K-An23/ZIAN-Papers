@@ -3869,6 +3869,49 @@ var ZIAN = {
 	},
 
 	/**
+	 * 把某篇的笔记**立刻**刷成库里的当前内容（总结/抽取刚落库时调用）。
+	 *
+	 * 为什么必须有这个入口：笔记原来只在**面板渲染**（在 Zotero 里点开某篇论文）时才写。
+	 * 于是"重新总结"这件事在库里生效了、在笔记里没生效 —— 而用户看的多半是笔记
+	 *（点开**笔记**不会触发论文面板渲染，也就不会触发那条自动写笔记的路）。
+	 *
+	 * 2026-10-02 实测后果：被插件重做过全文总结的 54 篇，笔记 **54/54 全是旧的**
+	 * （里面还写着"摘要未给出内部模块…"），用户据此以为"AI 总结只读了摘要"。
+	 *
+	 * 返回 "created" / "updated" / "unchanged"；出错返回 null。
+	 * **绝不抛错**：刷新笔记失败不能影响"总结已落库"这件事。
+	 */
+	async refreshNote(item) {
+		const who = (item && (item.key || item.id)) || "?";
+		try {
+			if (!item || (typeof item.isRegularItem === "function" && !item.isRegularItem())) {
+				return null;
+			}
+			// 面板渲染缓存必须先失效：否则用户下次点开这篇时，paint 会拿缓存里的旧 data
+			// 把刚刷新的笔记又写回去（缓存键是 item.id + dateModified）。
+			try {
+				this._cache.delete(this.summaryCacheKey(item));
+			}
+			catch (e) {}
+			const found = await this.findPaper(item);
+			const tc = await this.themeCardsFor(item, found && found.paper);
+			const data = {
+				found: found,
+				inScope: this.inScope(item),
+				folders: tc.folders,
+				cards: tc.cards,
+			};
+			const how = await this.syncNote(item, data, tc.cards, {});
+			this.d("刷新笔记（总结后）：" + how + " item=" + who);
+			return how;
+		}
+		catch (e) {
+			this.d("刷新笔记（总结后）失败 item=" + who + ": " + ((e && e.message) ? e.message : e));
+			return null;
+		}
+	},
+
+	/**
 	 * 把总结写进条目下的子笔记。幂等：内容一致就不写。
 	 * 这是本插件唯一会改动 Zotero 库的地方。
 	 */
