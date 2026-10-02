@@ -577,6 +577,37 @@ const FIELDS = ctx.__EDIT_FIELDS;
 		html.indexOf("Qwen2.5-32B") >= 0 && html.indexOf("Naive GRPO") >= 0
 		&& html.indexOf("AIME 2024") >= 0 && html.indexOf("MATH") >= 0);
 	check("标注了抽取来源（全文/摘要）", /基于全文抽取/.test(html));
+	// ⚠️ 2026-10-02 的真 bug：这里原来只认 `full_text` 前缀。可是插件**自己下载 PDF**
+	// 那条路打的标签是 `downloaded`、缓存那条是 `full_text_cache` —— 于是"对着 PDF 全文写的"
+	// 总结在笔记里被标成"基于标题+摘要抽取"。用户看到这一行，理所当然地以为模型只读了摘要
+	// （他据此来问"为什么只对摘要总结"，实测主题「智能体记忆删除与治理」51 篇里 46 篇中招）。
+	const noteWithSource = (source) => Z.buildNoteHTML(null, {
+		found: {
+			paper: Object.assign({}, paperWithStats, {
+				stats: Z.parseExtractionData(JSON.stringify({
+					extract: { metadata: [{ type: "dataset", name: "MATH" }] },
+					meta: { source: source, model: "cbc(agent)" },
+				})),
+			}),
+			via: "测试",
+		},
+		folders: [],
+	}, []);
+	for (const s of ["downloaded", "full_text_cache", "full_text", "full_text(cache)"]) {
+		check("来源 " + s + " → 判为全文", /基于全文抽取/.test(noteWithSource(s)),
+			String(noteWithSource(s)).slice(-200));
+	}
+	for (const s of ["abstract_only(no-pdf)", "abstract_only(TimeoutError:)", ""]) {
+		check("来源 " + (s || "(空)") + " → 不判为全文",
+			!/基于全文抽取/.test(noteWithSource(s)), String(noteWithSource(s)).slice(-200));
+	}
+	check("isFullTextSource：三种全文标签都认，摘要标签与空值不认",
+		Z.isFullTextSource("downloaded") === true
+		&& Z.isFullTextSource("full_text_cache") === true
+		&& Z.isFullTextSource("full_text") === true
+		&& Z.isFullTextSource("full_text(cache)") === true
+		&& Z.isFullTextSource("abstract_only(no-pdf)") === false
+		&& Z.isFullTextSource("") === false && Z.isFullTextSource(null) === false);
 	// 没有统计的论文不该出现这一段（否则每篇笔记都多一块空标题）
 	const paperNoStats = Object.assign({}, paperWithStats, { stats: Z.parseExtractionData("") });
 	const html2 = Z.buildNoteHTML(null, { found: { paper: paperNoStats, via: "测试" }, folders: [] }, []);

@@ -1812,6 +1812,30 @@ var ZIAN = {
 		};
 	},
 
+	/**
+	 * 素材来源是不是「PDF 全文」——面板与笔记里那句"基于全文/仅标题+摘要"的唯一判据。
+	 *
+	 * ⚠️ 为什么必须收敛成一个函数：原来两处（面板 `renderStats` 与笔记 `buildNoteHTML`）
+	 * 各写了一遍 `source.indexOf("full_text") === 0`，只认 `full_text` 前缀。可是
+	 * **插件自己下载 PDF 那条路打的标签是 `downloaded`**（`zian-agent.ensurePdfAndText`
+	 * 第 754 行）、缓存那条是 `full_text_cache`，它们都以 `full_text` 开头吗？——
+	 * 不。于是 `downloaded` 被显示成"基于标题+摘要"。
+	 *
+	 * 2026-10-02 用户实测踩到的正是这个：主题「智能体记忆删除与治理」里 46 篇笔记
+	 * 明明是对着 PDF 全文写的总结，笔记上却写着"来源：基于标题+摘要抽取"，
+	 * 让人以为模型只读了摘要（他据此问"为什么只对摘要总结"）。
+	 *
+	 * 认得的三种：插件下载路径 `downloaded`、插件缓存路径 `full_text_cache`、
+	 * 老脚本/后端的 `full_text`（含 `full_text(cache)`）。`abstract_only(...)` 一律不算。
+	 */
+	isFullTextSource(source) {
+		const s = String(source || "").trim();
+		if (!s) {
+			return false;
+		}
+		return s === "downloaded" || s === "full_text_cache" || s.indexOf("full_text") === 0;
+	},
+
 	/** 结构化统计里某一类是否真的有内容 */
 	statsHasAny(stats) {
 		if (!stats || !stats.byKind) {
@@ -3028,7 +3052,7 @@ var ZIAN = {
 		// 来源与模型：只有带全文总结的才有，用来判断"这条统计可不可信"
 		const bits = [];
 		if (stats.source) {
-			bits.push(stats.source.indexOf("full_text") === 0 ? "基于全文" : "仅标题+摘要");
+			bits.push(this.isFullTextSource(stats.source) ? "基于全文" : "仅标题+摘要");
 		}
 		if (stats.model) {
 			bits.push(stats.model);
@@ -3791,7 +3815,7 @@ var ZIAN = {
 			}
 			const src = [];
 			if (paper.stats.source) {
-				src.push(paper.stats.source.indexOf("full_text") === 0 ? "基于全文抽取" : "基于标题+摘要抽取");
+				src.push(this.isFullTextSource(paper.stats.source) ? "基于全文抽取" : "基于标题+摘要抽取");
 			}
 			if (paper.stats.model) {
 				src.push(paper.stats.model);
