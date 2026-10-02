@@ -735,6 +735,38 @@ Zotero.Collection.prototype.addItems = async function (itemIDs, options = {}) {
 | `(await IOUtils.stat(p)).lastModified` 的返回形状 | `scaffold/translators.js`（`fmtime = (await IOUtils.stat(entry.path)).lastModified`）、`crashes.js` 同款用法 |
 | `preprint` 条目类型 | `lib/zoteroTypeSchemaData.js`（类型表里有 `preprint`） |
 
+### 0.5.13 "AI 总结只读了摘要"——其实是笔记没跟着总结更新（v0.23.9）
+
+**现象**（用户报，2026-10-02）：重做过 AI 总结的论文，Zotero 笔记里的总结写着
+"原文称其为 human-centered memory management 框架，但**摘要**未给出内部模块、记忆表示、
+读写流程或算法伪代码"—— 看起来就是模型只对着摘要写。他据此问"原理上应该是对 PDF 内容总结啊"。
+
+**查证（直读两个库，不靠猜）**：库里那篇的总结是 8973 字符、`meta.source=downloaded`（PDF 全文），
+含子模背包、antimatroid、regret 界等摘要里根本没有的公式，模型甚至自己写出
+"素材在表 1 与复杂度段落处被截断"（那是 60000 字符上限）；**笔记里是另一份 2340 字符的旧文本**。
+全库比对：被插件重做过全文总结的 54 篇，笔记 **54/54 全是旧的**；其中 29 篇正文带"摘要未给出"口吻。
+
+**根因（两条，各自独立）**：
+
+1. **笔记只在"面板渲染"时才写**（`paint()` → `syncNote`）。批量/重做总结后库里已是新内容，
+   笔记却要等用户在 Zotero 里点开**那篇论文**才更新；而用户看的多半是**笔记**本身
+   （点笔记不触发面板渲染）⇒ 看到的一直是旧文本。批量跑完只清了面板缓存，没人刷新笔记。
+2. **来源标注只认 `full_text` 前缀**（面板 `renderStats` 与笔记 `buildNoteHTML` 各写了一遍），
+   而插件自己下载 PDF 那条路打的标签是 `downloaded`、缓存那条是 `full_text_cache`
+   ⇒ "对着全文写的"总结被标成"基于标题+摘要抽取"，进一步坐实了误判。
+   （用户那条笔记是 2026-09-28 10:22–11:14 之间写的旧快照 —— 那 52 分钟里"表格版面"
+   已引入而 `via` 还没包成"已从论文池导入（…）"，这个时间窗能唯一确定笔记的写入时刻。）
+
+**修法**：① 判据收敛成 `ZIAN.isFullTextSource()` 一处，三种全文标签都认；
+② 新增 `ZIAN.refreshNote(item)`，`batchSummarize` 逐篇回调 `onItemDone` → UI 层在成功时调用它
+（先失效面板渲染缓存，否则下次点开又会把旧 data 写回去）。
+
+**教训（写进规矩）**：**"库里更新了"不等于"用户看到的更新了"。**
+凡是"AI 产出落库"的功能，都要问一句"用户是在哪里看这个结果的"，然后让那条路同步刷新；
+否则数据是对的、用户看到的是旧的，而这种错位会被归因成"模型不行"。
+另外：同一份判断逻辑写在两个地方（这里的好处是"面板和笔记看起来一致"），
+一旦判据不完整就会**同时错两处**，所以判据要收敛成一个函数。
+
 ## 1. 三个决定性事实（实测，不是推测）
 
 | # | 事实 | 凭据 | 对方案的影响 |
@@ -953,6 +985,7 @@ Zotero.Collection.prototype.addItems = async function (itemIDs, options = {}) {
 |---|---|
 | 刷新 | 每次打开论文都走 `onAsyncRender` 重新取数（缓存 TTL 30s） |
 | 写入／更新笔记 | `autoNote=true`（默认）时 `paint()` 每次都自动写；内容相同返回 `unchanged` 不做无谓 `saveTx` |
+| 总结落库后刷新笔记 | `batchSummarize` 每篇跑完回调 `onItemDone` → `ZIANUI.runBatch` 调 `ZIAN.refreshNote(item)`（只对成功的）；见 §0.5.13 |
 | 同步主题到 ZIAN | `autoSyncTheme=true`（默认）时拖动后 900ms 自动写 |
 
 需要全量核对的入口保留在**工具菜单**：「同步主题到 ZIAN（先预览）」。
