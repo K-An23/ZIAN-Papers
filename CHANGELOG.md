@@ -1,5 +1,52 @@
 # 变更记录
 
+## 2026-10-04: Zotero 插件 v0.23.12 —— 书目字段改读**条目自身**，不再依赖推送清单与 arxiv.db
+
+用户指示：「插件直接读条目自己的就可以了，不需要依赖 workbuddy 推送的结果以及 arxiv.db」。
+
+### 背景（上一轮留下的缺口）
+
+用户手拖一份下载好的 PDF 进 Zotero，Zotero 自己识别出了**正常的条目**（`preprint` + 标题 +
+arXiv `2610.00917` + 作者 + DOI + 日期），但插件自有库那一行书目字段全空 ⇒ 笔记头部没有
+「标题」行、标注行也没有 arXiv 号。原因：会写书目字段的只有两条路（WorkBuddy 推送清单
+`zian-intake.js`、旧论文池 `arxiv.db` 的 `importFromPool`），这条都没走到；而「AI 总结」
+只写 AI 自己的字段（summary / extraction / provider / model / at / 普遍现象 / 方法方案 /
+core_question）。之后 `findPaper` 看到库里那行"有 summary"就直接返回（`via: 自有库`），
+于是永远是空的。实测 1056 篇有总结的论文里只有那 2 篇 title 为空，正是手拖进来的。
+
+### 改动
+
+- 新增 `ZIAN.itemBibFields(item)`：从**条目自身**读书目字段（标题 / 作者 / 年份 / 期刊或
+  预印本仓库 / DOI / 摘要 / arXiv ID）。
+  - 作者按库里的格式存 JSON 数组字符串（`["Yixuan Li", …]`，与推送清单一致；`fieldMode=1`
+    的单字段姓名直接用 `name`）。
+  - `year` 从 `date` 里取 4 位年份；`venue` 依次取 publicationTitle / proceedingsTitle /
+    repository / institution / university / bookTitle（预印本条目用的是 `repository`）。
+- 新增 `ZIAN.arxivIdFromItem(item)`：arXiv 号可能在四个地方，依次探测
+  `archiveID`（`arXiv:2610.00917`）→ `extra` → `url`（`arxiv.org/abs/…`）→
+  `DOI`（`10.48550/arXiv.…`），并统一剥掉版本号。
+- 新增 `ZIAN.fillBibFromItem(item, row)`：把上面这些字段**补空**进自有库（已有非空值一律不动，
+  与 `importFromPool` 的合并规则同一个理由：库里的值可能来自用户手改，覆盖会静默销毁数据）；
+  **只在库里已有这一行时才补** —— 没有行说明这篇还没进自有库，凭空建行会让"未收录"的论文
+  看起来像已收录。整条路径不碰论文池。
+- 接线两处：`findPaper()` 的每条返回路径（面板、笔记、主题卡片都走它）与 `zian-agent.js`
+  写完总结之后的 `fillBibFromItem`（这样"总结完立刻看笔记"也已经有标题）。
+- ⚠️ 位置有讲究：`findPaper` 里**先按"原始行"决定要不要回论文池**，补空放在返回之前。
+  先补空的话，空壳行会被补上一个标题，那条判断不再成立、论文池的八点总结就再也导不进来 ——
+  `decouple_test` 的「空壳行会回池子补齐」当场抓住了这个写法（第一次就是这么写错的）。
+
+### 测试
+
+`decouple_test.js` 新增第 4b 节（20 项）：arXiv 号的四个来源与版本号剥离、手拖 PDF 条目补出
+标题/arXiv/作者/年份/venue、只补空（已有的非空 title/venue 不被覆盖）、补空有诊断可查、
+真落盘、**整条路径零次论文池查询**、库里没有该行时不建新行。
+全量测试：decouple 111 → **131**，其余全绿（note_math、note_md、note_probe、agent 175、
+ui 160、edit、intake 117、store 84、extract）。
+
+### 数据修复
+
+`onceRefreshNotes` 重写笔记（本地重算，0 次模型调用），让那 2 篇笔记补上「标题」行与 arXiv 号。
+
 ## 2026-10-04: Zotero 插件 v0.23.11 —— 笔记里 `$` 公式渲染成红色 parse error（+ 提示词补排版要求）
 
 用户报两件事：①好几篇笔记里的公式渲染成红色报错；②新总结的一篇（Finding the Right Fit）

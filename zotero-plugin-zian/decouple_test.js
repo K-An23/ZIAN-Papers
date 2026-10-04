@@ -537,6 +537,88 @@ const ZIAN_CODE = stripComments(ZIAN_SRC);
 		});
 	}
 
+	/* ------------------------------------------- 4b. 书目字段以条目自身为准 */
+
+	console.log("\n4b) 书目字段以**条目自身**为准（手拖 PDF 进来的条目也要有标题与 arXiv）");
+	// 真实事故（2026-10-04）：用户手拖一份 PDF 进 Zotero，Zotero 自己识别出正常条目
+	//（preprint + 标题 + arXiv + 作者），但插件自有库那行没人填书目字段 —— 会填的只有
+	// 推送清单与旧论文池两条路，这条都没走到；「AI 总结」只写 AI 字段，于是笔记头部
+	// 没有「标题」行、标注行没有 arXiv 号。用户要求：**直接读条目自己的**，不依赖那两条路。
+	const mkPdfItem = () => ({
+		key: "PKH96NRQ",
+		id: 9901,
+		libraryID: 1,
+		fields: {
+			title: "Finding the Right Fit: Model-Harness Interactions across Agent Tasks",
+			archiveID: "arXiv:2610.00917",
+			DOI: "10.48550/arXiv.2610.00917",
+			url: "http://arxiv.org/abs/2610.00917",
+			repository: "arXiv",
+			date: "2026-10-01 2026-10-01",
+			abstractNote: "Choosing an agent system means choosing a language model and a harness.",
+			extra: "arXiv:2610.00917 [cs.AI]",
+		},
+		getField(f) { return this.fields[f] === undefined ? "" : this.fields[f]; },
+		getCreators() {
+			return [
+				{ firstName: "Yixuan", lastName: "Li", fieldMode: 0 },
+				{ firstName: "Yao Long", lastName: "Teng", fieldMode: 0 },
+				{ name: "ZIAN 研究组", fieldMode: 1 },
+			];
+		},
+		getCollections() { return [90]; },
+		isRegularItem() { return true; },
+	});
+	{
+		const item = mkPdfItem();
+		// arXiv 号的四个可能位置（Zotero 识别出来的条目实测四个都有值）
+		eq(Z.arxivIdFromItem(item), "2610.00917", "archiveID 里能取出 arXiv 号");
+		eq(Z.arxivIdFromItem({ getField: (f) => (f === "extra" ? "arXiv:2501.12948 [cs.CL]" : "") }),
+			"2501.12948", "extra 是第二来源");
+		eq(Z.arxivIdFromItem({ getField: (f) => (f === "url" ? "https://arxiv.org/abs/2402.03300v2" : "") }),
+			"2402.03300", "url 是第三来源（且剥掉版本号）");
+		eq(Z.arxivIdFromItem({ getField: (f) => (f === "DOI" ? "10.48550/arXiv.2405.00001" : "") }),
+			"2405.00001", "DOI 是第四来源");
+		eq(Z.arxivIdFromItem({ getField: () => "" }), "", "都没有就返回空（不编）");
+
+		// 库里这一行是「AI 总结」刚建的：只有 summary，没有书目字段
+		await Z.store.upsertPaper("PKH96NRQ", { summary: "## 1. 问题与场景定义\n某篇的总结" });
+		const before = await Z.store.getPaper("PKH96NRQ");
+		eq(before.title, "", "前提：库里那行确实没有标题（复现事故现场）");
+		const poolBase = { statements: poolStats.statements, writes: poolStats.writes.length };
+
+		const found = await Z.findPaper(item);
+		eq(found.paper.title, item.fields.title, "标题从条目自身补上了");
+		eq(found.paper.id, "2610.00917", "arXiv 号从条目自身补上了");
+		eq(found.paper.authors, '["Yixuan Li","Yao Long Teng","ZIAN 研究组"]',
+			"作者按库里的 JSON 数组格式存（含 fieldMode=1 的整名）");
+		eq(found.paper.year, "2026", "年份从 date 里取");
+		eq(String(found.paper.venue), "arXiv", "预印本用 repository 当 venue");
+		eq(found.paper.summary, "## 1. 问题与场景定义\n某篇的总结", "总结原样保留");
+		check("补空有诊断可查", logLines.some((l) => /书目补空（读条目自身）：PKH96NRQ/.test(l)),
+			logLines.filter((l) => /书目补空/.test(l)).join(" | "));
+		const after = await Z.store.getPaper("PKH96NRQ");
+		eq(after.title, item.fields.title, "落盘了（不是只在内存里补）");
+		check("整条路径不依赖论文池（池里根本没有这篇）",
+			poolStats.writes.length === poolBase.writes && poolStats.statements === poolBase.statements,
+			"writes " + poolBase.writes + "→" + poolStats.writes.length
+			+ " statements " + poolBase.statements + "→" + poolStats.statements);
+
+		// 只补空：库里已有的非空值不许被条目覆盖（可能来自推送清单或用户手改）
+		await Z.store.upsertPaper("PKH96NRQ", { title: "用户手改过的标题", venue: "手填的会议" });
+		await Z.fillBibFromItem(item, null);
+		const kept = await Z.store.getPaper("PKH96NRQ");
+		eq(kept.title, "用户手改过的标题", "已有非空标题不被覆盖");
+		eq(String(kept.venue), "手填的会议", "已有非空 venue 不被覆盖");
+		eq(kept.id, "2610.00917", "空着的字段仍然被补上（只补空，不是不补）");
+
+		// 没有库行就不建行：免得"未收录"的论文凭空看起来像已收录
+		await Z.store.deletePaper("PKH96NRQ");
+		const created = await Z.fillBibFromItem(item, null);
+		check("库里没有这行时不建新行", created === null, JSON.stringify(created));
+		eq(await Z.store.getPaper("PKH96NRQ"), null, "确认没有凭空建出行");
+	}
+
 	/* ------------------------------------------------------------ 5. 改字段 */
 
 	console.log("\n5) 改一个字段不能动别的字段（保存核心问题不许丢总结）");

@@ -1253,6 +1253,15 @@ var ZIANAgent = {
 						+ parsed.summary.length + " 字符，抽取 "
 						+ (parsed.extract ? (parsed.extract.metadata.length + " 条元数据") : "无")
 						+ "，第 " + attempt + " 次尝试，素材来源 " + mat.source);
+					// 书目字段（标题 / arXiv / 作者 / 年份…）以**条目自身**为准补空：
+					// 只写 AI 字段这一步不知道标题，手拖进来的 PDF 条目会缺标题与 arXiv 号
+					//（实测那 2 篇就是），所以这里回手把条目自己的书目信息补进去。
+					try {
+						await zian.fillBibFromItem(item, null);
+					}
+					catch (e) {
+						zian.d("[agent] 书目补空失败（不影响总结）：" + ((e && e.message) ? e.message : e));
+					}
 					return {
 						ok: true, summary: parsed.summary, extract: parsed.extract,
 						problems: parsed.problems, secs: secs, source: mat.source,

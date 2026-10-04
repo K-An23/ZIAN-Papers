@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-10-04-fp26";
+const BUILD_TAG = "2026-10-04-fp27";
 
 var ZIAN = {
 	id: null,
@@ -1171,16 +1171,39 @@ var ZIAN = {
 		catch (e) {
 			this.d("读自有库失败 " + itemKey + ": " + ((e && e.message) ? e.message : e));
 		}
-		if (row && (row.summary || row.title || row.id)) {
-			return { paper: this.decoratePaper(row), via: "自有库", itemKey: itemKey };
+		/*
+		 * 书目字段以**条目自身**为准（只补空）：手拖进来的 PDF 条目也要有标题与 arXiv，
+		 * 不依赖 WorkBuddy 推送清单或旧论文池 arxiv.db（用户明确要求）。见 itemBibFields。
+		 *
+		 * ⚠️ 位置很要紧：**先按"原始行"决定要不要回论文池**，补空放在返回之前。
+		 * 反过来的话（先补空再判断），空壳行会被补上一个标题，于是这条判断不再成立、
+		 * 论文池那条路永远走不到 —— 池子里的八点总结就再也导不进来了
+		 * （decouple_test 的"空壳行会回池子补齐"当场抓住）。
+		 */
+		const rowHadContent = !!(row && (row.summary || row.title || row.id));
+		if (rowHadContent) {
+			const filled = await this.fillBibFromItem(item, row);
+			return {
+				paper: this.decoratePaper(filled || row),
+				via: "自有库",
+				itemKey: itemKey,
+			};
 		}
 		// 库里没有（或只有一行空壳）→ 从论文池导入
 		const imp = await this.importFromPool(item);
 		if (imp && imp.paper) {
-			return { paper: this.decoratePaper(imp.paper), via: imp.via, itemKey: itemKey };
+			// 池子给不了的字段（例如池里没有的 venue/doi）再由条目自身补上
+			const filled = await this.fillBibFromItem(item, imp.paper);
+			return {
+				paper: this.decoratePaper(filled || imp.paper),
+				via: imp.via,
+				itemKey: itemKey,
+			};
 		}
+		// 池里也没有：空壳行仍可退化成"用条目自身的书目字段"，总比一行空的强
+		const filled = row ? await this.fillBibFromItem(item, row) : null;
 		return {
-			paper: row ? this.decoratePaper(row) : null,
+			paper: (filled || row) ? this.decoratePaper(filled || row) : null,
 			via: (imp && imp.reason) ? imp.reason : "自有库与论文池都没有这篇",
 			itemKey: itemKey,
 		};
@@ -1208,6 +1231,146 @@ var ZIAN = {
 			paper.stats = this.parseExtractionData("");
 		}
 		return paper;
+	},
+
+	/**
+	 * 从条目自身解析 arXiv ID。
+	 *
+	 * 为什么需要：Zotero 自己识别出来的条目，arXiv 号可能在四个不同的地方
+	 * （实测手拖 PDF 进来的那篇 `Finding the Right Fit`：`archiveID = "arXiv:2610.00917"`，
+	 *  `DOI = "10.48550/arXiv.2610.00917"`，`url = "http://arxiv.org/abs/2610.00917"`）。
+	 * 依次探测，命中即返回**不带版本号**的 id（与库里的 `arxiv_id` 格式一致）。
+	 */
+	arxivIdFromItem(item) {
+		const g = (k) => {
+			try {
+				return String((item && item.getField) ? (item.getField(k) || "") : "").trim();
+			}
+			catch (e) {
+				return "";
+			}
+		};
+		const pick = (s) => {
+			const m = String(s || "").match(/arXiv[:\s]*([0-9]{4}\.[0-9]{4,5})(?:v\d+)?/i)
+				|| String(s || "").match(/^([0-9]{4}\.[0-9]{4,5})(?:v\d+)?$/);
+			return m ? m[1] : "";
+		};
+		return pick(g("archiveID")) || pick(g("extra"))
+			|| (g("url").match(/arxiv\.org\/(?:abs|pdf)\/([0-9]{4}\.[0-9]{4,5})/i) || [])[1]
+			|| (g("DOI").match(/10\.48550\/arXiv\.([0-9]{4}\.[0-9]{4,5})/i) || [])[1]
+			|| "";
+	},
+
+	/**
+	 * 从**条目自身**读出书目字段（只返回非空值，key 用 paper 驼峰名）。
+	 *
+	 * 为什么要有这条路径（2026-10-04 用户报的）：用户手拖一份下载好的 PDF 进 Zotero，
+	 * Zotero 自己识别出了**正常的条目**（`preprint` + 标题 + arXiv ID + 作者 + DOI），
+	 * 但插件自有库那一行没人填书目信息 —— 会填的只有两条路（WorkBuddy 推送清单、
+	 * 旧论文池 arxiv.db），这条两都没走到。结果「AI 总结」只写 AI 字段，笔记头部
+	 * 没有「标题」行、标注行也没有 arXiv 号（实测 1056 篇有总结的论文里那 2 篇 title
+	 * 为空，正是手拖进来的）。
+	 *
+	 * 用户明确要求：**插件直接读条目自己的，不依赖推送结果与 arxiv.db**。
+	 * 所以推送清单与论文池降级成"补充来源"，条目自身才是书目信息的基准。
+	 */
+	itemBibFields(item) {
+		const g = (k) => {
+			try {
+				return String((item && item.getField) ? (item.getField(k) || "") : "").trim();
+			}
+			catch (e) {
+				return "";
+			}
+		};
+		const out = {};
+		const put = (k, v) => {
+			if (v) {
+				out[k] = v;
+			}
+		};
+		put("title", g("title"));
+		// 作者：库里存 JSON 数组字符串（`["Lei Wei", "Xiao Peng"]`），与推送清单/论文池一致
+		try {
+			const creators = (item && typeof item.getCreators === "function") ? (item.getCreators() || []) : [];
+			const names = [];
+			for (const c of creators) {
+				if (!c) {
+					continue;
+				}
+				// fieldMode=1 是"单字段姓名"（机构/整名），直接用 name
+				const n = (c.fieldMode === 1)
+					? String(c.name || c.lastName || "").trim()
+					: ((String(c.firstName || "").trim() + " " + String(c.lastName || "").trim()).trim());
+				if (n) {
+					names.push(n);
+				}
+			}
+			if (names.length) {
+				out.authors = JSON.stringify(names);
+			}
+		}
+		catch (e) {
+			this.d("读条目作者失败: " + ((e && e.message) ? e.message : e));
+		}
+		const date = g("date");
+		const ym = date.match(/(1[89]\d{2}|20\d{2})/);
+		put("year", ym ? ym[1] : "");
+		put("publishedDate", date);
+		// 期刊/会议/预印本仓库：不同条目类型字段不同，按可能性依次取
+		put("venue", g("publicationTitle") || g("proceedingsTitle") || g("repository")
+			|| g("institution") || g("university") || g("bookTitle") || "");
+		put("doi", g("DOI"));
+		put("abstract", g("abstractNote"));
+		put("id", this.arxivIdFromItem(item));
+		return out;
+	},
+
+	/**
+	 * 把条目自身的书目字段"补空"进自有库（**已有非空值一律不动**）。
+	 *
+	 * 为什么只补空而不覆盖：库里的值可能来自用户手改或推送清单，覆盖会静默销毁数据
+	 * （与 importFromPool 的合并规则同一个理由）。补空足够解决"手拖 PDF 条目没有标题"
+	 * 这类问题，也绝不会把用户已经看惯的内容换掉。
+	 *
+	 * 只在**库里已有这一行**时才补：没有行说明这篇还没进自有库，凭空建行会让
+	 * "未收录"的论文看起来像已收录（旧代码特意避免写"半条空记录"）。
+	 *
+	 * @returns {Object|null} 补过之后的 paper 对象；没有可补的直接返回 null
+	 */
+	async fillBibFromItem(item, row) {
+		const itemKey = (item && item.key) ? String(item.key) : "";
+		if (!itemKey || !this.store) {
+			return null;
+		}
+		try {
+			let cur = row || null;
+			if (!cur) {
+				cur = await this.store.getPaper(itemKey);
+			}
+			if (!cur) {
+				return null;
+			}
+			const patch = this.itemBibFields(item);
+			const out = {};
+			for (const k of Object.keys(patch)) {
+				const has = cur[k] !== undefined && cur[k] !== null && String(cur[k]).length > 0;
+				if (!has) {
+					out[k] = patch[k];
+				}
+			}
+			const keys = Object.keys(out);
+			if (!keys.length) {
+				return null;
+			}
+			await this.store.upsertPaper(itemKey, out);
+			this.d("书目补空（读条目自身）：" + itemKey + " → " + keys.join(","));
+			return Object.assign({}, cur, out);
+		}
+		catch (e) {
+			this.d("书目补空失败 " + itemKey + ": " + ((e && e.message) ? e.message : e));
+			return null;
+		}
 	},
 
 	/**
