@@ -3599,7 +3599,9 @@ var ZIAN = {
 				// 不像公式的 `$…$`（如 `$5 元`）：**原样留着**，交给下面的
 				// escapeMathHTML 统一转义。早先这里自己 escapeHTML 了一次，
 				// 于是又被 escapeMathHTML 转义第二次 → 笔记里显示成 `&lt;`（踩过）。
-				t = t.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) =>
+				// 匹配式与 native 模式共用 INLINE_MATH_RE（正文不许含 `$`、不许跨行、
+				// 允许单字符 —— 否则 `$b$` 会一路吞到下一个公式，见那里的注释）。
+				t = t.replace(this.INLINE_MATH_RE, (m, a) =>
 					((this.isMathLike(a) && a.indexOf("\u0002") < 0)
 						? put(this.mathInline(a, 0)) : m));
 				t = this.mathLoose(t);
@@ -3632,7 +3634,7 @@ var ZIAN = {
 			let t = seg.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => stash(a, true));
 			t = t.replace(/\$\$([\s\S]{1,400}?)\$\$/g, (m, a) => stash(a, true));
 			t = t.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => stash(a, false));
-			t = t.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) =>
+			t = t.replace(this.INLINE_MATH_RE, (m, a) =>
 				((this.isMathLike(a) && a.indexOf("@@ZIAN") < 0) ? stash(a, false) : m));
 			// 没有定界符的裸 LaTeX 仍然收敛一下，免得满屏反斜杠
 			return this.mathLoose(t);
@@ -3646,6 +3648,14 @@ var ZIAN = {
 			const k = keep[Number(i)];
 			if (!k || !k.latex) {
 				return m;
+			}
+			// 明显坏掉的 LaTeX（模型写错，渲染器修不了）不做成 KaTeX 节点：
+			// 做成节点后 Zotero 会在笔记里渲染出一行红色的 "KaTeX parse error: …"，
+			// 反而不如老实显示源码。见 mathLooksBroken 的注释。
+			const broken = this.mathLooksBroken(k.latex);
+			if (broken) {
+				this.d("公式跳过 KaTeX（" + broken + "）：" + k.latex.slice(0, 80));
+				return this.escapeHTML(k.latex);
 			}
 			const tex = this.escapeHTML(k.latex);
 			return k.block
@@ -3703,9 +3713,75 @@ var ZIAN = {
 		});
 	},
 
+	/**
+	 * 行内公式 `$...$` 的匹配式（native 与 text 两条路都用它）。
+	 *
+	 * 为什么长这样（2026-10-04，全库 8015 个公式节点里查出 121 个 KaTeX 解析失败）：
+	 *
+	 * 旧式是 `\$([^\s$][\s\S]{0,200}?[^\s$])\$` —— 中间那段 `[\s\S]` **允许含 `$`**，而且
+	 * 首尾各要一个字符，于是**单字符公式 `$b$` / `$t$` / `$f$` 根本匹配不上**（凑不满两个字符）。
+	 * 结果正则在 `$b$` 位置失败后向后扩张，一路吞到下一个能收尾的 `$`，把中间的中文散文和
+	 * 后一个公式整个咬进同一个公式节点：
+	 *
+	 *     `… 树宽 $b$ 为块数）；Semantic Search $O(\log n + k)$ …`
+	 *     → `<span class="math">$b$ 为块数）；Semantic Search $O(\log n + k)$</span>`
+	 *
+	 * KaTeX 拿到这段就会报 `Can't use function '$' in math mode`，笔记里出现红色 parse error
+	 * （实测 63 篇笔记、121 处，其中 82 处正是"单字母 + $ + 空格"这个签名）。
+	 *
+	 * 现在：**正文里不许有 `$`、不许跨行**，并且允许单字符正文（可选的分组兜住多字符）。
+	 * 金额不会被误伤：右定界符必须紧跟在一个非空格字符后面，`成本 $5 元 … $` 这类匹配不上。
+	 */
+	INLINE_MATH_RE: /\$([^\s$](?:[^$\n]{0,198}?[^\s$])?)\$/g,
+
+	/**
+	 * 判断 LaTeX 是否**明显**坏了 —— 坏了就不做成 KaTeX 节点。
+	 *
+	 * 为什么要有：做成 `<span class="math">` 之后 KaTeX 解析失败会在笔记里渲染成红色的
+	 * `KaTeX parse error: …`，比直接显示源码更吓人；而这类坏公式来自**模型本身**
+	 * （实测全库 2 处：一个多写了一个 `}`、一个行尾留了孤立 `\`），渲染器修不了内容，
+	 * 只能选择"退化成文本 + 记一条诊断"，同时让提示词要求模型别再写坏。
+	 *
+	 * 判据只查**结构性**错误，避免把合法公式误判：
+	 *   · 正文里还有 `$`（定界符已被剥掉，剩下的 `$` 一定是多余的）
+	 *   · 花括号不配平（先把 `\{` / `\}` 这类转义去掉再数）
+	 *   · 行尾有奇数个反斜杠（`\\` 是换行，合法；单个 `\` 是残句）
+	 *   · `\begin{env}` 与 `\end{env}` 数量不一致
+	 */
+	mathLooksBroken(tex) {
+		const s = String(tex == null ? "" : tex);
+		if (s.indexOf("$") >= 0) {
+			return "正文里还有 $";
+		}
+		const noEsc = s.replace(/\\[{}]/g, "");
+		const open = (noEsc.match(/\{/g) || []).length;
+		const close = (noEsc.match(/\}/g) || []).length;
+		if (open !== close) {
+			return "花括号不配平(" + open + "/" + close + ")";
+		}
+		const tail = /\\+$/.exec(s);
+		if (tail && tail[0].length % 2 === 1) {
+			return "行尾孤立的反斜杠";
+		}
+		const begins = (s.match(/\\begin\s*\{/g) || []).length;
+		const ends = (s.match(/\\end\s*\{/g) || []).length;
+		if (begins !== ends) {
+			return "\\begin/\\end 不配对(" + begins + "/" + ends + ")";
+		}
+		return "";
+	},
+
 	/** 判断一段文本是否像 LaTeX（用于区分 $5 元 与 $x^2$） */
 	isMathLike(a) {
-		return /[\\^_{}]|frac|sqrt|sum|prod|int|alpha|beta|gamma|delta|theta|lambda|sigma|phi|pi|mu|tau|leq|geq|times|cdot/.test(a);
+		const s = String(a == null ? "" : a);
+		// 单个 ASCII 字母也算公式：`$b$` `$t$` `$f$` `$m$` 在 ZIAN 的总结里极常见
+		//（实测 82 处），旧判据把它们当"不像公式"，于是既渲染不出来、又把后面那段文字
+		// 一起咬进公式（见 INLINE_MATH_RE 的注释）。金额仍安全：正则要求右定界符紧跟
+		// 非空格字符，`$5` 这种数字也不在这个分支里。
+		if (/^[A-Za-z]$/.test(s)) {
+			return true;
+		}
+		return /[\\^_{}]|frac|sqrt|sum|prod|int|alpha|beta|gamma|delta|theta|lambda|sigma|phi|pi|mu|tau|leq|geq|times|cdot/.test(s);
 	},
 
 	/**

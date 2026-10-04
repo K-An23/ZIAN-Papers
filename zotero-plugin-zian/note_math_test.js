@@ -188,9 +188,55 @@ check("native 模式仍生成 math 节点", /<span class="math">\$x\^2 &lt; y\$<
 check("native 模式的公式正文没有裸 `<`", rawAngleInMath(h5native).length === 0,
 	JSON.stringify(rawAngleInMath(h5native)));
 
-/* --------------------------------------------- 6) 端到端：buildNoteHTML 也要干净 */
+/* 公式节点的定界符内侧内容（`$…$` / `$$…$$` 已由 Zotero 的 parseDOM 剥掉） */
+const innerTex = (body) => String(body).replace(/^\$+/, "").replace(/\$+$/, "");
 
-console.log("\n6) 端到端：buildNoteHTML 产出的整篇笔记里，公式正文同样不许有裸 `<`");
+/* --------------------------- 7) 真实事故③：单字母公式 `$b$` 吞掉后文（KaTeX parse error） */
+
+console.log("7) 单字母公式 `$b$` 不得把后面的散文与公式一起吞掉（真实事故③）");
+// 全库审计：8015 个公式节点里 123 个 KaTeX 解析失败，其中 121 个就是这个签名
+// （`$b$ 为块数）；Semantic Search $O(\\log n + k)$` 被咬进同一个公式节点，
+// KaTeX 报 `Can't use function '$' in math mode`）。
+const md7 = "树宽 $b$ 为块数）；Semantic Search $O(\\log n + k)$ 与查询复杂度相关。";
+const h7 = Z.renderMath(Z.mdToHTML(md7, 20000));
+check("`$b$` 单独成公式", /<span class="math">\$b\$<\/span>/.test(h7), h7);
+check("`$O(\\log n + k)$` 单独成公式",
+	/<span class="math">\$O\(\\log n \+ k\)\$<\/span>/.test(h7), h7);
+check("公式正文里没有多余的 `$`（KaTeX 会报 Can't use function \"$\"）",
+	mathBodies(h7).every((b) => innerTex(b).indexOf("$") < 0), JSON.stringify(mathBodies(h7)));
+check("中文散文没被吃进公式",
+	mathBodies(h7).every((b) => !/为块数|相关|Semantic/.test(b)), JSON.stringify(mathBodies(h7)));
+check("散文仍在正文里", /为块数）；Semantic Search/.test(h7), h7);
+check("数学节点正文里没有裸 `<`", rawAngleInMath(h7).length === 0, JSON.stringify(rawAngleInMath(h7)));
+
+/* --------------------------- 8) 模型写坏的 LaTeX 不做成节点（避免红色 parse error） */
+
+console.log("\n8) 模型写坏的 LaTeX 退化成文本，不做成 KaTeX 节点");
+const md8 = "梯度满足 $\\partial L/\\partial K_{ie}}=-2C[w_S]_i$ 这一式。";
+const h8 = Z.renderMath(Z.mdToHTML(md8, 20000));
+check("花括号多一个 `}` → 不产生 math 节点", !/class="math"/.test(h8), h8);
+check("坏公式的正文仍保留（不丢内容）", /\\partial L\/\\partial K_\{ie\}\}=/.test(h8), h8);
+
+const md8b = "残句 $a \\ 到这里结束。";
+const h8b = Z.renderMath(Z.mdToHTML(md8b, 20000));
+check("行尾孤立反斜杠 → 不产生 math 节点", !/class="math"/.test(h8b), h8b);
+
+const md8c = "合法公式不受影响：$\\frac{a}{b}$ 与 $\\begin{cases}x&1\\end{cases}$";
+const h8c = Z.renderMath(Z.mdToHTML(md8c, 20000));
+check("合法公式仍做成节点（守卫不误伤）",
+	(h8c.match(/<span class="math">/g) || []).length === 2, h8c);
+
+/* --------------------------------------------- 9) 金额之类不该被误判成公式 */
+
+console.log("\n9) 金额不误伤（`$5` … `$` 不成对/以空格收尾时不产生公式）");
+const md9 = "成本 $5 到 $10 之间，收益另计。";
+const h9 = Z.renderMath(Z.mdToHTML(md9, 20000));
+check("不产生 math 节点", !/class="math"/.test(h9), h9);
+check("原文完整保留", /成本 \$5 到 \$10 之间/.test(h9), h9);
+
+/* --------------------------------------------- 10) 端到端：buildNoteHTML 也要干净 */
+
+console.log("\n10) 端到端：buildNoteHTML 产出的整篇笔记里，公式正文同样不许有裸 `<`");
 const stubItem = {
 	id: 1, libraryID: 1, dateModified: "",
 	getField: (f) => (f === "archiveID" ? "arXiv:2601.18642" : (f === "title" ? "T" : "")),
@@ -206,6 +252,9 @@ check("buildNoteHTML 有产出", typeof note === "string" && note.length > 200,
 	typeof note);
 check("整篇笔记里公式正文没有裸 `<`", rawAngleInMath(note).length === 0,
 	JSON.stringify(rawAngleInMath(note).slice(0, 2)));
+check("整篇笔记里公式正文没有多余的 `$`",
+	(Array.from(note.matchAll(/<(?:span|pre) class="math">([\s\S]*?)<\/(?:span|pre)>/g)))
+		.every((m) => innerTex(m[1]).indexOf("$") < 0), note.slice(0, 200));
 check("整篇笔记里没有占位符字面量", !/@@ZIAN/.test(note));
 check("整篇笔记没有错位段落", !/<\/p><\/p>|<p><p>/.test(note));
 check("整篇笔记 pre / p / span / li 配对", balanced(note, ["pre", "p", "span", "li"]) === "",
