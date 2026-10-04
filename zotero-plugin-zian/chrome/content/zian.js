@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-10-02-fp24";
+const BUILD_TAG = "2026-10-04-fp25";
 
 var ZIAN = {
 	id: null,
@@ -3208,11 +3208,20 @@ var ZIAN = {
 	/**
 	 * HTML 实体还原（`escapeHTML` 的逆操作）。
 	 *
-	 * 为什么必须有：`renderMath` 是在**已转义过的 HTML** 上工作的，所以从里面取出来的
-	 * LaTeX 已经被转义（`>` → `&gt;`、`&` → `&amp;`）。而 **KaTeX 需要原始字符**——
-	 * 实测（note_probe.js）：`$\alpha > \beta$` 会被输出成 `<span class="math">$\alpha &gt; \beta$</span>`，
-	 * KaTeX 拿到 `&gt;` 会**静默失败**（不报错、不渲染）。
-	 * 数学里 `>` `<` `&` 极常见（不等式、`\&`、`\text{a & b}`），所以这不是边角情况。
+	 * 为什么必须：`renderMath` 是在**已转义过的 HTML** 上工作的，所以从里面取出来的
+	 * LaTeX 已经被转义（`>` → `&gt;`、`&` → `&amp;`）。要拿去给 KaTeX 与作判据的
+	 * 正则用，就得先是原始字符。
+	 *
+	 * ⚠️ 2026-10-04 更正一处**旧误解**：这里曾写着"实测（note_probe.js）KaTeX 拿到
+	 * `&gt;` 会静默失败"。那个依据只是 note_probe.js 对生成串做静态检查，**从没在
+	 * Zotero 里实测过**。按 Zotero 笔记编辑器的真实现（omni.ja → resource/note-editor/
+	 * editor.js）：`math_inline`/`math_display` 取公式用的是
+	 * `parseDOM.getContent = e.textContent`，DOM 会把实体解码回原始字符再交给 KaTeX——
+	 * 也就是说**实体转义是安全的**。
+	 * 而"为了避开这个假问题把 `<` 原样写回 HTML"恰恰是真的 bug：LaTeX 里的 `<T_{window}`
+	 * 会被浏览器当成标签起始，吃掉后面的 `</pre>`，让整篇笔记后文都落进那一条公式。
+	 * 所以现在的规矩是：**给 KaTeX 的用还原后的原文（内存里），写回 HTML 的必须转义。**
+	 *
 	 * 注意替换顺序：`&amp;` 必须最后处理，否则 `&amp;gt;` 会被二次还原成 `>`。
 	 */
 	unescapeHTML(s) {
@@ -3572,55 +3581,126 @@ var ZIAN = {
 			// 统一契约：**先 unescape 成纯文本**，全程按纯文本处理，各替换函数输出 HTML 片段，
 			// **最后只转义一次**。这样 `<sup>` / `<sub>` / `&frasl;` 不会被转义成 `&lt;sup&gt;`。
 			// （这里曾经在末尾多转义一次，把生成的标签全毁了 —— 见 note_probe.js 的回归断言。）
-			s = this.unescapeHTML(String(s));
-			s = s.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => this.mathInline(a, 0));
-			s = s.replace(/\$\$([\s\S]+?)\$\$/g, (m, a) => this.mathInline(a, 0));
-			s = s.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => this.mathInline(a, 0));
-			s = s.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) =>
-				(this.isMathLike(a) ? this.mathInline(a, 0) : this.escapeHTML(a)));
-			s = this.mathLoose(s);
-			return this.escapeMathHTML(s);
+			//
+			// 2026-10-04 改：`mathInline` 的产物**先抠成占位符**再统一转义。
+			// 旧写法在末尾对整个字符串又 escapeMathHTML 一次，把 mathInline 已经转义好的
+			// 正文二次转义（`&lt;` → `&amp;lt;`，`a<b` 这类公式会显示成 `&lt;`）。
+			// 现在：公式产物走占位符（不再被碰），只有"文本段里剩下的裸文本"被转义一次。
+			const frags = [];
+			const put = (frag) => {
+				frags.push(frag);
+				return "\u0002H" + (frags.length - 1) + "\u0002";
+			};
+			s = this.mapTextSegments(s, (seg) => {
+				let t = this.unescapeHTML(seg);
+				t = t.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => put(this.mathInline(a, 0)));
+				t = t.replace(/\$\$([\s\S]+?)\$\$/g, (m, a) => put(this.mathInline(a, 0)));
+				t = t.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => put(this.mathInline(a, 0)));
+				// 不像公式的 `$…$`（如 `$5 元`）：**原样留着**，交给下面的
+				// escapeMathHTML 统一转义。早先这里自己 escapeHTML 了一次，
+				// 于是又被 escapeMathHTML 转义第二次 → 笔记里显示成 `&lt;`（踩过）。
+				t = t.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) =>
+					((this.isMathLike(a) && a.indexOf("\u0002") < 0)
+						? put(this.mathInline(a, 0)) : m));
+				t = this.mathLoose(t);
+				t = this.escapeMathHTML(t);
+				return t.replace(/\u0002H(\d+)\u0002/g, (m, i) =>
+					(frags[Number(i)] === undefined ? m : frags[Number(i)]));
+			});
+			return s;
 		}
 
 		const keep = [];
 		const stash = (latex, block) => {
 			// 关键：KaTeX 要的是**原始** LaTeX，而这里的 latex 来自已转义的 HTML。
-			// 不还原的话，`\alpha > \beta` 会以 `\alpha &gt; \beta` 进入 KaTeX 并静默失败。
+			// 不还原的话，`\alpha > \beta` 会以 `\alpha &gt; \beta` 进入 KaTeX。
+			//
+			// 注意（2026-10-04 更正）：还原成原始字符**只在内存里**成立，写回 HTML 时
+			// 必须再转义一次（见下面套节点那段）。曾经认为"KaTeX 拿到 &gt; 会静默失败"，
+			// 依据是 note_probe.js 的静态串检查、并没有在 Zotero 里实测；按 editor.js 的
+			// `parseDOM.getContent = e.textContent`，实体在进 KaTeX 前就被 DOM 解码回原字符，
+			// 所以转义是安全的 —— 而不转义会让 LaTeX 里的 `<` 直接破坏笔记结构。
 			keep.push({ latex: this.unescapeHTML(String(latex)).trim(), block: !!block });
 			return "@@ZIANMATH" + (keep.length - 1) + "@@";
 		};
 
-		s = s.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => stash(a, true));
-		s = s.replace(/\$\$([\s\S]{1,400}?)\$\$/g, (m, a) => stash(a, true));
-		s = s.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => stash(a, false));
-		s = s.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) => (this.isMathLike(a) ? stash(a, false) : m));
+		// 公式定界符只在**同一个文本段内**匹配（不跨标签、不跨块级公式占位符）。
+		// 旧写法把正则跑在整段 HTML 上，`[\s\S]{0,200}?` 能跨过 `</p>`、`<pre>`、`@@ZIANMATHn@@`：
+		// summary 里一个漏写的 `$` 就足以让「`</p>@@ZIANMATH0@@<p>`」整段被吃进公式，
+		// 结果是公式变成一句中文、真公式被顶掉、占位符字面量留在笔记里（8 篇笔记中招）。
+		s = this.mapTextSegments(s, (seg) => {
+			let t = seg.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => stash(a, true));
+			t = t.replace(/\$\$([\s\S]{1,400}?)\$\$/g, (m, a) => stash(a, true));
+			t = t.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => stash(a, false));
+			t = t.replace(/\$([^\s$][\s\S]{0,200}?[^\s$])\$/g, (m, a) =>
+				((this.isMathLike(a) && a.indexOf("@@ZIAN") < 0) ? stash(a, false) : m));
+			// 没有定界符的裸 LaTeX 仍然收敛一下，免得满屏反斜杠
+			return this.mathLoose(t);
+		});
 
-		// 没有定界符的裸 LaTeX 仍然收敛一下，免得满屏反斜杠
-		s = this.mathLoose(s);
-
+		// 套成 KaTeX 节点。LaTeX 一律**转义后**写进 HTML：
+		// 不转义时 `|\tau_i-\tau_k|<T_{window}` 里的 `<T` 会被浏览器当成标签起始，
+		// 把紧跟其后的 `</pre>` 一起吃成一个伪元素 —— 那个 pre.math 从此不闭合，
+		// 整篇笔记剩下的内容全落进这一条公式（实测 41 篇中招，FadeMem 那篇第 5–8 节全没了）。
 		s = s.replace(/@@ZIANMATH(\d+)@@/g, (m, i) => {
 			const k = keep[Number(i)];
 			if (!k || !k.latex) {
 				return m;
 			}
+			const tex = this.escapeHTML(k.latex);
 			return k.block
-				? '<pre class="math">$$' + k.latex + '$$</pre>'
-				: '<span class="math">$' + k.latex + '$</span>';
+				? '<pre class="math">$$' + tex + '$$</pre>'
+				: '<span class="math">$' + tex + '$</span>';
 		});
 
-		// pre.math 是块级节点，不能待在 <p> 里：把段落切开
-		s = s.replace(/<p>([\s\S]*?)<pre class="math">([\s\S]*?)<\/pre>([\s\S]*?)<\/p>/g, (m, a, b, c) => {
-			let out = "";
-			if (a.trim()) {
-				out += "<p>" + a + "</p>";
+		// pre.math 是块级节点，不能待在 <p> 里：只把**真的被段落包住**的摘出来
+		s = this.splitBlockMathFromParagraphs(s);
+		return s;
+	},
+
+	/**
+	 * 把 HTML 切成 [文本, 标签, 文本, 标签, …]，只把 fn 作用在**文本段**上。
+	 *
+	 * 为什么需要（2026-10-04，两起真实事故的共同根因）：公式定界符原本在整段 HTML 上做
+	 * 正则替换，而 `[\s\S]` 把标签、块级公式占位符也当成普通字符，于是"公式"可以横跨
+	 * `</p>` 与 `@@ZIANMATHn@@`，把一段结构吃进公式里。按标签切开之后，匹配范围天然被
+	 * 限制在"同一个元素的同一段文本"内 —— 跨块匹配从结构上不可能发生。
+	 *
+	 * 前提：入参是**已经转义过的 HTML**（mdToHTML 的输出满足；正文里的 `<` 都是 `&lt;`），
+	 * 所以 `<…>` 只可能是我们自己生成的标签。
+	 */
+	mapTextSegments(html, fn) {
+		return String(html == null ? "" : html)
+			.split(/(<[^>]*>)/)
+			.map((part, i) => (i % 2 ? part : fn(part)))
+			.join("");
+	},
+
+	/**
+	 * 把**被 `<p>` 包住**的块级公式摘出来成独立块（PM 的 paragraph 只收行内节点）。
+	 *
+	 * 旧实现是一条 `<p>([\s\S]*?)<pre class="math">([\s\S]*?)<\/pre>([\s\S]*?)<\/p>`：
+	 * 三处 `[\s\S]*?` 会把**前一段的 `</p>`** 吃进第一组、把**后一段的 `<p>`** 吃进第三组，
+	 * 然后各自再补一层标签 —— 于是每出现一次块级公式就多吐一对 `</p></p>` / `<p><p>`，
+	 * 段落边界整体错位（实测 167 篇笔记带着这个痕迹）。现在严格按 `<p>…</p>` 配对，
+	 * 段内再按公式块切分，一个标签都不会多出。
+	 */
+	splitBlockMathFromParagraphs(html) {
+		return String(html == null ? "" : html).replace(/<p>([\s\S]*?)<\/p>/g, (whole, inner) => {
+			if (inner.indexOf('<pre class="math">') < 0) {
+				return whole;   // 常态：段落里没有块级公式，原样返回
 			}
-			out += '<pre class="math">' + b + "</pre>";
-			if (c.trim()) {
-				out += "<p>" + c + "</p>";
+			const parts = inner.split(/(<pre class="math">[\s\S]*?<\/pre>)/);
+			let out = "";
+			for (let i = 0; i < parts.length; i += 1) {
+				const piece = parts[i];
+				if (!piece) {
+					continue;
+				}
+				out += (i % 2) ? piece : ("<p>" + piece + "</p>");
 			}
 			return out;
 		});
-		return s;
 	},
 
 	/** 判断一段文本是否像 LaTeX（用于区分 $5 元 与 $x^2$） */

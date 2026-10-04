@@ -1,7 +1,15 @@
 /*
  * 验证笔记生成里的两个问题（调研报告指出的）：
  *   1) 是否缺少 div[data-schema-version] 容器（缺了未来 Zotero 会把笔记当只读打开）
- *   2) 公式内容是否被 HTML 实体转义（&gt; / &amp;），导致 KaTeX 静默失败
+ *   2) 公式里的 `<` 是否被转义 —— **不转义会破坏笔记结构**：
+ *      `|\tau_i-\tau_k|<T_{window}` 里的 `<T` 会被浏览器当成标签起始，把紧跟的
+ *      `</pre>` 一起吃成伪元素，那个 pre.math 从此不闭合，整篇笔记剩下的内容
+ *      全落进这一条公式（实测 41 篇中招）。
+ *
+ * ⚠️ 2026-10-04 更正：本文件原来断言的是**反过来**的（"公式内不许有 HTML 实体，
+ * 否则 KaTeX 静默失败"）。那个前提没有在 Zotero 里实测过，且与 Zotero 的实现相悖：
+ * 笔记编辑器的 math 节点用 `parseDOM.getContent = e.textContent` 取公式，DOM 会把
+ * 实体解码回原始字符再交给 KaTeX —— 所以**必须转义**，KaTeX 照样拿到 `<` / `>`。
  *
  * 用法：node note_probe.js
  */
@@ -67,11 +75,21 @@ for (const mode of mathModes) {
 	for (const m of html.matchAll(/<(span|pre) class="math">([\s\S]*?)<\/\1>/g)) {
 		console.log("   <" + m[1] + ' class="math">' + m[2] + "</" + m[1] + ">");
 	}
-	// 检查实体
+	// 检查①：公式正文里**不许出现裸 `<`**（浏览器会把它当标签起始，吃掉 `</pre>`，
+	//         那个公式块从此不闭合 → 后文全被吞进公式）。
+	// 检查②：给 KaTeX 的原文必须能通过实体还原（模拟 Zotero 的 e.textContent）拿回来。
 	const mathParts = Array.from(html.matchAll(/<(span|pre) class="math">([\s\S]*?)<\/\1>/g)).map((m) => m[2]);
-	const bad = mathParts.filter((p) => /&(gt|lt|amp|quot|#\d+);/.test(p));
-	if (bad.length) {
-		note("mathMode=" + mode + "：公式内容含 HTML 实体（KaTeX 会静默失败）：" + JSON.stringify(bad));
+	const rawAngle = mathParts.filter((p) => p.indexOf("<") >= 0);
+	if (rawAngle.length) {
+		note("mathMode=" + mode + "：公式正文里有裸 `<`（浏览器会当标签，笔记结构会被破坏）："
+			+ JSON.stringify(rawAngle));
+	}
+	for (const p of mathParts) {
+		const back = Z.unescapeHTML(p).replace(/^\$+|\$+$/g, "");
+		if (back.indexOf("\\") < 0 && back.indexOf("^") < 0 && back.indexOf("_") < 0
+			&& !/[<>&]/.test(back)) {
+			note("mathMode=" + mode + "：实体还原后拿不到原始 LaTeX：" + JSON.stringify(p));
+		}
 	}
 	if (!mathParts.length && mode === "native") {
 		note("mathMode=native：没有生成任何 math 节点（公式可能被当成普通文本）");
@@ -83,6 +101,9 @@ for (const mode of mathModes) {
 		console.log("   text 模式生成的上下标节点数:", supCount);
 		if (/&amp;(sup|sub)&amp;/.test(html)) {
 			note("mathMode=text：出现双重转义标签（&amp;sup&amp;）");
+		}
+		if (/&amp;(lt|gt|amp|frasl);/.test(html)) {
+			note("mathMode=text：出现双重转义（&amp;lt; / &amp;gt; / &amp;frasl;）");
 		}
 	}
 
@@ -135,10 +156,14 @@ const checks = [
 	["含 div[data-schema-version]", /data-schema-version/.test(html3)],
 	["含 class=\"math\" 节点", /class="math"/.test(html3)],
 	["含 <!-- zian-note-v --> 标记", /zian-note-v/.test(html3)],
-	["公式内无 HTML 实体（KaTeX 前置条件）",
+	// 2026-10-04 反转：公式正文里**必须没有裸 `<`**（有就会被浏览器当标签 → 吞掉后文）
+	["公式正文里没有裸 `<`",
 		!Array.from(html3.matchAll(/<(span|pre) class="math">([\s\S]*?)<\/\1>/g))
-			.some((m) => /&(gt|lt|amp|quot);/.test(m[2]))],
+			.some((m) => m[2].indexOf("<") >= 0)],
+	["公式里的 `<` 已被转义成 &lt;", /&lt;/.test(html3)],
 	["markdown 结构标签未被转义（无 &lt;h", !/&lt;h\d/.test(html3)],
+	["没有占位符字面量 @@ZIAN…@@ 泄漏", !/@@ZIAN/.test(html3)],
+	["没有错位段落 </p></p> / <p><p>", !/<\/p><\/p>|<p><p>/.test(html3)],
 ];
 for (const [label, ok] of checks) {
 	console.log("   " + (ok ? "✓" : "✗") + " " + label);
@@ -148,9 +173,9 @@ for (const [label, ok] of checks) {
 }
 const mathInNote = Array.from(html3.matchAll(/<(span|pre) class="math">([\s\S]*?)<\/\1>/g)).map((m) => m[2]);
 console.log("   笔记里的公式片段:", JSON.stringify(mathInNote.slice(0, 4)));
-const badInNote = mathInNote.filter((p) => /&(gt|lt|amp|quot);/.test(p));
+const badInNote = mathInNote.filter((p) => p.indexOf("<") >= 0);
 if (badInNote.length) {
-	note("笔记里的公式含 HTML 实体：" + JSON.stringify(badInNote));
+	note("笔记里的公式正文含裸 `<`（会破坏 HTML 结构）：" + JSON.stringify(badInNote));
 }
 
 console.log("");
