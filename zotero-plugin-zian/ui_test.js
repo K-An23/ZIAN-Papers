@@ -933,6 +933,61 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 	check("ZIANUI.install 进入时就记日志（能分辨「没被调用」与「调用后失败」）",
 		/ZIANUI\.install 进入/.test(uiSrc));
 
+	/* ------------------- 11b. 退出收尾：APP_SHUTDOWN 不许早退（2026-10-05 事故） */
+
+	console.log("\n11b) 退出收尾：shutdown 不许因 APP_SHUTDOWN 早退（否则 Zotero 被强杀）");
+	/*
+	 * 事故经过（用户报"关 Zotero 后会冒出一个空白小窗口、要等几十秒才退"，另一个 agent 二分定位，
+	 * 我这边用 %TEMP%\zotero_debugtext.log 核实）：bootstrap.js 的 shutdown() 第一句是
+	 *   if (reason === APP_SHUTDOWN) return;
+	 * Zotero 正常退出时传进来的 reason 正是 APP_SHUTDOWN ⇒ 定时器不清、自有库连接不关：
+	 *   · `[zian] watchdog 出错: ... getMainWindow() is null`（一次退出 20 条）
+	 *   · `"zian-store.sqlite#0: waiting for shutdown" ... "isCloseRequested":false`
+	 *   · `FATAL ERROR: AsyncShutdown timeout in profile-before-change`
+	 *   · `###!!! ABORT: file resource://gre/modules/Sqlite.sys.mjs:400`
+	 * ⇒ 关一次 Zotero 44~92 秒，而且是被强制中止的；期间还会冒出一个渲染不出来的空白对话框。
+	 * 下面几条把"清理不受 reason 影响"钉死。
+	 */
+	check("shutdown 里没有 `reason === APP_SHUTDOWN` 就直接 return",
+		!/if\s*\(\s*reason\s*===\s*APP_SHUTDOWN\s*\)\s*\{?\s*return/.test(bootCode));
+	check("退出收尾函数存在：清定时器 + 关自有库连接",
+		/function zianCleanup\(/.test(bootCode)
+		&& /Zotero\.ZIAN\.shutdown\(\)/.test(bootCode)
+		&& /\.close\(\)/.test(bootCode));
+	// 第二个坑（同一事故里当场踩到）：bootstrap 的作用域里没有 ZIANStore 这个名字，
+	// `typeof ZIANStore !== "undefined"` 永远为 false ⇒ 关库代码从来没执行过。
+	// 取法必须经 ctx（与 ZIANUI 同一个道理），裸引用一律钉死。
+	// 先连字符串字面量一起抹掉再查 —— 否则日志文案 "ZIANStore.close() started" 会被当成裸引用误伤。
+	const bootNoStr = bootCode
+		.replace(/`(?:[^`\\]|\\.)*`/g, "``")
+		.replace(/"(?:[^"\\]|\\.)*"/g, '""')
+		.replace(/'(?:[^'\\]|\\.)*'/g, "''");
+	check("自有库实例经 ZIAN_CTX.ZIANStore 取（不是裸 ZIANStore 引用）",
+		/ZIAN_CTX\.ZIANStore/.test(bootCode));
+	check("bootstrap 里没有裸 ZIANStore.<成员> 调用（代码，不含字符串）",
+		((bootNoStr.match(/(?<![\w.$])ZIANStore\s*\./g) || []).length === 0),
+		JSON.stringify(bootNoStr.match(/(?<![\w.$])ZIANStore\s*\./g) || []));
+	check("bootstrap 里没有 `typeof ZIANStore !== ...` 这种永远为假的静默跳过",
+		!/typeof\s+ZIANStore\s*!==/.test(bootNoStr));
+	check("拿不到 ZIANStore 时要明确记进诊断（不许静默跳过）",
+		/没拿到 ZIANStore/.test(bootCode));
+	check("shutdown() **无条件**调用收尾（不受 isAppShutdown 分支影响）",
+		/zianCleanup\(isAppShutdown/.test(bootCode));
+	check("UI 拆卸仍只在非 APP_SHUTDOWN 时做",
+		/if\s*\(!isAppShutdown\)/.test(bootCode));
+	check("quit-application 上也挂了收尾（早于 profile-before-change）",
+		/addObserver\(zianOnQuitApplication,\s*"quit-application"\)/.test(bootCode));
+	check("收尾只跑一次（有幂等闸）", /zianCleanedUp/.test(bootCode));
+	check("收尾写了可核对的日志", /退出收尾（/.test(bootCode));
+	{
+		// watchdog 不能再硬取主窗口：退出路径上 `Zotero.getMainWindow()` 返回 null，
+		// 硬取 `.document` 会每 3 秒抛一条 TypeError，把真正的退出问题淹掉。
+		const zianSrc = fs.readFileSync(path.join(__dirname, "chrome", "content", "zian.js"), "utf8");
+		check("watchdog 取主窗口前判空（退出路径不再刷 TypeError）",
+			/const w = Zotero\.getMainWindow\(\);/.test(zianSrc) && /\n\s*if \(!w\) \{/.test(zianSrc),
+			(zianSrc.match(/Zotero\.getMainWindow\(\)\.document/g) || []).join(","));
+	}
+
 
 	console.log("\n12) 设置窗口：提示词与并行数可配置（源码级契约）");
 	{

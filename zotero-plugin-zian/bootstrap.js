@@ -24,6 +24,117 @@ var ZIAN_ROOT_URI;
  */
 var ZIAN_CTX;
 var ZIAN_UI;
+var zianCleanedUp = false;
+var zianObserverAdded = false;
+
+/**
+ * 应用退出时的收尾 —— **任何 reason 下都必须跑**。
+ *
+ * 2026-10-05 的事故（用户报"关 Zotero 后会冒出一个空白小窗口、要等几十秒才退"）：
+ * `shutdown()` 里原本有一句 `if (reason === APP_SHUTDOWN) return;`，让插件在
+ * "用户关 Zotero"这条路径上**什么都不做**。后果不是"少清一点"，而是 **Zotero 被强杀**：
+ *
+ *   1. 两个定时器继续跑（watchdog 每 3 秒、集合索引）：主窗口已销毁，回调里
+ *      `Zotero.getMainWindow().document` 抛 TypeError —— 实测一次退出 20 条
+ *      `[zian] watchdog 出错: ... getMainWindow() is null`。
+ *   2. `zian-store.sqlite` 连接没关。Gecko 的 Sqlite shutdown blocker 在
+ *      `profile-before-change` 阶段死等它：
+ *      `WARNING: ... "zian-store.sqlite#0: waiting for shutdown" ... "isCloseRequested":false`
+ *      等不到就 `FATAL ERROR: AsyncShutdown timeout in profile-before-change`
+ *      → `###!!! ABORT: file resource://gre/modules/Sqlite.sys.mjs:400`
+ *      ⇒ 关一次 Zotero 要 44~92 秒，而且是被强制中止的（不是正常退出）。
+ *   3. 这段又被拖长的时间里，Zotero 自己的同步 streamer 重连读凭据、撞上已关的登录库，
+ *      调 `Services.prompt.alert()` 报错；可主窗口已经销毁 ⇒ 对话框建出来但渲染不出来，
+ *      就是那个**空白小窗口**（日志里 `nsIWindowWatcher.openWindow` 失败 0x8046001e）。
+ *
+ * 所以现在的规矩：**定时器与数据库连接在退出路径上无条件收尾**。
+ * UI 拆卸仍只在"非 APP_SHUTDOWN"时做——那时窗口还在；应用退出时窗口已经没了。
+ *
+ * 为什么还要在 `quit-application` 单独挂一次：那个阶段早于 `profile-before-change`，
+ * 而 Gecko 的 blocker 是在后者等所有连接关闭。`ZIANStore.close()` 是异步的
+ * （`await closeDatabase()`），**发起得早**才来得及在 blocker 超时前真正关掉。
+ * 两个入口都走这个函数，内部有 `zianCleanedUp` 保证只跑一次。
+ */
+function zianCleanup(reasonLabel) {
+	if (zianCleanedUp) {
+		return;
+	}
+	zianCleanedUp = true;
+	var notes = [];
+	try {
+		if (Zotero.ZIAN && typeof Zotero.ZIAN.shutdown === "function") {
+			Zotero.ZIAN.shutdown();
+			notes.push("ZIAN.shutdown() ok");
+		}
+	}
+	catch (e) {
+		notes.push("ZIAN.shutdown() failed: " + ((e && e.message) ? e.message : e));
+	}
+	try {
+		/*
+		 * 自有库连接必须**经 ctx** 取到 ZIANStore。
+		 *
+		 * ⚠️ 这里是第二个坑，2026-10-05 当场踩到：bootstrap 自己的作用域里**没有**
+		 * `ZIANStore` 这个名字（插件脚本是 `loadSubScript(..., ctx)` 载进 ctx 的，见
+		 * 文件顶部 ZIAN_CTX 的注释）。老代码写的是
+		 *     if (typeof ZIANStore !== "undefined" && ZIANStore && ZIANStore.close)
+		 * 对未声明标识符 typeof 不抛错、永远返回 "undefined" ⇒ 这个 if **永远不成立**，
+		 * 所谓"关掉自有库连接"从来没执行过（日志里 `"isCloseRequested":false` 就是铁证）。
+		 * 我第一版修法沿用了同样写法，结果修前 67.1 s / 修后 68.8 s，一模一样 ——
+		 * 定时器清了、连接照样没关，blocker 照样超时。
+		 */
+		var store = null;
+		try {
+			if (ZIAN_CTX && ZIAN_CTX.ZIANStore) {
+				store = ZIAN_CTX.ZIANStore;
+			}
+		}
+		catch (e) {}
+		if (!store) {
+			try {
+				if (Zotero.ZIAN && Zotero.ZIAN.store) {
+					store = Zotero.ZIAN.store;
+				}
+			}
+			catch (e) {}
+		}
+		if (store && store.close) {
+			// 不 await：bootstrap 的 shutdown 是同步契约。但必须**发起**
+			// —— 发起后连接进入 isCloseRequested，blocker 才等得到结果。
+			Promise.resolve()
+				.then(function () { return store.close(); })
+				.catch(function (e) {
+					try { Zotero.debug("[zian] store close failed: " + e); } catch (_) {}
+				});
+			notes.push("ZIANStore.close() started");
+		}
+		else {
+			notes.push("**没拿到 ZIANStore，自有库连接未关**");
+		}
+	}
+	catch (e) {
+		notes.push("ZIANStore.close() failed: " + ((e && e.message) ? e.message : e));
+	}
+	// 收尾要留痕：退出路径上 Zotero 控制台不一定开了，落进 zian-diag.json 才查得到。
+	// 注意 ZIAN.d() 自己会加 "[zian] " 前缀，所以这里不要再带一个。
+	try {
+		if (Zotero.ZIAN && typeof Zotero.ZIAN.d === "function") {
+			Zotero.ZIAN.d("退出收尾（" + reasonLabel + "）：" + notes.join("; "));
+			if (typeof Zotero.ZIAN.flushDiag === "function") {
+				Zotero.ZIAN.flushDiag();
+			}
+		}
+	}
+	catch (_) {}
+	try {
+		Zotero.debug("[zian] 退出收尾（" + reasonLabel + "）：" + notes.join("; "));
+	}
+	catch (_) {}
+}
+
+function zianOnQuitApplication() {
+	zianCleanup("quit-application");
+}
 
 
 function install(data, reason) {}
@@ -175,6 +286,19 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 		ctx.ZIAN.startup();
 		lines.push("zian.startup() done; paneID=" + Zotero.ZIAN.paneID);
 
+		// 退出收尾挂到 quit-application（早于 profile-before-change，见 zianCleanup 的注释）。
+		// startup() 可能被多次调用（升级/重新启用），所以只挂一次。
+		if (!zianObserverAdded) {
+			try {
+				Services.obs.addObserver(zianOnQuitApplication, "quit-application");
+				zianObserverAdded = true;
+				lines.push("quit-application 退出收尾已挂上");
+			}
+			catch (e) {
+				lines.push("挂 quit-application 收尾失败: " + ((e && e.message) ? e.message : e));
+			}
+		}
+
 		try {
 			for (let win of Zotero.getMainWindows()) {
 				Zotero.ZIAN.injectFTL(win);
@@ -210,41 +334,48 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 }
 
 function shutdown({ id, version, resourceURI, rootURI }, reason) {
-	if (reason === APP_SHUTDOWN) {
-		return;
-	}
+	/*
+	 * ⚠️ 这里**不能**因为 `reason === APP_SHUTDOWN` 就早退（2026-10-05 的事故根因，
+	 * 详见 zianCleanup 的注释）：那样定时器不停、自有库连接不关，Gecko 的 Sqlite
+	 * blocker 等不到连接关闭 → AsyncShutdown timeout → ABORT，关一次 Zotero 拖
+	 * 44~92 秒并被强杀，中间还会冒出一个渲染不出来的空白对话框。
+	 */
+	var isAppShutdown = (reason === APP_SHUTDOWN);
 
-	// 先把插进主窗口的界面拆掉（横栏按钮、进度条、主题视图容器）：
-	// 插件的脚本一卸载，这些元素上的事件监听就指向已经不存在的对象 → 点一下就报错
-	try {
-		if (ZIAN_UI && Zotero.ZIAN) {
-			for (let win of Zotero.getMainWindows()) {
-				ZIAN_UI.uninstall(Zotero.ZIAN, win);
+	// UI 拆卸只在"窗口还在"的时候做（禁用/卸载/升级）；应用退出时窗口已经销毁了。
+	if (!isAppShutdown) {
+		// 先把插进主窗口的界面拆掉（横栏按钮、进度条、主题视图容器）：
+		// 插件的脚本一卸载，这些元素上的事件监听就指向已经不存在的对象 → 点一下就报错
+		try {
+			if (ZIAN_UI && Zotero.ZIAN) {
+				for (let win of Zotero.getMainWindows()) {
+					ZIAN_UI.uninstall(Zotero.ZIAN, win);
+				}
 			}
 		}
+		catch (e) {}
 	}
-	catch (e) {}
 
-	try {
-		if (Zotero.ZIAN) {
-			Zotero.ZIAN.shutdown();
-			Zotero.ZIAN = undefined;
-		}
-	}
-	catch (e) {
+	// **无条件**收尾：清定时器 + 关自有库连接（内部保证只跑一次）
+	zianCleanup(isAppShutdown ? "APP_SHUTDOWN" : "shutdown");
+
+	if (!isAppShutdown) {
 		try {
-			Zotero.debug("[zian] shutdown error: " + e);
+			if (Zotero.ZIAN) {
+				Zotero.ZIAN = undefined;
+			}
 		}
-		catch (_) {}
+		catch (e) {}
 	}
 
-	// 关掉自有库连接（不 await：shutdown 是同步契约，连接也会随进程结束释放）
-	try {
-		if (typeof ZIANStore !== "undefined" && ZIANStore && ZIANStore.close) {
-			ZIANStore.close();
+	// 观察者要摘掉：禁用/卸载后 quit-application 上不该还留着我们的回调
+	if (zianObserverAdded) {
+		try {
+			Services.obs.removeObserver(zianOnQuitApplication, "quit-application");
 		}
+		catch (e) {}
+		zianObserverAdded = false;
 	}
-	catch (e) {}
 
 	try {
 		if (chromeHandle) {

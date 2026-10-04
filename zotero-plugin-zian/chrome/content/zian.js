@@ -149,7 +149,7 @@ const STALE_PREFS = [
  *   2. 把"通过 rootURI 读到的 zian.js 到底有多少字符/多少字节/哈希多少"记下来 ——
  *      与 XPI 里的实际内容对比，就能判断 Zotero 是不是在拿缓存里的旧脚本喂给我们。
  */
-const BUILD_TAG = "2026-10-04-fp27";
+const BUILD_TAG = "2026-10-05-fp30";
 
 var ZIAN = {
 	id: null,
@@ -969,7 +969,15 @@ var ZIAN = {
 					return;
 				}
 				this.container = null;
-				const t = this.ensureContainer({ doc: Zotero.getMainWindow().document });
+				// 主窗口可能已经没了（正在退出 Zotero、或正在重建窗口）：
+				// `Zotero.getMainWindow()` 这时返回 null，硬取 `.document` 会每 3 秒抛一条
+				// TypeError。2026-10-05 排查"关 Zotero 要等几十秒"时，一次退出刷了 20 条
+				// 这种报错，把真正的退出问题（AsyncShutdown timeout）淹了。静默跳过。
+				const w = Zotero.getMainWindow();
+				if (!w) {
+					return;
+				}
+				const t = this.ensureContainer({ doc: w.document });
 				// 首次失联记一条（带重建结果），持续失联则静默
 				if (!wasLost) {
 					wasLost = true;

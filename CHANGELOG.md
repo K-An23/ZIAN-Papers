@@ -1,5 +1,90 @@
 # 变更记录
 
+## 2026-10-05: Zotero 插件 v0.23.15 —— 关 Zotero 要等几十秒、还冒出一个空白小窗口：**退出收尾从来没跑**
+
+用户报：关闭 Zotero 后会弹出一个小窗口、几秒后才消失，退出明显变慢；怀疑是插件或 `updater.exe`。
+排查过程中一度排除过本插件（只做了静态代码审查："插件里没有多余的建窗调用"），**那个结论是错的**，
+后来用二分对照实测推翻 —— 因果关系不在"谁建窗"，在"**谁的清理没跑完**"。
+
+### 症状与实测（二分对照）
+
+| 轮次 | 实际启用的插件 | 空白窗口 | 退出耗时 |
+|---|---|---|---|
+| R1 | zian-papers + Zotero GPT | 2 个 | 44 s |
+| R2 | **只有 zian-papers** | **2 个** | 50 s |
+| R3 | 一个都没有（安全模式） | **0 个** | 1 s |
+
+R2 与 R3 的唯一差别就是本插件。我这边复核的裸证据（`%TEMP%\zotero_debugtext.log`，703 KB）：
+
+- `WARNING: ... "zian-store.sqlite#0: waiting for shutdown" ... "isCloseRequested":false`（4 次）
+- `FATAL ERROR: AsyncShutdown timeout in profile-before-change` → `###!!! ABORT: file resource://gre/modules/Sqlite.sys.mjs:400`
+- `[zian] watchdog 出错: TypeError: can't access property "document", Zotero.getMainWindow() is null`（20 次）
+
+⇒ **Zotero 不是正常退出，是被 Gecko 强制中止**（本机复测：`67.1 s` + `WerFault.exe` 崩溃上报）。
+
+### 根因（两层，第二层是我第一版修法踩的新坑）
+
+**第一层：`bootstrap.js:212` 的早退。**
+```js
+function shutdown({ id, version, resourceURI, rootURI }, reason) {
+	if (reason === APP_SHUTDOWN) { return; }   // ← Zotero 正常退出传的就是 APP_SHUTDOWN
+```
+于是用户关 Zotero 时插件什么都不做：两个定时器继续跑（watchdog 每 3 秒调
+`Zotero.getMainWindow().document`，主窗口已销毁 ⇒ 每 3 秒一条 TypeError）、
+`zian-store.sqlite` 连接不关。Gecko 的 Sqlite shutdown blocker 在 `profile-before-change`
+阶段死等所有连接关闭，等不到就超时 → **ABORT 整个进程**（44~92 秒）。旧注释里
+"连接也会随进程结束释放"是错误假设：Gecko 不等进程结束，它先超时强杀。
+
+**那个空白小窗口**是 Zotero 自己的错误框渲染不出来：退出被拖长后，同步 streamer 重连读凭据
+撞上已关的登录库 → `Services.prompt.alert()`；可主窗口已经销毁 ⇒
+`nsIWindowWatcher.openWindow` 失败（0x8046001e），对话框建出来但没内容。安全模式没加载插件、
+1 秒就退完，streamer 来不及报错，所以不出现。
+
+**第二层（我第一版修法为什么无效，v0.23.13）：**沿用老代码那句
+`if (typeof ZIANStore !== "undefined" && ZIANStore && ZIANStore.close)`。
+bootstrap 自己的作用域里**根本没有 `ZIANStore` 这个名字**（插件脚本是
+`loadSubScript(..., ctx)` 载进 ctx 的）——对未声明标识符 `typeof` 不抛错、永远返回
+`"undefined"` ⇒ 这个 if 永远不成立，**所谓"关掉自有库连接"从来没执行过**。
+实测：修前 `67.1 s` / 修后 `68.8 s`，一模一样（定时器清了、连接照样没关）。
+第二版改走 `ZIAN_CTX.ZIANStore`。
+
+### 修法
+
+- 新增 `zianCleanup(reason)`：**无条件**清定时器（`ZIAN.shutdown()`）+ **发起**关自有库连接
+  （`ZIANStore.close()` 是异步的；不 await，但必须发起，发起后连接才进入 `isCloseRequested`）。
+  取实例统一走 `ZIAN_CTX.ZIANStore`（拿不到就把"没拿到 ZIANStore"写进诊断，不许静默跳过）。
+- 两个入口：`quit-application` 观察者（**早于** `profile-before-change`，让关库尽早发起）
+  + `shutdown()`（不再对 `APP_SHUTDOWN` 早退）。内部 `zianCleanedUp` 闸保证只跑一次。
+- UI 拆卸仍只在"非 APP_SHUTDOWN"时做（那时窗口还在）。
+- `zian.js` 的 watchdog：取主窗口前判空（`Zotero.getMainWindow()` 可能返回 null），
+  不再每 3 秒刷 TypeError 把真正的退出问题淹掉。
+- 收尾结果写进 `zian-diag.json`（退出路径上控制台不一定开着，落盘才查得到）。
+
+### 验证（同机同法，调用 `CloseMainWindow` + 逐 150 ms 监控进程）
+
+| | 修前 0.23.12 | 修后 0.23.15 |
+|---|---|---|
+| 退出耗时 | **67.1 s** | **1.0 s** |
+| `WerFault.exe` 崩溃上报 | 出现 | 无 |
+| `zian-store.sqlite#0: waiting for shutdown` | 4 次 | **0** |
+| `FATAL ERROR: AsyncShutdown timeout` / `###!!! ABORT` | 有 | **0** |
+| `[zian] watchdog 出错` | 20 次 | **0** |
+| 调试日志里的收尾行 | 无 | `[zian] 退出收尾（quit-application）：ZIAN.shutdown() ok; ZIANStore.close() started` |
+
+（0.23.14 与 0.23.15 各测一次，均为 1.0~1.1 s；0.23.15 只改了一处日志前缀重复，
+仍重新装机复测，避免"验证的构建与提交的源码不一致"。）
+
+`ui_test.js` 新增第 11b 节（9 条源码级断言）：不许 `APP_SHUTDOWN` 早退、收尾必须无条件调用、
+UI 拆卸仍受 `isAppShutdown` 约束、`quit-application` 必须挂上、幂等闸、**不许裸引用 `ZIANStore`**、
+不许 `typeof ZIANStore !== ...`、拿不到要记诊断、watchdog 判空。
+ui_test 160 → **172**，其余测试全绿。
+
+### 遗留（本次不处理）
+
+那条 Alert 的正文是实打实的：「Zotero 无法访问您的登录信息，可能是由于 Zotero 的登录数据库已损坏」。
+关机时刻读不到凭据很可能只是时序问题；但若平时同步也报这个，就是 `logins.json` / `key4.db`
+真有问题，值得单独查。
+
 ## 2026-10-04: Zotero 插件 v0.23.12 —— 书目字段改读**条目自身**，不再依赖推送清单与 arxiv.db
 
 用户指示：「插件直接读条目自己的就可以了，不需要依赖 workbuddy 推送的结果以及 arxiv.db」。
