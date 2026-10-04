@@ -37,6 +37,9 @@ function Zotero-Alive {
 }
 
 Write-Host "[refresh] waiting for Zotero to exit (timeout $TimeoutSec s)..."
+# 0.5 s polling (was 3 s): a manual "quit + instantly reopen" leaves a gap shorter than
+# 3 s, so the old loop never saw Zotero gone and the install silently never happened
+# (hit for real on 2026-10-04: user restarted, status file kept saying 0.23.9).
 $deadline = (Get-Date).AddSeconds($TimeoutSec)
 $waited = 0
 while (Zotero-Alive) {
@@ -45,16 +48,38 @@ while (Zotero-Alive) {
         Write-Status @{ state = 'timeout'; at = (Get-Date).ToString('s') }
         exit 3
     }
-    Start-Sleep -Seconds 3
-    $waited += 3
-    if ($waited % 60 -eq 0) { Write-Host "[refresh] waited $waited s..." }
+    Start-Sleep -Milliseconds 500
+    $waited += 0.5
+    if (($waited % 60) -lt 0.5) { Write-Host "[refresh] waited $([int]$waited) s..." }
 }
 Write-Host "[refresh] Zotero exited."
-Start-Sleep -Seconds 6
+# settle: Zotero flushes prefs.js right at shutdown; give it a moment before rewriting it
+Start-Sleep -Seconds 3
 if (Zotero-Alive) {
     Write-Host "[refresh] Zotero came back; aborting."
     Write-Status @{ state = 'abort_relaunched'; at = (Get-Date).ToString('s') }
     exit 4
+}
+
+# ---- 0) clear the compiled-script cache ----
+# Gecko keeps a *compiled script* cache in the LOCAL profile (startupCache/*.little). On
+# 2026-10-04 this bit us: 0.23.10 was installed, Zotero was restarted, and the plugin still
+# executed the PREVIOUS zian.js -- the diag fingerprint read tag=...fp24 while the same file
+# read back through rootURI had the new script's char/byte counts and the installed file did
+# contain the fix. Consequence: the whole note rewrite ran with the old (buggy) renderer.
+# Deleting the cache is safe (rebuilt on next start); install-when-zotero-closes.ps1 already
+# does this for exactly the same reason.
+$localProfile = 'C:\Users\hp\AppData\Local\Zotero\Zotero\Profiles\uez5xscs.default'
+$startupCache = Join-Path $localProfile 'startupCache'
+if (Test-Path -LiteralPath $startupCache) {
+    try {
+        Remove-Item -LiteralPath $startupCache -Recurse -Force
+        Write-Host "[refresh] cleared startupCache (compiled-script cache)"
+    } catch {
+        Write-Host "[refresh] warning: could not clear startupCache: $($_.Exception.Message)"
+    }
+} else {
+    Write-Host "[refresh] no startupCache to clear."
 }
 
 # ---- 1) build ----
@@ -92,6 +117,14 @@ if ([regex]::IsMatch($j, $pattern)) {
 }
 
 # ---- 4) one-shot prefs (BEFORE relaunching) ----
+# Re-check before writing prefs.js: if Zotero was reopened in the meantime it holds prefs
+# in memory and will overwrite our write on exit, silently losing the one-shot flag.
+# Failing this step is better than writing a file that is about to be clobbered.
+if (Zotero-Alive) {
+    Write-Host "[refresh] Zotero reopened before prefs write; aborting."
+    Write-Status @{ state = 'abort_relaunched'; at = (Get-Date).ToString('s') }
+    exit 4
+}
 $bak = "$prefsJs.bak-refresh"
 if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $prefsJs -Destination $bak -Force }
 
