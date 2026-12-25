@@ -192,8 +192,9 @@ var ZIANIntake = {
 	},
 
 	/** 清单里的一条 → 内部对象（字段缺失一律留空，**绝不猜**） */
-	normalizeItem(raw) {
+	normalizeItem(raw, defaults) {
 		const s = (v) => String(v === undefined || v === null ? "" : v).trim();
+		const d = defaults || {};
 		const o = {
 			theme: s(raw.theme),
 			arxivId: this.normArxivId(s(raw.arxiv_id)),
@@ -204,11 +205,37 @@ var ZIANIntake = {
 			doi: s(raw.doi),
 			abstract: s(raw.abstract),
 			pdfUrl: s(raw.pdf_url),
+			topLevel: this.resolveTopLevel(raw, d),
 		};
 		// 年份可能带月份（"2026-08-11"）→ 只留 4 位年
 		const m = /(\d{4})/.exec(o.year);
 		o.year = m ? m[1] : "";
 		return o;
+	},
+
+	/**
+	 * 判断是否走顶层集合（不挂在 ZIAN-Papers 作用域根下）：
+	 *   · 支持单条覆盖（item.top_level / item.scope）与清单默认（manifest.top_level / manifest.scope）；
+	 *   · scope 为 "top" / "root" 或 top_level === true 时返回 true；
+	 *   · 未指定时默认 false（100% 兼容既有清单）。
+	 */
+	resolveTopLevel(raw, defaults) {
+		const r = raw || {};
+		if (typeof r.top_level === "boolean") {
+			return r.top_level;
+		}
+		const rs = String(r.scope || "").trim().toLowerCase();
+		if (rs === "top" || rs === "root") {
+			return true;
+		}
+		if (rs === "default" || rs === "scope" || rs === "zian") {
+			return false;
+		}
+		const d = defaults || {};
+		if (typeof d.topLevel === "boolean") {
+			return d.topLevel;
+		}
+		return false;
 	},
 
 	/* ------------------------------------------------------------ 查重索引 */
@@ -292,11 +319,89 @@ var ZIANIntake = {
 
 	/* ------------------------------------------------------------ 集合（主题） */
 
+	/** 在用户库根层级按名称查找已有顶层集合（找不到返回 null） */
+	findTopLevelByName(idx, name) {
+		if (!idx || !idx.rootIds || !idx.byId) {
+			return null;
+		}
+		for (const id of idx.rootIds) {
+			const e = idx.byId.get(id);
+			if (e && e.name === name) {
+				return id;
+			}
+		}
+		return null;
+	},
+
+	/** 在用户库根层级新建顶层集合 */
+	async createTopLevelCollection(zian, name) {
+		try {
+			const col = new Zotero.Collection();
+			col.libraryID = Zotero.Libraries.userLibraryID;
+			col.name = name;
+			await col.saveTx();
+			if (zian.d) {
+				zian.d("[intake] createTopLevelCollection: " + name + " → id=" + col.id);
+			}
+			return col.id ? col : null;
+		}
+		catch (e) {
+			if (zian.d) {
+				zian.d("[intake] createTopLevelCollection 失败 " + name + ": " + e);
+			}
+			return null;
+		}
+	},
+
 	/**
-	 * 主题名 `A·B` → 集合链 `ZIAN-Papers/A/B`（与 `createMissingThemeFolders` 同一套约定）。
+	 * 主题名 `A·B` → 集合链：
+	 *   · 默认（opts.topLevel !== true）：`ZIAN-Papers/A/B`（与 `createMissingThemeFolders` 同一套约定）；
+	 *   · 顶层（opts.topLevel === true）：直接从库根查找/新建 `A`，再在其下递归查找/新建 `B`、...
 	 * 返回最深一级的集合 id；途中有一步建不出来就退回上一级（不整条失败）。
 	 */
-	async ensureCollection(zian, theme) {
+	async ensureCollection(zian, theme, opts) {
+		const topLevel = !!(opts && opts.topLevel);
+		const segs = String(theme || "").split("·").map((s) => s.trim()).filter(Boolean);
+		if (topLevel) {
+			if (!segs.length) {
+				return { colId: null, created: [], reason: "顶层集合模式缺少 theme 路径" };
+			}
+			const created = [];
+			let idx = await zian.refreshCollectionIndex();
+			let pid = this.findTopLevelByName(idx, segs[0]);
+			if (pid === null) {
+				const topCol = await this.createTopLevelCollection(zian, segs[0]);
+				if (!topCol) {
+					return { colId: null, created: [], reason: "创建顶层集合「" + segs[0] + "」失败" };
+				}
+				created.push(segs[0]);
+				idx = await zian.refreshCollectionIndex();
+				pid = topCol.id;
+			}
+			for (let i = 1; i < segs.length; i++) {
+				const seg = segs[i];
+				let hit = zian.findChildByName(pid, seg);
+				if (hit === null) {
+					let parentObj = zian.col(pid);
+					if (!parentObj) {
+						parentObj = await Zotero.Collections.getAsync(pid);
+					}
+					if (!parentObj) {
+						break;
+					}
+					const col = await zian.createCollection(parentObj, seg);
+					if (!col) {
+						break;
+					}
+					created.push(seg);
+					await zian.refreshCollectionIndex();
+					hit = col.id;
+				}
+				pid = hit;
+			}
+			return { colId: pid, created: created, reason: "" };
+		}
+
 		let root = null;
 		try {
 			root = await zian.resolveScopeAsync();
@@ -305,7 +410,6 @@ var ZIANIntake = {
 		if (!root) {
 			return { colId: null, created: [], reason: "未找到 ZIAN-Papers 作用域根（请先在设置里选定）" };
 		}
-		const segs = String(theme || "").split("·").map((s) => s.trim()).filter(Boolean);
 		if (!segs.length) {
 			return { colId: root.id, created: [], reason: "" };
 		}
@@ -544,7 +648,7 @@ var ZIANIntake = {
 		}
 		const attached = [];
 		for (const theme of themes) {
-			const colId = await ctx.colFor(theme);
+			const colId = await ctx.colFor(theme, { topLevel: it.topLevel });
 			if (!colId) {
 				continue;
 			}
@@ -565,7 +669,7 @@ var ZIANIntake = {
 	/* ------------------------------------------------------------ 单条处理 */
 
 	async processOne(zian, raw, ctx) {
-		const it = this.normalizeItem(raw);
+		const it = this.normalizeItem(raw, ctx.defaults);
 		const out = {
 			arxiv_id: it.arxivId,
 			title: it.title,
@@ -647,7 +751,7 @@ var ZIANIntake = {
 			if (!ctx.colFor) {
 				break;
 			}
-			const colId = await ctx.colFor(theme);
+			const colId = await ctx.colFor(theme, { topLevel: it.topLevel });
 			if (colId) {
 				colIds.push(colId);
 			}
@@ -805,20 +909,24 @@ var ZIANIntake = {
 		zian.d("[intake] 开始处理清单：" + manPath + "，request_ts=" + ts
 			+ "，共 " + items.length + " 条（来源 " + String(man.origin || "?") + "）");
 
+		const manifestTopLevel = this.resolveTopLevel(man, { topLevel: false });
 		const ctx = {
+			defaults: { topLevel: manifestTopLevel },
 			index: await this.storeIndex(zian),
 			touchedThemes: new Set(),
-			// 集合缓存：主题 → 集合 id；以及 集合 id → 成员集合（判重挂用）
+			// 集合缓存：mode+主题 → 集合 id；以及 集合 id → 成员集合（判重挂用）
 			colCache: new Map(),
 			members: new Map(),
-			colFor: async (theme) => {
-				if (ctx.colCache.has(theme)) {
-					return ctx.colCache.get(theme);
+			colFor: async (theme, opts) => {
+				const topLevel = !!(opts && opts.topLevel);
+				const cacheKey = (topLevel ? "top:" : "scope:") + theme;
+				if (ctx.colCache.has(cacheKey)) {
+					return ctx.colCache.get(cacheKey);
 				}
-				const g = await this.ensureCollection(zian, theme);
-				ctx.colCache.set(theme, g.colId);
+				const g = await this.ensureCollection(zian, theme, { topLevel: topLevel });
+				ctx.colCache.set(cacheKey, g.colId);
 				if (g.created.length) {
-					zian.d("[intake] 新建主题文件夹：" + theme + " → 新建 " + JSON.stringify(g.created));
+					zian.d("[intake] 新建" + (topLevel ? "顶层" : "主题") + "文件夹：" + theme + " → 新建 " + JSON.stringify(g.created));
 				}
 				if (g.reason) {
 					zian.d("[intake] 主题「" + theme + "」的集合有异常：" + g.reason);

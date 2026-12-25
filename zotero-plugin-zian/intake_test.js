@@ -174,7 +174,20 @@ const ZoteroStub = {
 	Collections: {
 		async getAsync(id) { return collections.get(Number(id)) || null; },
 	},
-	Collection: function () {},
+	Collection: function () {
+		const self = this;
+		this.libraryID = 1;
+		this.name = "";
+		this.parentID = false;
+		this.saveTx = async () => {
+			if (!self.id) {
+				self.id = ++colSeq;
+			}
+			const col = mkCollection(self.id, self.name, self.parentID || false);
+			col.libraryID = self.libraryID;
+			return self.id;
+		};
+	},
 	Item: function (type) {
 		const self = this;
 		this.id = ++itemSeq;
@@ -340,7 +353,16 @@ const zian = {
 
 	// 集合
 	async resolveScopeAsync() { return scopeRoot; },
-	async refreshCollectionIndex() { return { allIds: Array.from(collections.keys()) }; },
+	async refreshCollectionIndex() {
+		const allIds = Array.from(collections.keys());
+		const rootIds = [];
+		const byId = new Map();
+		for (const c of collections.values()) {
+			byId.set(c.id, { id: c.id, name: c.name, parentID: c.parentID || null });
+			if (!c.parentID) { rootIds.push(c.id); }
+		}
+		return { allIds: allIds, rootIds: rootIds, byId: byId };
+	},
 	findChildByName(pid, name) {
 		for (const c of collections.values()) {
 			if (Number(c.parentID || 0) === Number(pid) && c.name === name) { return c.id; }
@@ -936,6 +958,63 @@ function mkVals(v) { return v; }
 		check("**回执里明确写出挂集合失败**（不再静默报 created）",
 			String(r3.details[0].reason).indexOf("回读确认不到") >= 0,
 			JSON.stringify(r3.details[0]));
+	}
+
+	console.log("\n10) 顶层集合（top_level / scope=top）：复用已有顶层 + 新建顶层 + 缓存隔离");
+	{
+		resetWorld();
+		// 预先建一个顶层已有集合「企业大模型」（与 ZIAN-Papers 并列）
+		const existingTop = mkCollection(210, "企业大模型", false);
+
+		// ① manifest 级 top_level=true：复用已有顶层「企业大模型」，新建 OpenAI/LLM，绝不碰 ZIAN-Papers
+		const man1 = {
+			request_ts: 1759163000101,
+			origin: "test-top-reuse",
+			top_level: true,
+			items: [
+				{ theme: "企业大模型·OpenAI·LLM", arxiv_id: "2508.10925", title: "gpt-oss" },
+			],
+		};
+		writeManifest(man1);
+		const r1 = await I.process(zian, {});
+		eq(r1.counts.created, 1, "顶层复用模式下新建 1 篇");
+		eq(zian.findChildByName(1, "企业大模型"), null, "ZIAN-Papers 下绝不创建「企业大模型」");
+		const openaiId = zian.findChildByName(existingTop.id, "OpenAI");
+		const llmId = openaiId === null ? null : zian.findChildByName(openaiId, "LLM");
+		check("复用了已有顶层「企业大模型」并在其下建了 OpenAI/LLM", !!openaiId && !!llmId);
+		const it1 = Array.from(items.values()).find((i) => i.fields.title === "gpt-oss");
+		check("条目确实挂到了顶层「企业大模型/OpenAI/LLM」", !!llmId && !!it1 && membersOfCol(llmId).has(it1.id));
+
+		// ② 混合清单：默认走 ZIAN-Papers，单条 scope="top" 新建全新顶层集合「新顶层·子目录」
+		const man2 = {
+			request_ts: 1759163000102,
+			origin: "test-top-new",
+			items: [
+				{ theme: "同名主题", arxiv_id: "2508.10926", title: "Under Scope" },
+				{ theme: "同名主题", arxiv_id: "2508.10927", title: "Under Top", scope: "top" },
+				{ theme: "新顶层·子目录", arxiv_id: "2508.10928", title: "Brand New Top", top_level: true },
+			],
+		};
+		writeManifest(man2);
+		const r2 = await I.process(zian, {});
+		eq(r2.counts.created, 3, "混合清单新建 3 篇");
+		eq(r2.counts.failed, 0, "混合清单失败 0 篇");
+
+		const scopeSameId = zian.findChildByName(1, "同名主题");
+		const idx2 = await zian.refreshCollectionIndex();
+		const topSameId = I.findTopLevelByName(idx2, "同名主题");
+		const newTopId = I.findTopLevelByName(idx2, "新顶层");
+		const newSubId = newTopId === null ? null : zian.findChildByName(newTopId, "子目录");
+
+		check("同名主题在 ZIAN-Papers 下和顶层分别独立创建（缓存未串台）",
+			!!scopeSameId && !!topSameId && scopeSameId !== topSameId);
+		const itScope = Array.from(items.values()).find((i) => i.fields.title === "Under Scope");
+		const itTop = Array.from(items.values()).find((i) => i.fields.title === "Under Top");
+		const itNew = Array.from(items.values()).find((i) => i.fields.title === "Brand New Top");
+		check("Under Scope 挂在 ZIAN-Papers/同名主题", !!itScope && membersOfCol(scopeSameId).has(itScope.id));
+		check("Under Top 挂在顶层 同名主题", !!itTop && membersOfCol(topSameId).has(itTop.id));
+		check("全新顶层集合「新顶层/子目录」创建成功", !!newTopId && !!newSubId);
+		check("Brand New Top 挂在 新顶层/子目录", !!itNew && membersOfCol(newSubId).has(itNew.id));
 	}
 
 	console.log("\n== 结果 ==");
