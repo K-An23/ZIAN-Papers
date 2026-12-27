@@ -53,8 +53,8 @@ except Exception:
     pass
 
 PROFILE = r"C:\Users\hp\AppData\Roaming\Zotero\Zotero\Profiles\uez5xscs.default"
-POOL = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
-CUSTOM_LIB = r"E:\ZIAN-Papers-system\backend\db\custom_libraries"
+POOL = os.path.abspath(os.path.join(HERE, "..", "backend", "db", "arxiv.db"))
+CUSTOM_LIB = os.path.abspath(os.path.join(HERE, "..", "backend", "db", "custom_libraries"))
 ROOT_NAME = "ZIAN-Papers"
 
 # **论文池列 → 插件库列**。注意方向：左边是池里的列名，右边是 zian-store.js 的列名

@@ -236,6 +236,18 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
      必须按 value 比对后显式 `ml.selectedItem = item`（见 `ZianPrefs.setPickerVal`）。
    - 显示文字来自**选中项的 `label` 属性**（`selectedItem` setter 会把它同步到 menulist 上），
      所以候选项必须写 `label="…"`，写 textContent 是不显示的。
+   - ⚠️ **这个窗口没有 Gecko 的菜单皮肤表 `menu.css`**，弹层会变成"半成品"（v0.23.16）：
+     `menuitem` 里 `.menu-text` 与 `.menu-highlightable-text` 两个 label 会**都显示**（每项文字画两遍），
+     而且内层 label 缺 `pointer-events: none`（`menu.css:245-250`）⇒ 点候选词时事件目标是 label 而不是
+     menuitem，表现成"弹层能弹出、悬停能高亮，点下去没反应"。
+     链条：弹层影子根只 link `chrome://global/skin/global.css`（`elements/menupopup.js:123`），
+     而该文件**只 `@import global-shared.css`**，不含 `menu.css`（本机 omni.ja 实测）。
+     ⇒ `prefs.xhtml` 样式表第一行 `@import url("chrome://global/skin/menu.css")`（把整张表引进来），
+     另加文档级兜底两条（藏 `.menu-highlightable-text` + 给内层 label `pointer-events: none`，
+     弹层里的项是 light DOM，文档级选择器能命中）与 `ZianPrefs.wirePickerFallback()` 点击兜底；
+     `ui_test` 有 4 条断言锁住这三层。
+     ⚠️ 别用"换成 `toolbarbutton + menupopup`"来绕：同一个独立窗口里 `toolbarbutton` 里的
+     `menupopup` **同样**拿不到 `menu.css`，换组件治不了这个根。
 3. **内容区必须能滚、保存按钮固定在底部。** 窗口高度固定而内容越来越长 —— v0.23.1 的
    "点开设置看不到提示词和模型"就是新设置被挤到可视区之外且滚不到。
 4. **保存后必须回读 pref 并写进诊断。** 这个窗口没有 GUI 通道给我验，
@@ -254,6 +266,10 @@ Pdf 全文再总结，下载好的 pdf 不必再删」。所以链子是：
    （现在 `menupopup` 走宿主 + `::part(content)` + `--panel-*` 三保险，`menulist` 给 `Field`/`FieldText`）。
    系统色关键字（`Menu`/`MenuText`/`Field`/`FieldText`/`Highlight`/`HighlightText`）在 Gecko 140 的
    自带样式表里都在用，可以放心用；`ui_test` 有断言盯住这几条不许被删。
+   ⚠️ v0.23.16 补充：**菜单皮肤表 `menu.css` 是可以文档级 link 进来的**（`prefs.xhtml` 现在用
+   `@import` 引了它），菜单项那一套（`--menuitem-padding` / `[_moz-menuactive]` 高亮 /
+   `.menu-text { pointer-events: none }`）从此不必再手抄；但 `popup.css` 仍未进（它不属于
+   `global.css → global-shared.css` 这条链），**所以弹层底色仍要自己给，本节结论不变。**
 
 #### 取 PDF 全文只有一个正确入口：`Zotero.PDFWorker.getFullText`（v0.19.0 的教训）
 

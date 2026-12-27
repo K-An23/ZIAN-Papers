@@ -379,6 +379,22 @@ function goodSummary() {
 			p.problems.some((x) => /思考过程/.test(x)), JSON.stringify(p.problems));
 	}
 	{
+		// 2026-10-14 事故：判据从「关键词黑名单」改成「位置」。
+		// 论文正文里正当出现「用户要求」这类词，不再算思考过程泄漏。
+		const legit = goodSummary().replace(SECTION(1),
+			SECTION(1) + "\n- 原文示例：用户要求\"总结 Project X 的近期邮件并发给我的经理\"。");
+		const p = A.parseSummary(legit);
+		check("正文里正当出现「用户要求」不算思考过程泄漏（2026-10-14 误杀：IFC 条目 10208）",
+			!p.problems.some((x) => /思考过程/.test(x)), JSON.stringify(p.problems));
+	}
+	{
+		// 反向：不含任何黑名单词的开场白，也要能抓出来（旧实现漏这种）。
+		const pre = "好的，我先梳理一下这篇论文的要点。\n\n" + goodSummary();
+		const p = A.parseSummary(pre);
+		check("无关键词的开场白同样被当作思考过程泄漏（按位置判定）",
+			p.problems.some((x) => /思考过程/.test(x)), JSON.stringify(p.problems));
+	}
+	{
 		const p = A.parseSummary("   ");
 		check("空输出被识别为失败", p.problems[0] === "输出为空");
 	}

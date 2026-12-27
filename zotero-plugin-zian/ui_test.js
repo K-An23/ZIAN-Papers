@@ -1061,6 +1061,25 @@ console.log("\n8) 复制 / 导出：能力从已删除的趋势窗口搬过来�
 		check("下拉的字号字重显式钉住（宿主 + ::part(label-box)/::part(label)）",
 			/menulist \{[^}]*font-size: 13px; font-weight: 400/.test(prefsSrc)
 			&& /menulist::part\(label-box\), menulist::part\(label\) \{ font-weight: 400/.test(prefsSrc));
+		// 用户 2026-10-06 报「设置里的下拉点一下没反应」。根因不在 menulist 本身，而在
+		// **这个独立窗口没有 Gecko 的菜单皮肤表 menu.css**：
+		//   弹层影子根只 link 了 skin/global.css，而 Zotero 10.0.5 的 global.css
+		//   只 @import global-shared.css、不含 menu.css（本机 F:\Zotero\omni.ja 实测）⇒
+		//   1) menuitem 里两个 label（.menu-text / .menu-highlightable-text）都显示
+		//      → 每一项文字画两遍（用户截图里可见）；
+		//   2) menu.css:245-250 的 `.menu-text { pointer-events: none }` 缺失
+		//      → 点击目标是内层 label 而不是 menuitem，点候选词不生效。
+		// 修法三条缺一不可：整张 @import + 文档级兜底两条 + 点候选词的兜底通道。
+		check("把 Gecko 的菜单皮肤表引进来（这个窗口缺它，弹层就是残废的）",
+			/@import url\("chrome:\/\/global\/skin\/menu\.css"\)/.test(prefsSrc));
+		check("兜底：藏掉重复的 label（否则每个候选项的文字画两遍）",
+			/menupopup > menuitem > \.menu-highlightable-text[\s\S]{0,240}display: none/.test(prefsSrc));
+		check("兜底：内层 label 鼠标穿透（否则点击落在 label 上，点选项没反应）",
+			/menupopup > menuitem > \.menu-text,[\s\S]{0,320}pointer-events: none/.test(prefsSrc));
+		check("点候选词有兜底通道：5 个下拉都挂，且幂等（已选中就不重复设）",
+			/wirePickerFallback: function/.test(prefsSrc)
+			&& /pickIds = \["scopeSelect", "themePathMode", "cbcModelSelect", "cbcEffort", "mathMode"\]/.test(prefsSrc)
+			&& /el\.selectedItem !== item/.test(prefsSrc));
 		// 命名空间：正文里不许出现不带 html: 前缀的内联标签。
 		// 本文件根是 XUL 的 window（默认命名空间 = XUL），裸 b / code 会被解析成 XUL 元素，
 		// 而 xul.css 里有 `* { display: flex }` → 一句解释被切成好几段（用户实测报过）。

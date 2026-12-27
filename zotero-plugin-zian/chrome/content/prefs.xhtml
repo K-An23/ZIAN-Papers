@@ -7,6 +7,26 @@
         width="780" height="820"
         onload="ZianPrefs.init();">
   <html:style>
+    /* ⚠️⚠️⚠️ 第一件事：把 Gecko 的**菜单皮肤表**整张引进来。缺了它这个窗口的弹层就是个残废。
+     *
+     * 2026-10-06 实测（用户截图 + 本机 F:\Zotero\omni.ja）：
+     *   · 现象：模型下拉能弹出来，但**每个候选项的文字画了两遍**，且点选项没反应。
+     *   · 两个 label 是必然的：elements/menu.js:204-216 的 MozMenuItem.render() 固定同时插入
+     *     `.menu-text` 与 `.menu-highlightable-text`，谁显示由 skin 表的
+     *     skin/classic/global/menu.css:313-316 决定（menuitem:not([highlightable]) 藏后者）。
+     *   · 而 skin 表进不来：弹层影子根只 link 了 chrome://global/skin/global.css
+     *     （elements/menupopup.js:123），Zotero 10.0.5 的这个文件**只 @import global-shared.css**，
+     *     不含 menu.css ⇒ 整张 menu.css 对这个窗口等于不存在。
+     *   · 同批丢失的还有 menu.css:245-250 的
+     *     `.menu-text, .menu-icon, .menu-highlightable-text, .menu-accel { pointer-events: none }`
+     *     —— 它负责让鼠标事件穿过 label 落到 menuitem 上；缺了它，点在候选词上时事件目标是
+     *     内层 label，连 menupopup.js:167-180 自己的分支也只认 event.target.localName == "menuitem"。
+     *
+     * 放在样式表最前：@import 必须出现在任何规则之前；排在这里也让本文件后面自己写的
+     * menulist / menupopup 规则在同等优先级下压过它（保持原有的字号等设定）。
+     * 下面还有一段兜底规则（万一这条 import 被挡），见「menu.css 兜底」一节。 */
+    @import url("chrome://global/skin/menu.css");
+
     /* ⚠️⚠️ 命名空间：本文件的根是 XUL 的 window（默认命名空间 = XUL），
        所以 HTML 的标签必须写成 html:xxx。裸写 b / code 标签会被解析进 **XUL 命名空间**，
        而 Zotero 的 chrome/toolkit/content/global/xul.css 里有一条
@@ -124,6 +144,23 @@
         --panel-color: #eaeaea;
       }
     }
+    /* ------------------------------------------------------- menu.css 兜底（见文件顶部说明）
+     * 上面那条 @import 正常时，下面这几条与 menu.css 等价、纯冗余；哪条路被挡了它们顶上。
+     * 其中前两条是**必须**的：藏掉重复的 label、让内层 label 鼠标穿透。
+     * 弹层里的项是 light DOM（不在影子树里），所以文档级选择器能命中它们。 */
+    menupopup > menuitem > .menu-highlightable-text,
+    menupopup > menucaption > .menu-highlightable-text { display: none; }
+    menupopup > menuitem > .menu-text,
+    menupopup > menuitem > .menu-icon,
+    menupopup > menuitem > .menu-highlightable-text,
+    menupopup > menuitem > .menu-accel { pointer-events: none; }
+    /* 文字占满整行并允许裁剪；缺了这条两个 label 各按内容宽度排，长标签被截成两半 */
+    menupopup > menuitem > .menu-text { flex: 1; min-width: 0; }
+    /* 没图标 / 没快捷键时不留空位 */
+    menupopup > menuitem:not([image]):not(.menuitem-iconic) > .menu-icon { display: none; }
+    menupopup > menuitem:not([acceltext]) > .menu-accel { display: none; }
+    /* menulist 的弹层不要最小宽度、字号随窗口走（与 menu.css:58-60 同名规则一致） */
+    menulist > menupopup { min-width: 0; font: inherit; }
     .pickhint { color: #666; font-size: 11px; margin: 0 0 0 6px; flex: none; }
     .hint { color: #666; font-size: 12px; margin: 2px 0 0 140px; }
     .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
@@ -457,6 +494,35 @@
     },
 
     /**
+     * 点候选词的**兜底通道**。
+     *
+     * 为什么需要：Gecko 的正常路径是「点 menuitem → 它派发 command → menulist 构造函数里那个
+     * 捕获型 command 监听器把 selectedItem 设成该项」（toolkit/content/global/elements/menulist.js:20-28）。
+     * 这条链要求鼠标事件的目标是 menuitem 本身；而这个窗口缺 Gecko 的菜单皮肤表，
+     * 内层 label 上没有 pointer-events: none（见文件顶部那段说明），事件目标会落在 label 上。
+     * 用户 2026-10-06 报的症状正是它：弹层能弹出、悬停能高亮，点下去没反应。
+     *
+     * 这里给弹层再挂一条 click：命中 menuitem 就显式选中并收起弹层。
+     * 正常路径下**幂等**——command 已经把同一项设成 selectedItem，再设一次不产生副作用
+     * （menulist 的 selectedItem setter 遇到 oldval == val 直接 return），收起已收起的弹层也是空操作。
+     */
+    wirePickerFallback: function (id) {
+      var el = document.getElementById(id);
+      var pop = el && el.menupopup;
+      if (!el || !pop) { return false; }
+      pop.addEventListener("click", function (ev) {
+        var item = null;
+        try {
+          item = (ev.target && ev.target.closest) ? ev.target.closest("menuitem") : null;
+        } catch (e) { item = null; }
+        if (!item || item.getAttribute("disabled") === "true") { return; }
+        try { if (el.selectedItem !== item) { el.selectedItem = item; } } catch (e) {}
+        try { if (pop.state !== "closed") { pop.hidePopup(); } } catch (e) {}
+      });
+      return true;
+    },
+
+    /**
      * ⚠️ 实测坑：`Zotero.Collections.getByLibrary()` 只遍历 `_objectCache`，
      * 只返回已加载的集合（本机 79 个只给出 22 个）。
      * 所以这里优先直查 Zotero 自己的 collections 表，失败才退到对象缓存。
@@ -614,6 +680,13 @@
       mlModel.addEventListener("select", onModelPick);
       document.getElementById("btnProbeModel").addEventListener("click", function () { self.probeModel(); });
       document.getElementById("themePrompt").addEventListener("input", function () { self.refreshPromptHints(); });
+
+      // 5 个下拉都挂上「点候选词」的兜底通道（理由见 wirePickerFallback 的说明）。
+      // 整段包 try/catch：挂不上也不能让设置窗口启动失败。
+      var pickIds = ["scopeSelect", "themePathMode", "cbcModelSelect", "cbcEffort", "mathMode"];
+      for (var pi = 0; pi < pickIds.length; pi++) {
+        try { self.wirePickerFallback(pickIds[pi]); } catch (e) {}
+      }
     },
 
     /** 打开设置窗口时的自检：控件是否都在、内容是否超出可视高度需要滚动 */

@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
 
-ZIAN_DB = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
+ZIAN_DB = os.path.abspath(os.path.join(HERE, "..", "backend", "db", "arxiv.db"))
 
 # 请求/结果文件放在 **Zotero 数据目录下的 zian 子目录**（本机 = D:\zotero_data\zian）：
 # 插件（跑在 Zotero 里）与这个脚本都能确定地算出同一个路径，

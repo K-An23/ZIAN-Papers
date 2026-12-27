@@ -50,7 +50,7 @@ import sqlite3
 import sys
 from datetime import datetime
 
-DB = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
+DB = __import__("os").path.abspath(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "backend", "db", "arxiv.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARCHIVE = os.path.join(HERE, ".probe-omni", "papers_triggers_archive.json")
 

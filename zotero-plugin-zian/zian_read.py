@@ -28,7 +28,7 @@ import tempfile
 import time
 from datetime import datetime
 
-ZIAN = r"E:\ZIAN-Papers-system\backend\db\arxiv.db"
+ZIAN = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend", "db", "arxiv.db"))
 
 
 def _free_bytes(path):

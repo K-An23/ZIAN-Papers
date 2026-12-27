@@ -1,5 +1,53 @@
 # 变更记录
 
+## 2026-10-06: Zotero 插件 v0.23.16 —— 设置里的下拉「点一下没反应」：**这个窗口没有 Gecko 的菜单皮肤表**
+
+用户报：设置窗口里模型下拉**能弹出来，但点候选项没反应**（20:39 截图）。查下来根因不在 `menulist`
+本身，而在**插件自己的独立窗口拿不到 Gecko 的菜单皮肤表 `menu.css`** —— 那个弹层是个"半成品"。
+
+### 截图上的指纹（定位入口）
+
+用户那张截图里，**19 个候选项的每一项文字都画了两遍**。像素量出来：弹层内恒有两列文字，
+x≈200–355 与 x≈370–530。正常的 `menupopup` 不会这样。
+
+### 根因链（逐条在 `F:\Zotero\omni.ja` 里核过，不是推的）
+
+| 环节 | 事实 |
+|---|---|
+| 两个 label 是必然的 | `elements/menu.js:204-216` 的 `MozMenuItem.render()` 固定同时插入 `.menu-text` 与 `.menu-highlightable-text`；谁来藏其中一个由 **skin** 表 `menu.css:313-316` 决定 |
+| 这张表进不来 | 弹层影子根只 link 了 `chrome://global/skin/global.css`（`elements/menupopup.js:123`），而 Zotero 10.0.5 的该文件**只 `@import global-shared.css`**，不含 `menu.css` |
+| 一起丢掉的还有更要命的一条 | `menu.css:245-250` 的 `.menu-text, .menu-icon, .menu-highlightable-text, .menu-accel { pointer-events: none }` —— 它负责让鼠标事件穿过 label 落到 menuitem 上；缺了它，点在候选词上时事件的目标是内层 label |
+| 组件的交互分支也判不出来 | `menupopup.js:167-180` 明确只认 `event.target.localName == "menuitem"` |
+
+补充事实：`chrome/toolkit/content/global/xul.css` 只给 `menupopup` **定位与层级**
+（`position: fixed` / `-moz-top-layer` / `z-index` / `-moz-inert: none`）以及 `.menu-text { flex: 1 }`，
+**不含**上面那两条。所以"弹层能浮起来、悬停能高亮"与"点不动"并不矛盾。
+
+### 修法（三层，缺一不可）
+
+1. `prefs.xhtml` 样式表**第一行** `@import url("chrome://global/skin/menu.css")` —— 把整张表引进来。
+   排在最前还有一个作用：本文件自己写的 menulist / menupopup 规则在同等优先级下仍压过它（保持原有字号等设定）。
+2. **文档级兜底两条**（万一 import 那条路被挡）：藏掉 `.menu-highlightable-text`、给内层 label
+   `pointer-events: none`；再补 `flex: 1 / min-width: 0`、无图标与无快捷键时不留空位、
+   `menulist > menupopup { min-width: 0; font: inherit }`。弹层里的项是 **light DOM**，文档级选择器能命中。
+3. **JS 兜底**：`ZianPrefs.wirePickerFallback()` —— 给 5 个下拉的弹层各挂一条 `click`，命中 menuitem 就显式
+   `selectedItem = item` 并 `hidePopup()`。幂等（`selectedItem` setter 遇 `oldval == val` 直接 return），
+   正常路径下不产生副作用；万一 Gecko 那条 command 链仍然不走，它保证选项照样能选上。
+
+### 记录在案的两件事
+
+- **上一版给的方案是错的**：我一度评为"把 5 个下拉换成主面板那套 `toolbarbutton + menupopup`"。
+  `toolbarbutton` 里的 `menupopup` 在同一个独立窗口里**同样**拿不到 `menu.css`，换组件治不了根。
+- **未证的推断**：Gecko 的菜单激活在 C++（omni 的 JS 里找不到派发 `command` 的代码），本机无法点 GUI 复现，
+  所以"label 成为鼠标目标 ⇒ 点击失效"这一步仍是推断。判别法：聚焦下拉后按 `↓` 或首字母 ——
+  `menulist.js:41-83` 的按键处理会直接 `activeChild.doCommand()`，绕开鼠标通路；键盘能改值即锁定鼠标链路。
+  旁证：同一下拉在 19:33（UTC 11:33:26）曾成功写入 `cbcModel=glm-5.3-flashx`（见 `zian-diag.json`）。
+
+### 测试
+
+`ui_test` 172 → 176：新增 4 条断言锁住修法（必须 `@import` 到 menu.css、兜底两条规则都在、
+`wirePickerFallback` 存在且 5 个下拉都挂）。
+
 ## 2026-10-05: Zotero 插件 v0.23.15 —— 关 Zotero 要等几十秒、还冒出一个空白小窗口：**退出收尾从来没跑**
 
 用户报：关闭 Zotero 后会弹出一个小窗口、几秒后才消失，退出明显变慢；怀疑是插件或 `updater.exe`。
