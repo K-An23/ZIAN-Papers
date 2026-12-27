@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $python = 'E:\syn_anaconda\envs\zian-papers\python.exe'
-$work = 'E:\ZIAN-Papers-system\backend'
+$work = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $logDir = Join-Path $work 'logs'
 $candidates = @(8765, 8766, 8767, 8768, 8769)   # 默认 8765，被占用时自动顺延
 
