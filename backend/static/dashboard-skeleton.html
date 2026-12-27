@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZIAN-Papers 趋势看板 · 骨架设计稿</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:#0a0f1e;color:#e6edf7;padding:0;line-height:1.6;
+  }
+  .wrap{max-width:1240px;margin:0 auto;padding:26px 24px 60px}
+
+  /* ══ 顶部栏 ══ */
+  .topbar{
+    position:sticky;top:0;z-index:20;background:rgba(10,15,30,.92);
+    backdrop-filter:blur(10px);border-bottom:1px solid #1b2540;
+    padding:14px 24px;margin:0 -24px 22px;
+  }
+  .topbar-inner{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{font-size:17px;font-weight:700;letter-spacing:.3px}
+  .brand span{color:#3b82f6}
+  .topbar .date{font-size:12.5px;color:#7b8aa3}
+  .topbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .pill{
+    font-size:11px;padding:3px 10px;border-radius:999px;
+    background:#16203a;border:1px solid #26344f;color:#9fb0c9;
+  }
+  .pill.ok{background:#12331f;border-color:#1e5c38;color:#4ade80}
+  .pill.demo{background:#3b2f10;border-color:#5c4a1a;color:#fcd34d}
+
+  /* ══ 区块通用 ══ */
+  .block{margin-bottom:30px}
+  .block-head{
+    display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap;
+  }
+  .block-ico{font-size:17px}
+  .block-title{font-size:16px;font-weight:650;color:#e8f0fb}
+  .block-src{
+    font-size:10.5px;padding:2px 8px;border-radius:5px;
+    background:#16203a;color:#7dd3fc;border:1px solid #26344f;
+  }
+  .block-note{font-size:11.5px;color:#6b7a94;margin-left:auto}
+
+  .card{
+    background:#0f1729;border:1px solid #1e2a44;border-radius:12px;
+    padding:18px 20px;
+  }
+  .card + .card{margin-top:13px}
+  .card-h{font-size:13.5px;font-weight:600;color:#cdd9e8;margin-bottom:3px}
+  .card-d{font-size:11.5px;color:#6b7a94;margin-bottom:15px}
+
+  /* ══ 顶部总结 ══ */
+  .hero{
+    background:linear-gradient(135deg,#132447 0%,#0f1a33 55%,#101c30 100%);
+    border:1px solid #24365c;border-radius:14px;padding:22px 24px;
+  }
+  .hero-date{font-size:12px;color:#7dd3fc;letter-spacing:.4px;margin-bottom:8px}
+  .hero-head{font-size:15.5px;color:#eaf2ff;line-height:1.75;margin-bottom:18px;font-weight:500}
+  .hero-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .hero-item{
+    background:rgba(11,18,36,.62);border:1px solid #22314f;
+    border-radius:10px;padding:13px 15px;
+  }
+  .hero-item-t{
+    font-size:11.5px;color:#8fa3c0;margin-bottom:6px;
+    display:flex;align-items:center;gap:6px;
+  }
+  .hero-item-b{font-size:12.5px;color:#c6d4e8;line-height:1.65}
+  .hero-item-b b{color:#7dd3fc;font-weight:600}
+
+  /* ══ 主题行 ══ */
+  .topic{
+    display:grid;grid-template-columns:1fr 170px 92px;
+    gap:14px;align-items:center;padding:11px 0;
+    border-bottom:1px solid #16203a;
+  }
+  .topic:last-child{border-bottom:none;padding-bottom:2px}
+  .t-name{font-size:13.5px;color:#dfe8f5;font-weight:550}
+  .t-meta{font-size:11.5px;color:#6b7a94;margin-top:3px;line-height:1.5}
+  .spark{width:170px;height:36px;display:block}
+  .t-right{text-align:right}
+  .t-heat{font-size:16.5px;font-weight:700;font-variant-numeric:tabular-nums}
+  .t-delta{font-size:11px;font-variant-numeric:tabular-nums;margin-top:1px}
+  .up{color:#34d399}.down{color:#f87171}.flat{color:#7b8aa3}
+
+  .badge{
+    display:inline-block;font-size:10px;padding:1px 7px;border-radius:999px;
+    margin-left:7px;vertical-align:middle;font-weight:600;
+  }
+  .b-new{background:#164e3a;color:#4ade80}
+  .b-hot{background:#5c1f1f;color:#fca5a5}
+  .b-stable{background:#1e2a44;color:#93b4dd}
+  .b-newres{background:#3b2f10;color:#fcd34d}
+
+  /* ══ 仓库/论文列表 ══ */
+  .repo{
+    display:grid;grid-template-columns:1fr 110px 92px;gap:13px;
+    align-items:center;padding:10px 0;border-bottom:1px solid #16203a;
+  }
+  .repo:last-child{border-bottom:none}
+  .repo-n{font-size:13px;color:#dfe8f5;font-family:"Consolas",monospace}
+  .repo-w{font-size:11.5px;color:#7b8aa3;margin-top:3px;line-height:1.5}
+  .repo-lang{
+    font-size:10.5px;padding:2px 8px;border-radius:5px;
+    background:#16203a;border:1px solid #26344f;color:#9fb0c9;
+    text-align:center;white-space:nowrap;
+  }
+  .repo-star{font-size:12.5px;text-align:right;color:#fcd34d;font-variant-numeric:tabular-nums}
+
+  /* ══ 周/月 切换 ══ */
+  .tabs{display:flex;gap:7px;margin-bottom:14px}
+  .tabs button{
+    background:#131d33;border:1px solid #22304d;color:#93a6c2;
+    padding:6px 14px;border-radius:8px;font-size:12px;cursor:pointer;
+    font-family:inherit;transition:.15s;
+  }
+  .tabs button:hover{border-color:#33456b;color:#cdd9e8}
+  .tabs button.on{background:#1d4ed8;border-color:#3b82f6;color:#fff;font-weight:600}
+  .pane{display:none}.pane.on{display:block}
+
+  /* ══ 综述卡 ══ */
+  .digest{
+    background:#0d1526;border-left:3px solid #3b82f6;border-radius:0 10px 10px 0;
+    padding:14px 17px;margin-bottom:13px;
+  }
+  .digest-t{font-size:13px;font-weight:600;color:#bfdbfe;margin-bottom:6px}
+  .digest-b{font-size:12.5px;color:#a9bcd6;line-height:1.7}
+
+  .empty{
+    text-align:center;padding:26px 16px;color:#5f6d85;font-size:12.5px;
+    border:1px dashed #22304d;border-radius:10px;background:#0c1322;
+  }
+  .empty-ico{font-size:26px;opacity:.4;display:block;margin-bottom:7px}
+
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+  @media(max-width:860px){
+    .split{grid-template-columns:1fr}
+    .topic{grid-template-columns:1fr 90px}
+    .spark{display:none}
+    .repo{grid-template-columns:1fr 88px}
+  }
+  svg text{font-family:inherit}
+  code{background:#16203a;padding:1px 6px;border-radius:4px;font-size:11px;color:#7dd3fc}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">ZIAN<span>·</span>Papers <span style="color:#7b8aa3;font-weight:400;font-size:13px">趋势看板</span></div>
+    <div class="date">2026-09-19 星期六</div>
+    <div class="right">
+      <span class="pill demo">⚠️ 设计稿 · 假数据</span>
+      <span class="pill ok">agent 投递正常</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- ══════════════ ① 顶部总结 ══════════════ -->
+  <div class="block">
+    <div class="hero">
+      <div class="hero-date">📌 今日速览 · 2026-09-19</div>
+      <div class="hero-head">
+        今日 AI 领域主线仍是<b style="color:#7dd3fc">模型安全与对齐披露</b>；
+        开源侧<b style="color:#7dd3fc">Agent 工具链</b>持续升温，多个仓库单日涨星破千；
+        研究侧<b style="color:#7dd3fc">多模态推理</b>与<b style="color:#7dd3fc">长上下文记忆</b>成为当日最集中的两个方向。
+      </div>
+      <div class="hero-grid">
+        <div class="hero-item">
+          <div class="hero-item-t">🔥 AI 热点</div>
+          <div class="hero-item-b">
+            最热主题为「<b>AI 幻觉与高风险决策</b>」(热度 90)，
+            另有 2 个主题热度超 85。共扫描 460 条，精选 15 条。
+          </div>
+        </div>
+        <div class="hero-item">
+          <div class="hero-item-t">⭐ 开源动态</div>
+          <div class="hero-item-b">
+            17 个上榜仓库中，<b>5 个</b>属 Agent 工具链方向；
+            推荐关注 <b>3 个</b>与你工作相关的项目。
+          </div>
+        </div>
+        <div class="hero-item">
+          <div class="hero-item-t">📄 论文研究</div>
+          <div class="hero-item-b">
+            当日 <b>24 篇</b>热门论文，归纳为 <b>6 个</b>研究主题；
+            本周「<b>多模态推理</b>」连续 4 天居首。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ ② AIHOT ══════════════ -->
+  <div class="block">
+    <div class="block-head">
+      <span class="block-ico">🔥</span>
+      <span class="block-title">AI 热点</span>
+      <span class="block-src">来源：aihot</span>
+      <span class="block-note">数据日期 2026-09-19 · 已累积 3 天</span>
+    </div>
+
+    <div class="card">
+      <div class="card-h">今日热点主题</div>
+      <div class="card-d">按热度排序。右侧折线为近 7 日热度走势（滑动窗口，不会无限增长）。</div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">AI 幻觉与高风险决策<span class="badge b-hot">持续上升</span></div>
+          <div class="t-meta">医疗与法律场景下的幻觉案例被集中讨论，多家机构发布评测。</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,29 91,21 158,6" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="6" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">90</div><div class="t-delta up">▲ +12</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">AI 系统攻防与工具链安全</div>
+          <div class="t-meta">针对 Agent 工具调用的注入攻击与防护方案同日出现。</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,10 91,14 158,19" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="19" r="3.8" fill="#f87171"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">88</div><div class="t-delta down">▼ -5</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">AI 版权诉讼与训练数据争议<span class="badge b-hot">持续上升</span></div>
+          <div class="t-meta">解封文件继续披露内部表态，内容产业谈判同步推进。</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,25 91,17 158,9" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="9" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">84</div><div class="t-delta up">▲ +5</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">桌面与办公智能体落地<span class="badge b-new">新晋</span></div>
+          <div class="t-meta">多家厂商把智能体嵌入既有办公界面，产品路径分化。</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="91,26 158,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="10" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">79</div><div class="t-delta up">▲ +8</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">中国算力与芯片供应链</div>
+          <div class="t-meta">热度平稳，无显著新增证据。</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,18 91,17 158,18" fill="none" stroke="#7b8aa3" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="18" r="3.8" fill="#7b8aa3"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">72</div><div class="t-delta flat">— 0</div></div>
+      </div>
+
+      <div style="font-size:11.5px;color:#6b7a94;margin-top:13px">
+        共 12 个主题，此处展示前 5 · <span style="color:#7dd3fc;cursor:pointer">展开全部 →</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">长期趋势</div>
+      <div class="card-d">超出 7 日窗口的历史，由周报/月报压缩为结论。</div>
+      <div class="split">
+        <div class="digest">
+          <div class="digest-t">📅 本周（2026-W38）</div>
+          <div class="digest-b">
+            「AI 幻觉与高风险决策」由周初第 6 位升至首位，<b>+12</b>；
+            「模型失准披露」自周中高位回落。新晋主题 2 个，消退 1 个。
+          </div>
+        </div>
+        <div class="digest">
+          <div class="digest-t">🗓️ 本月（2026-09）</div>
+          <div class="digest-b">
+            主线由「产品发布」转向「<b>安全与合规</b>」；
+            结构性变化：监管与诉讼类主题连续 3 周上升。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ ③ GitHub ══════════════ -->
+  <div class="block">
+    <div class="block-head">
+      <span class="block-ico">⭐</span>
+      <span class="block-title">开源动态</span>
+      <span class="block-src">来源：github trending</span>
+      <span class="block-note">数据日期 2026-09-19 · 已累积 2 天</span>
+    </div>
+
+    <div class="card">
+      <div class="card-h">今日热点主题</div>
+      <div class="card-d">agent 把当日上榜仓库归纳为若干方向，并统计每个方向的仓库数与涨星总量。</div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">Agent 工具链与编排<span class="badge b-hot">持续上升</span></div>
+          <div class="t-meta">5 个仓库 · 合计 +4,820 stars today　（如 <code>langchain-ai/…</code>）</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,27 91,19 158,7" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="7" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">86</div><div class="t-delta up">▲ +9</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">本地大模型推理</div>
+          <div class="t-meta">4 个仓库 · 合计 +3,140 stars today　（量化与端侧部署为主）</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,20 91,16 158,14" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="14" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">74</div><div class="t-delta up">▲ +4</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">Rust 重写基础设施<span class="badge b-newres">新晋</span></div>
+          <div class="t-meta">3 个仓库 · 合计 +2,070 stars today　（运行时与工具链重构）</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="91,28 158,11" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="11" r="3.8" fill="#34d399"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">68</div><div class="t-delta up">▲ +15</div></div>
+      </div>
+
+      <div class="topic">
+        <div>
+          <div class="t-name">前端与可视化框架</div>
+          <div class="t-meta">2 个仓库 · 合计 +610 stars today</div>
+        </div>
+        <svg class="spark" viewBox="0 0 170 36">
+          <polyline points="12,13 91,18 158,22" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="158" cy="22" r="3.8" fill="#f87171"/>
+        </svg>
+        <div class="t-right"><div class="t-heat">52</div><div class="t-delta down">▼ -6</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">今日推荐仓库</div>
+      <div class="card-d">agent 阅读 README 后给出「这仓库做什么」与「为什么推荐给你」。</div>
+
+      <div class="repo">
+        <div>
+          <div class="repo-n">example/agent-harness</div>
+          <div class="repo-w">轻量 Agent 编排框架：把工具调用、记忆与重试抽象为可组合的中间件，支持断点续跑。</div>
+        </div>
+        <div class="repo-lang">Python</div>
+        <div class="repo-star">+1,842 today</div>
+      </div>
+
+      <div class="repo">
+        <div>
+          <div class="repo-n">example/local-infer</div>
+          <div class="repo-w">端侧推理运行时：4-bit 量化下把 7B 模型跑进 8GB 显存，提供 OpenAI 兼容接口。</div>
+        </div>
+        <div class="repo-lang">Rust</div>
+        <div class="repo-star">+1,205 today</div>
+      </div>
+
+      <div class="repo">
+        <div>
+          <div class="repo-n">example/eval-forge</div>
+          <div class="repo-w">LLM 评测编排工具：把数据集、评分器与报表串成流水线，支持自定义指标与回归对比。</div>
+        </div>
+        <div class="repo-lang">TypeScript</div>
+        <div class="repo-star">+934 today</div>
+      </div>
+
+      <div style="font-size:11.5px;color:#6b7a94;margin-top:13px">
+        今日上榜 17 个，推荐 3 个 · <span style="color:#7dd3fc;cursor:pointer">查看全部上榜仓库 →</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">长期趋势</div>
+      <div class="card-d">各方向的热度变化。</div>
+      <div class="split">
+        <div class="digest">
+          <div class="digest-t">📅 本周（2026-W38）</div>
+          <div class="digest-b">
+            Agent 工具链连续 5 天居首，累计涨星 <b>+18,400</b>；
+            Rust 重写基础设施本周首次进入前 3。
+          </div>
+        </div>
+        <div class="digest">
+          <div class="digest-t">🗓️ 本月（2026-09）</div>
+          <div class="digest-b">
+            结构变化：从「模型权重与训练框架」整体转向「<b>Agent 运行时与工具生态</b>」。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ ④ HuggingFace ══════════════ -->
+  <div class="block">
+    <div class="block-head">
+      <span class="block-ico">📄</span>
+      <span class="block-title">论文研究</span>
+      <span class="block-src">来源：hf daily papers</span>
+      <span class="block-note">数据日期 2026-09-18 · 已累积 1 天</span>
+    </div>
+
+    <div class="tabs">
+      <button class="on" data-pane="hf-today">今日热点研究</button>
+      <button data-pane="hf-week">本周</button>
+      <button data-pane="hf-month">本月</button>
+    </div>
+
+    <div class="pane on" id="hf-today">
+      <div class="card">
+        <div class="card-h">今日热点研究</div>
+        <div class="card-d">agent 把当日 24 篇论文归纳为 6 个研究方向，并说明"这批论文在探究什么问题"。</div>
+
+        <div class="topic">
+          <div>
+            <div class="t-name">多模态推理与视觉忠实性<span class="badge b-hot">当日最热</span></div>
+            <div class="t-meta">6 篇 · 平均 31 upvotes · 聚焦"答案是否有视觉证据支撑"。</div>
+          </div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,28 91,20 158,8" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="8" r="3.8" fill="#34d399"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">82</div><div class="t-delta up">▲ +7</div></div>
+        </div>
+
+        <div class="topic">
+          <div>
+            <div class="t-name">Agent 记忆与长程任务</div>
+            <div class="t-meta">4 篇 · 平均 24 upvotes · 讨论流式记忆与跨会话状态保持。</div>
+          </div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,18 91,15 158,12" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="12" r="3.8" fill="#34d399"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">76</div><div class="t-delta up">▲ +3</div></div>
+        </div>
+
+        <div class="topic">
+          <div>
+            <div class="t-name">视觉-语言-动作模型（VLA）</div>
+            <div class="t-meta">3 篇 · 平均 18 upvotes · 多臂协作与流式时序建模。</div>
+          </div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,20 91,22 158,23" fill="none" stroke="#7b8aa3" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="23" r="3.8" fill="#7b8aa3"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">70</div><div class="t-delta flat">— +1</div></div>
+        </div>
+
+        <div class="topic">
+          <div>
+            <div class="t-name">强化学习后训练<span class="badge b-newres">新晋</span></div>
+            <div class="t-meta">3 篇 · 平均 16 upvotes · on-policy 蒸馏与可验证奖励。</div>
+          </div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="91,29 158,13" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="13" r="3.8" fill="#34d399"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">64</div><div class="t-delta up">▲ +11</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="hf-week">
+      <div class="card">
+        <div class="card-h">本周热点研究 · 2026-W38</div>
+        <div class="card-d">由 agent 每周归纳，对比上周变化。</div>
+
+        <div class="digest">
+          <div class="digest-t">📅 本周主线</div>
+          <div class="digest-b">
+            本周论文重心从「模型架构创新」转向「<b>评测与可靠性</b>」。
+            「多模态推理与视觉忠实性」连续 4 天居首，累计 21 篇；
+            「Agent 记忆与长程任务」由上周第 5 位升至第 2。
+          </div>
+        </div>
+
+        <div class="topic">
+          <div><div class="t-name">多模态推理与视觉忠实性</div>
+          <div class="t-meta">本周 21 篇 · 上周 14 篇</div></div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,26 91,16 158,7" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="7" r="3.8" fill="#34d399"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">88</div><div class="t-delta up">▲ +14</div></div>
+        </div>
+
+        <div class="topic">
+          <div><div class="t-name">Agent 记忆与长程任务</div>
+          <div class="t-meta">本周 16 篇 · 上周 9 篇</div></div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,24 91,17 158,10" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="10" r="3.8" fill="#34d399"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">81</div><div class="t-delta up">▲ +9</div></div>
+        </div>
+
+        <div class="topic">
+          <div><div class="t-name">模型架构与效率</div>
+          <div class="t-meta">本周 8 篇 · 上周 17 篇</div></div>
+          <svg class="spark" viewBox="0 0 170 36">
+            <polyline points="12,8 91,17 158,25" fill="none" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="158" cy="25" r="3.8" fill="#f87171"/>
+          </svg>
+          <div class="t-right"><div class="t-heat">58</div><div class="t-delta down">▼ -12</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="hf-month">
+      <div class="card">
+        <div class="card-h">本月热点研究 · 2026-09</div>
+        <div class="card-d">由 agent 每月归纳，含跨月结构性观察。</div>
+
+        <div class="digest">
+          <div class="digest-t">🗓️ 本月主线</div>
+          <div class="digest-b">
+            9 月研究主线是「<b>从能力展示转向可靠性与可评测</b>」。
+            与 8 月相比，纯架构创新类论文占比下降约 30%，
+            而评测基准、失败分析、安全性论文占比明显上升。
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="digest" style="border-left-color:#34d399">
+            <div class="digest-t" style="color:#6ee7b7">📈 上升方向</div>
+            <div class="digest-b">
+              多模态推理与视觉忠实性（月内 41 → 88）<br>
+              Agent 记忆与长程任务（月内 33 → 81）
+            </div>
+          </div>
+          <div class="digest" style="border-left-color:#f87171">
+            <div class="digest-t" style="color:#fca5a5">📉 回落方向</div>
+            <div class="digest-b">
+              模型架构与效率（月内 79 → 58）<br>
+              纯扩散生成模型（月内 62 → 44）
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="empty" style="border-style:solid;border-color:#2a3a5c;background:#0d1526">
+    <span class="empty-ico">🧩</span>
+    <b style="color:#9fb0c9">这是纯前端设计稿</b><br>
+    所有数据均为假数据，用于确认布局与信息层级。<br>
+    确认后我会把它接到真实 API（<code>/api/v1/agent-summary/*</code>）。
+  </div>
+
+</div>
+
+<script>
+  // 周/月 Tab 切换（骨架演示用，非真实数据）
+  document.querySelectorAll('.tabs button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var group = btn.parentElement;
+      group.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+      btn.classList.add('on');
+      var block = group.parentElement;
+      block.querySelectorAll('.pane').forEach(function (p) { p.classList.remove('on'); });
+      var target = document.getElementById(btn.dataset.pane);
+      if (target) target.classList.add('on');
+    });
+  });
+</script>
+</body>
+</html>
