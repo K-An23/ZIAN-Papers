@@ -11,6 +11,18 @@
         },
         apply: function () {
             // 功能预留：深浅色主题切换上线后在此实现。
-        }
+        },
+        version: '2.0.0'
     };
+    document.addEventListener('DOMContentLoaded', function () {
+        var navBrand = document.querySelector('nav .text-gradient');
+        if (navBrand && navBrand.parentElement && !navBrand.parentElement.querySelector('[data-app-ver]')) {
+            if (navBrand.textContent.includes('v2.0.0') || navBrand.parentElement.textContent.includes('v2.0.0')) return;
+            var badge = document.createElement('span');
+            badge.setAttribute('data-app-ver', '2.0.0');
+            badge.textContent = 'v2.0.0';
+            badge.style.cssText = 'margin-left:8px;padding:2px 8px;font-size:11.5px;font-weight:600;border-radius:999px;background:rgba(8,51,68,0.85);color:#67e8f9;border:1px solid rgba(14,116,144,0.6);white-space:nowrap';
+            navBrand.parentElement.appendChild(badge);
+        }
+    });
 })();
