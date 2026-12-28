@@ -1,6 +1,8 @@
-# ZIAN-Papers · Zotero 论文研究工作台插件 (v0.23.17)
+# ZIAN-Papers · Zotero 论文研究工作台插件 (v0.23.18)
 
 将 ZIAN-Papers 的主题化论文管理、扩展研究字段、AI 八点总结与结构化信息抽取直接内嵌到 Zotero 7–10 客户端中。插件拥有独立的本地 SQLite 存储库（`zian/zian-store.sqlite`），与外部 arXiv 论文池保持只读解耦，AI 总结与主题趋势报告通过本地自有 `cbc` 通道产出，无需调用额外付费 API。
+
+可在主题面板、搜索窗口和偏好设置中核对插件版本。
 
 ## 核心特性
 
@@ -13,7 +15,7 @@
 
 ```text
 zotero-plugin-zian/
-├── manifest.json                         # Zotero WebExtension / Bootstrap 清单 (v0.23.17)
+├── manifest.json                         # Zotero WebExtension / Bootstrap 清单 (v0.23.18)
 ├── bootstrap.js                          # 插件生命周期入口
 ├── prefs.js                              # 默认首选项配置
 ├── chrome/                               # 核心存储层 (zian-store.js)、UI 面板与样式
