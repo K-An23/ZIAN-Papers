@@ -215,3 +215,24 @@ def test_env_port_parsing(tmp_path):
     assert zian.read_env_port(env_file) is None
 
     assert zian.read_env_port(tmp_path / "missing.env") is None
+
+
+def test_automatic_port_detection_checks_application(monkeypatch):
+    cli = load_cli()
+    for name in ("ZIAN_API_BASE", "ZIAN_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    urls = ["http://127.0.0.1:8765", "http://127.0.0.1:8000"]
+    monkeypatch.setattr(cli, "candidate_base_urls", lambda: urls)
+    monkeypatch.setattr(cli, "can_connect", lambda *args: True)
+
+    def groups(self):
+        if self.base == urls[0]:
+            raise cli.CliError("HTTP 404")
+        return {"groups": []}
+
+    monkeypatch.setattr(cli.Client, "get_groups", groups)
+    assert cli.resolve_base_url(None) == urls[1]
+    monkeypatch.setattr(cli.Client, "get_groups", lambda self: {"other": True})
+    with pytest.raises(cli.CliError):
+        cli.resolve_base_url(None)
+    assert cli.resolve_base_url(urls[0]) == urls[0]

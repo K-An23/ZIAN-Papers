@@ -551,3 +551,8 @@ MIT License
 
 **缓存清理**
 - 所有共享 JS（`api-client.js`/`state-persist.js`/`render-utils.js`/`main.js`/`theme-init.js`）版本号统一升级至 `?v=20260811-1`，避免浏览器缓存旧版本导致 `api.papers.summarize is not a function` 等异常
+
+
+## Agent CLI
+
+使用 `python scripts/zian.py --help` 查看现有主题、文件夹及归类操作，使用 `python scripts/zian.py --json status` 查询后端。自动选择端口时先确认主题接口，防止误连到占用相同端口的其他服务。非默认地址可显式传入 `--base-url`。

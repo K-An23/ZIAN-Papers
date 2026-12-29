@@ -171,12 +171,20 @@ def resolve_base_url(explicit: Optional[str]) -> str:
     from_env = os.environ.get("ZIAN_API_BASE") or os.environ.get("ZIAN_BASE_URL")
     if from_env:
         return from_env
+    # A different local service can occupy the default port. Identify the
+    # read-only application endpoint before choosing any implicit destination.
     candidates = candidate_base_urls()
     for url in candidates:
         parsed = urllib.parse.urlparse(url)
-        if parsed.hostname and parsed.port and can_connect(parsed.hostname, parsed.port):
-            return url
-    return candidates[0]
+        if not parsed.hostname or not parsed.port or not can_connect(parsed.hostname, parsed.port):
+            continue
+        try:
+            tree = Client(url, timeout=3).get_groups()
+            if isinstance(tree, dict) and isinstance(tree.get("groups"), list):
+                return url
+        except (CliError, ValueError, OSError):
+            continue
+    raise CliError("没有找到运行中的 ZIAN-Papers 后端，请启动服务或使用 --base-url 指定地址。")
 
 
 # ──────────────────────────────────────────────
