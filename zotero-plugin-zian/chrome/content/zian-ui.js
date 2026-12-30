@@ -572,6 +572,12 @@ var ZIANUI = {
 		title.id = "zian-theme-title";
 		title.setAttribute("value", "主题趋势");
 		title.style.fontWeight = "600";
+		const verLbl = doc.createXULElement("label");
+		verLbl.id = "zian-theme-ver";
+		verLbl.setAttribute("value", "v0.23.18");
+		verLbl.style.fontSize = "11px";
+		verLbl.style.opacity = "0.68";
+		verLbl.style.marginLeft = "4px";
 		// 主题选择器：**只在当前区域解析出多个主题时才显示**（例如停在 ZIAN-Papers 根上）。
 		// 用 toolbarbutton+menupopup（与横栏那个「AI 总结」下拉同一套，实测可用），
 		// 不用 XUL menulist（新版 Gecko 对它支持不稳）。
@@ -612,7 +618,7 @@ var ZIANUI = {
 		status.style.fontSize = "11px";
 		status.style.opacity = "0.75";
 		status.style.marginRight = "6px";
-		for (const el of [title, picker, spacer, status, bStats, bCopy, bExport, bGen, bClose]) {
+		for (const el of [title, verLbl, picker, spacer, status, bStats, bCopy, bExport, bGen, bClose]) {
 			bar.appendChild(el);
 		}
 

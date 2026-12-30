@@ -1,0 +1,9 @@
+__pycache__/
+.probe-omni/
+dist/
+inbox/
+*.log
+zian-keyfix-log.txt
+zian-*-state.json
+zian-*-status.json
+rollback-*.xpi

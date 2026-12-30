@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ZIAN-Papers",
-  "version": "0.23.17",
+  "version": "0.23.18",
   "description": "把 ZIAN 搬进 Zotero：主题 = 文件夹路径（A/B/C → A·B·C，多主题用 | 连接）；ZIAN 专属字段存在插件自有库（面板里逐条点开即改）；AI 总结与主题调研报告由你自己的 cbc 通道产出，不调用付费 API。",
   "author": "Jarvis",
   "applications": {

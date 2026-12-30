@@ -50,7 +50,22 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".probe-omni"))
 
-ZIAN_DB = os.path.abspath(os.path.join(HERE, "..", "backend", "db", "arxiv.db"))
+def _resolve_zian_db():
+    env_db = (os.environ.get("ZIAN_ARXIV_DB") or "").strip()
+    if env_db:
+        return os.path.abspath(env_db)
+    candidates = [
+        os.path.join(HERE, "..", "backend", "db", "arxiv.db"),
+        os.path.join(HERE, "..", "..", "ZIAN-Papers-system", "backend", "db", "arxiv.db"),
+    ]
+    for cand in candidates:
+        full = os.path.abspath(cand)
+        if os.path.exists(full):
+            return full
+    return os.path.abspath(candidates[-1])
+
+
+ZIAN_DB = _resolve_zian_db()
 
 # 请求/结果文件放在 **Zotero 数据目录下的 zian 子目录**（本机 = D:\zotero_data\zian）：
 # 插件（跑在 Zotero 里）与这个脚本都能确定地算出同一个路径，
@@ -296,12 +311,20 @@ def _cols(con, table):
 
 
 def import_papers(papers, theme="", dry_run=False, backup=True):
-    """把论文写进 ZIAN 的 papers 表。
+    """安全保护：外部论文池 (arxiv.db) 为只读。
 
-    只做 INSERT / UPDATE；已存在的 id 只补空字段与主题，不覆盖已有内容。
-    返回 {"added": n, "updated": n, "skipped": n, "ids": [...]}。
+    仅在 dry_run=True 时通过 SQLite 只读连接预演差异；
+    禁止直接对外部论文池执行 INSERT/UPDATE/commit。
     """
-    con = sqlite3.connect(ZIAN_DB, timeout=60)
+    if not dry_run:
+        raise RuntimeError(
+            "安全保护：外部论文池 (arxiv.db) 为只读，已禁止旧脚本直接 INSERT/UPDATE 写入。"
+            "如需查看差异请加 --dry-run；实际入库请通过 Zotero 插件宿主或安全队列导入。"
+        )
+    if not os.path.exists(ZIAN_DB):
+        raise RuntimeError(f"找不到外部论文池数据库：{ZIAN_DB}（可用环境变量 ZIAN_ARXIV_DB 指定）")
+    db_uri = "file:" + urllib.parse.quote(ZIAN_DB.replace("\\", "/")) + "?mode=ro"
+    con = sqlite3.connect(db_uri, uri=True, timeout=60)
     con.row_factory = sqlite3.Row
     try:
         have = _cols(con, "papers")
